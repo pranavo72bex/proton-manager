@@ -4,11 +4,11 @@ import MainPanel from './components/MainPanel';
 
 function App() {
     return (
-        <div id="App" style={{ display: 'flex', height: '100vh' }}>
-            <div style={{ width: '10%', minWidth: '120px', background: '#1e1e1e' }}>
+        <div id="App" className='App'>
+            <div className='sidebar'>
                 <Sidebar />
             </div>
-            <div style={{ flex: 1 }}>
+            <div className='mainPanel'>
                 <MainPanel />
             </div>
         </div>
