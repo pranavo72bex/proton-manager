@@ -1,28 +1,18 @@
-import {useState} from 'react';
-import logo from './assets/images/logo-universal.png';
 import './App.css';
-import {Greet} from "../wailsjs/go/main/App";
+import Sidebar from './components/Sidebar';
+import MainPanel from './components/MainPanel';
 
 function App() {
-    const [resultText, setResultText] = useState("Please enter your name below 👇");
-    const [name, setName] = useState('');
-    const updateName = (e) => setName(e.target.value);
-    const updateResultText = (result) => setResultText(result);
-
-    function greet() {
-        Greet(name).then(updateResultText);
-    }
-
     return (
-        <div id="App">
-            <img src={logo} id="logo" alt="logo"/>
-            <div id="result" className="result">{resultText}</div>
-            <div id="input" className="input-box">
-                <input id="name" className="input" onChange={updateName} autoComplete="off" name="input" type="text"/>
-                <button className="btn" onClick={greet}>Greet</button>
+        <div id="App" style={{ display: 'flex', height: '100vh' }}>
+            <div style={{ width: '10%', minWidth: '120px', background: '#1e1e1e' }}>
+                <Sidebar />
+            </div>
+            <div style={{ flex: 1 }}>
+                <MainPanel />
             </div>
         </div>
     )
 }
 
-export default App
+export default App;
