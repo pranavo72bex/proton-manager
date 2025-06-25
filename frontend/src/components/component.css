@@ -41,3 +41,24 @@
     background-color: #23262e;
     color: #66c0f4;
 }
+
+.list-tile {
+    background: #151f2a;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 12px;
+    margin: 16px 30px;
+    padding: 18px 28px;
+    color: #c7d5e0;
+    border: 1px solid #1b2836;
+    transition: box-shadow 0.2s, border 0.2s, background 0.2s;
+    width: 90%;
+}
+
+.main-panel-header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding-left: 20px;
+}
