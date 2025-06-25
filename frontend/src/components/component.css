@@ -62,3 +62,19 @@
     padding: 0 40px;
 
 }
+
+.list-trailing {
+    background: #2D79DF;
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: none;
+    font-weight: bold;
+    font-size: 0.8rem;
+    cursor: pointer;
+    color: white;
+
+}
+
+.list-trailing.download {
+    background: #346970;
+}
