@@ -8,7 +8,7 @@ function Sidebar({ selected, onSelect }) {
     <div className='sidebar-header'>
       <div className='sidebar-header-content'>
         <img src={logo} alt="Logo" className='sidebar-logo' />
-        <h1 className='sidebar-title'>Sidebar</h1>
+        <h1 className='sidebar-title'>Proton</h1>
       </div>
 
       <ul className='sidebar-options'>
