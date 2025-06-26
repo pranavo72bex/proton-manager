@@ -6,7 +6,7 @@ function MainPanel() {
         <div>
             <div className="main-panel-header">
                 <h2>Installed</h2>
-                <ListTile leading="Proton 8.0" trailing="Download" />
+                <ListTile leading="Proton 8.0" installed={true} />
             </div>
             <div>
                 <h2>

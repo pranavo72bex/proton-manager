@@ -1,10 +1,10 @@
 import "../components/component.css";
 
-function ListTile({ leading, trailing }) {
+function ListTile({ leading, installed }) {
     return (
         <div className="list-tile">
             <span className="list-tile-content">{leading}</span>
-            <button className="list-trailing">{trailing}</button>
+            {installed ? (<button className="list-trailing installed">Up to Date</button>) : ((<button className="list-trailing">Download</button>))}
         </div>
     )
 }
