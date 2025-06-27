@@ -6,14 +6,14 @@ import { useQuery } from '@tanstack/react-query';
 function MainPanel() {
 
     const { data: installed = [] } = useQuery({
-        querykey: 'installedProtonVersions',
-        queryFn: GetInstalledProtonVersions,
-    })
+        queryKey: ['installedProtonVersions'],
+        queryFn: GetInstalledProtonVersions
+    });
 
     const { data: available = [] } = useQuery({
-        querykey: 'availableProtonVersions',
-        queryFn: GetAvailableProtonVersions,
-    })
+        queryKey: ['availableProtonVersions'],
+        queryFn: GetAvailableProtonVersions
+    });
     console.log('Installed:', installed);
     console.log('Available:', available);
 
