@@ -1,17 +1,20 @@
 .App {
     height: 100vh;
     display: flex;
+    overflow: hidden;
 }
 
 .sidebar {
     width: 20%;
     min-width: 120px;
     background-color: #111922;
+    height: 100vh;
 }
 
 .mainPanel {
     flex: 1;
     background-color: #151f2a;
+    overflow-y: auto;
 }
 
 .radio-button {
