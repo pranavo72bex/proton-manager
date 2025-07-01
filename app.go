@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
 )
 
 // App struct holds the application context.
@@ -10,16 +14,63 @@ type App struct {
 	ctx context.Context
 }
 
-// GetInstalledProtonVersions returns a list of installed Proton versions.
-// In a real app, this would scan the filesystem or a config file.
-func (a *App) GetInstalledProtonVersions() []string {
-	return []string{"Proton 8.0"}
+type ProtonRelease struct {
+	Flavor  string `json:"flavor"`
+	Version string `json:"version"`
+	URL     string `json:"url"`
 }
 
-// GetAvailableProtonVersions returns a list of available Proton versions.
-// In a real app, this might fetch from the internet or a local cache.
-func (a *App) GetAvailableProtonVersions() []string {
-	return []string{"Proton 7.0", "Proton 10.0", "Proton 9.0"}
+func (a *App) GetProtonReleases(flavor, owner, repo string) ([]ProtonRelease, error) {
+	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases", owner, repo)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", apiURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github.v3+json")
+	req.Header.Set("User-Agent", "protonmanager")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var releases []struct {
+		Name   string `json:"name"`
+		Assets []struct {
+			BrowserDownloadURL string `json:"browser_download_url"`
+			Name               string `json:"name"`
+		} `json:"assets"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+		return nil, err
+	}
+
+	var result []ProtonRelease
+	for _, rel := range releases {
+		for _, asset := range rel.Assets {
+			// Only include Linux tar.gz assets
+			if strings.HasSuffix(asset.Name, ".tar.gz") {
+				result = append(result, ProtonRelease{
+					Flavor:  flavor,
+					Version: rel.Name,
+					URL:     asset.BrowserDownloadURL,
+				})
+			}
+		}
+	}
+	return result, nil
+}
+
+// Only export Proton GE releases for now
+func (a *App) GetProtonGEReleases() ([]ProtonRelease, error) {
+	return a.GetProtonReleases("GE", "GloriousEggroll", "proton-ge-custom")
+}
+
+// Example wrapper for Proton-Cachy
+func (a *App) GetProtonCachyReleases() ([]ProtonRelease, error) {
+	return a.GetProtonReleases("Cachy", "cachyos", "proton-cachyos")
 }
 
 // NewApp creates and returns a new App instance.
