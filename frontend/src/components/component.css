@@ -47,10 +47,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-radius: 12px;
     padding: 18px;
     color: #c7d5e0;
     width: 95%;
+    border-top: 1px solid #23262e;
+    border-bottom: 1px solid #23262e;
+    padding: 8px 0;
 }
 
 .main-panel-header {
