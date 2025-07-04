@@ -43,7 +43,10 @@ jobs:
         run: |
           export PATH=$PATH:$(go env GOPATH)/bin
           wails build -platform linux/amd64
-  
+
+      - name: List build output
+        run: ls -al build/bin/
+
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
         with:
