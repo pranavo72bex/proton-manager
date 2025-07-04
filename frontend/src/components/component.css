@@ -50,8 +50,6 @@
     border-radius: 12px;
     padding: 18px;
     color: #c7d5e0;
-    border: 1px solid #1b2836;
-    transition: box-shadow 0.2s, border 0.2s, background 0.2s;
     width: 95%;
 }
 
@@ -71,22 +69,61 @@
 }
 
 .list-trailing {
-    background: #2D79DF;
-    padding: 8px 16px;
+    background: linear-gradient(90deg, #3a9ff3 0%, #2d79df 100%);
+    padding: 10px 24px;
     border-radius: 6px;
     border: none;
     font-weight: bold;
-    font-size: 0.8rem;
+    font-size: 1rem;
     cursor: pointer;
     color: white;
-
+    box-shadow: 0 2px 8px #00000022;
+    transition: background 0.2s, box-shadow 0.2s;
+    margin-top: 8px;
+    text-decoration: none;
+    display: inline-block;
 }
 
-.list-trailing.installed {
-    background: #346970;
+.list-trailing:hover {
+    background: linear-gradient(90deg, #66c0f4 0%, #2d79df 100%);
+    box-shadow: 0 4px 16px #00000033;
 }
 
 .list-tile-content {
     color: #c7d5e0;
     font-weight: bold;
+}
+
+
+.dropdown {
+    background: #111922;
+    color: #c7d5e0;
+    border: 1px solid #3a3f4b;
+    border-radius: 4px;
+    padding: 10px 36px 10px 14px;
+    font-size: 1.05rem;
+    outline: none;
+    appearance: none;
+    transition: border 0.2s, box-shadow 0.2s;
+    box-shadow: 0 2px 8px #00000022;
+    cursor: pointer;
+    min-width: 200px;
+    font-family: 'Segoe UI', 'Arial', sans-serif;
+    font-weight: 500;
+    position: relative;
+    background-image: url("data:image/svg+xml;utf8,<svg fill='gray' height='16' viewBox='0 0 24 24' width='16' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 18px 18px;
+}
+
+.dropdown:focus {
+    border-color: #66c0f4;
+    box-shadow: 0 0 0 2px #66c0f455;
+}
+
+.dropdown option {
+    background: #111922;
+    color: #c7d5e0;
+    font-size: 1rem;
 }

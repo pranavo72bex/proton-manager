@@ -1,19 +1,16 @@
 import "../components/component.css";
+import DropDown from './dropDown';
 
-function ListTile({ leading, installed, url }) {
+function ListTile({ leading, dropdownOptions, selected, onChange, downloadUrl }) {
     return (
         <div className="list-tile">
             <span className="list-tile-content">{leading}</span>
-            {installed ? (
-                <button className="list-trailing installed">Up to Date</button>
-            ) : (
-                url ? (
-                    <a href={url} target="_blank" rel="noopener noreferrer">
-                        <button className="list-trailing">Download</button>
-                    </a>
-                ) : (
-                    <button className="list-trailing">Download</button>
-                )
+            {dropdownOptions && dropdownOptions.length > 0 && (
+                <DropDown
+                    options={dropdownOptions}
+                    selected={selected}
+                    onChange={onChange}
+                />
             )}
         </div>
     );
