@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import ListTile from './listtile';
-import { GetProtonGEReleases } from '../../wailsjs/go/main/App';
+import { GetProtonGEReleases, DownloadFile } from '../../wailsjs/go/main/App';
 import { useQuery } from '@tanstack/react-query';
 
 function MainPanel() {
@@ -22,6 +22,20 @@ function MainPanel() {
         }
     }, [geOptions]);
 
+    // Download handler
+    const handleDownload = async (url) => {
+        setSelectedGE(url);
+        if (url) {
+            const destFolder = "~/.local/share/Steam/compatibilitytools.d";
+            try {
+                const savedPath = await DownloadFile(url, destFolder);
+                alert("Downloaded to: " + savedPath);
+            } catch (e) {
+                alert("Download failed: " + e);
+            }
+        }
+    };
+
     return (
         <div>
             <div className="main-panel-header">
@@ -30,8 +44,7 @@ function MainPanel() {
                     leading="ProtonGE"
                     dropdownOptions={geOptions}
                     selected={selectedGE}
-                    onChange={setSelectedGE}
-                    downloadUrl={selectedGE}
+                    onChange={handleDownload}
                 />
             </div>
         </div>

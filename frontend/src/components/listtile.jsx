@@ -9,7 +9,8 @@ function ListTile({ leading, dropdownOptions, selected, onChange, downloadUrl })
                 <DropDown
                     options={dropdownOptions}
                     selected={selected}
-                    onChange={onChange}
+                    onChange={
+                        onChange ? onChange : (value) => console.log("Selected:", value)}
                 />
             )}
         </div>
