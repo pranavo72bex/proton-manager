@@ -42,7 +42,7 @@ jobs:
       - name: Build AppImage
         run: |
           export PATH=$PATH:$(go env GOPATH)/bin
-          wails build -platform linux/amd64
+          wails build -platform linux/amd64 -package appimage
 
       - name: List build output
         run: ls -al build/bin/
