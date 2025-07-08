@@ -6,10 +6,6 @@ export function DownloadAndExtract(arg1, arg2) {
   return window['go']['main']['App']['DownloadAndExtract'](arg1, arg2);
 }
 
-export function DownloadFile(arg1, arg2) {
-  return window['go']['main']['App']['DownloadFile'](arg1, arg2);
-}
-
 export function GetProtonCachyReleases() {
   return window['go']['main']['App']['GetProtonCachyReleases']();
 }

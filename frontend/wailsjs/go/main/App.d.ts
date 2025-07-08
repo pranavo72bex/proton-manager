@@ -4,8 +4,6 @@ import {main} from '../models';
 
 export function DownloadAndExtract(arg1:string,arg2:string):Promise<string>;
 
-export function DownloadFile(arg1:string,arg2:string):Promise<string>;
-
 export function GetProtonCachyReleases():Promise<Array<main.ProtonRelease>>;
 
 export function GetProtonGEReleases():Promise<Array<main.ProtonRelease>>;

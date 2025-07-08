@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import ListTile from './listtile';
-import { GetProtonGEReleases, DownloadFile } from '../../wailsjs/go/main/App';
+import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/App';
 import { useQuery } from '@tanstack/react-query';
 
 function MainPanel() {
@@ -28,7 +28,7 @@ function MainPanel() {
         if (url) {
             const destFolder = "~/.local/share/Steam/compatibilitytools.d";
             try {
-                const savedPath = await DownloadFile(url, destFolder);
+                const savedPath = await DownloadAndExtract(url, destFolder);
                 alert("Downloaded to: " + savedPath);
             } catch (e) {
                 alert("Download failed: " + e);

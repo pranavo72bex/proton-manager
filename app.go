@@ -68,33 +68,6 @@ func (a *App) GetProtonReleases(flavor, owner, repo string) ([]ProtonRelease, er
 	return result, nil
 }
 
-func (a *App) DownloadFile(url string, destFolder string) (string, error) {
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	_, file := filepath.Split(url)
-	destPath := filepath.Join(destFolder, file)
-
-	if err := os.MkdirAll(destFolder, 0755); err != nil {
-		return "", err
-	}
-	out, err := os.Create(destPath)
-	if err != nil {
-		return "", err
-	}
-	defer out.Close()
-
-	_, err = io.Copy(out, resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	return destPath, nil
-}
-
 // Only export Proton GE releases for now
 func (a *App) GetProtonGEReleases() ([]ProtonRelease, error) {
 	return a.GetProtonReleases("GE", "GloriousEggroll", "proton-ge-custom")
