@@ -1,4 +1,4 @@
-name: Build Linux AppImage
+name: Build AppImage and Flatpak
 
 on:
   push:
@@ -9,7 +9,6 @@ on:
 jobs:
   build-appimage:
     runs-on: ubuntu-22.04
-  
 
     steps:
       - name: Checkout code
@@ -28,21 +27,20 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev build-essential wget
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev build-essential wget flatpak flatpak-builder
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
-
 
       - name: Install frontend dependencies
         run: |
           cd frontend
           npm install
 
-      - name: Build AppImage
+      - name: Build AppImage and Flatpak
         run: |
           export PATH=$PATH:$(go env GOPATH)/bin
-          wails build -platform linux/amd64
+          wails build -platform linux/amd64,flatpak
 
       - name: List build output
         run: ls -al build/bin/
@@ -53,8 +51,26 @@ jobs:
           name: ProtonManager-AppImage
           path: build/bin/*.AppImage
 
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProtonManager-Flatpak
+          path: build/bin/*.flatpak
+
+      - name: Upload image assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-Images
+          path: |
+            assets/*.png
+            assets/*.jpg
+
       - name: Create Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/bin/*.AppImage
+          files: |
+            build/bin/*.AppImage
+            build/bin/*.flatpak
+            assets/*.png
+            assets/*.jpg
