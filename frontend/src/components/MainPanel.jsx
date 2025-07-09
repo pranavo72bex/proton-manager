@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import ListTile from './listtile';
+import DownloadProgress from './DownloadProgress';
 import { DEST_FOLDER } from '../const';
 import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/App';
 import { useQuery } from '@tanstack/react-query';
@@ -56,21 +57,7 @@ function MainPanel() {
                     onChange={handleDownload}
                 />
             </div>
-            {downloading && (
-                <div style={{
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    background: "#222b3a",
-                    padding: 16,
-                    display: "flex",
-                    justifyContent: "center",
-                    alignItems: "center"
-                }}>
-                    <progress value={progress} max="100" style={{ width: 300 }} />
-                </div>
-            )}
+            {downloading && <DownloadProgress progress={progress} />}
         </div>
     );
 }
