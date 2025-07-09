@@ -1,7 +1,7 @@
 import "../components/component.css";
 import DropDown from './dropDown';
 
-function ListTile({ leading, dropdownOptions, selected, onChange, downloadUrl }) {
+function ListTile({ leading, dropdownOptions, selected, onChange }) {
     return (
         <div className="list-tile">
             <span className="list-tile-content">{leading}</span>
