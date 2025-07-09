@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App struct holds the application context.
@@ -85,6 +87,10 @@ func (a *App) DownloadAndExtract(url string, destFolder string) (string, error) 
 	}
 	defer resp.Body.Close()
 
+	// Get content length for progress calculation
+	total := resp.ContentLength
+	var downloaded int64 = 0
+
 	// Create a temporary directory for extraction
 	tmpDir, err := os.MkdirTemp("", "protonge_extract")
 	if err != nil {
@@ -98,7 +104,19 @@ func (a *App) DownloadAndExtract(url string, destFolder string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
+
+	// Wrap the response body to track progress
+	progressReader := &ProgressReader{
+		Reader: resp.Body,
+		OnRead: func(n int) {
+			downloaded += int64(n)
+			percent := float64(downloaded) / float64(total) * 100
+			// Emit progress event to frontend
+			runtime.EventsEmit(a.ctx, "downloadProgress", percent)
+		},
+	}
+
+	if _, err := io.Copy(out, progressReader); err != nil {
 		out.Close()
 		return "", err
 	}
@@ -203,6 +221,20 @@ func copyDir(src string, dst string) error {
 		_, err = io.Copy(dstFile, srcFile)
 		return err
 	})
+}
+
+// ProgressReader wraps an io.Reader and calls OnRead with the number of bytes read.
+type ProgressReader struct {
+	Reader io.Reader
+	OnRead func(n int)
+}
+
+func (pr *ProgressReader) Read(p []byte) (int, error) {
+	n, err := pr.Reader.Read(p)
+	if n > 0 && pr.OnRead != nil {
+		pr.OnRead(n)
+	}
+	return n, err
 }
 
 // NewApp creates and returns a new App instance.
