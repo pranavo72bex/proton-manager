@@ -10,18 +10,12 @@ function MainPanel() {
         queryFn: GetProtonGEReleases
     });
 
+    const geOptions = [
+        { value: '', label: 'Proton Version' },
+        ...geReleases.map(r => ({ value: r.url, label: r.version }))
+    ];
 
-    const geOptions = geReleases.map(r => ({ value: r.url, label: r.version }));
-
-
-    const [selectedGE, setSelectedGE] = useState(geOptions[0]?.value || '');
-
-
-    useEffect(() => {
-        if (geOptions.length > 0) {
-            setSelectedGE(geOptions[0].value);
-        }
-    }, [geOptions]);
+    const [selectedGE, setSelectedGE] = useState('');
 
     // Download handler
     const handleDownload = async (url) => {
