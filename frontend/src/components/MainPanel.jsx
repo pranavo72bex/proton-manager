@@ -6,6 +6,18 @@ import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/A
 import { useQuery } from '@tanstack/react-query';
 import { EventsOn, EventsEmit } from '../../wailsjs/runtime/runtime';
 
+function useDownloadProgress(downloading, setProgress, setDownloading) {
+    React.useEffect(() => {
+        if (!downloading) return;
+        const off = EventsOn("downloadProgress", setProgress);
+        const offDone = EventsOn("downloadDone", () => setDownloading(false));
+        return () => {
+            off();
+            offDone();
+        };
+    }, [downloading, setProgress, setDownloading]);
+}
+
 function MainPanel() {
     const { data: geReleases = [] } = useQuery({
         queryKey: ['GetProtonGEReleases'],
@@ -21,19 +33,7 @@ function MainPanel() {
     const [progress, setProgress] = useState(0);
     const [downloading, setDownloading] = useState(false);
 
-    React.useEffect(() => {
-        if (!downloading) return;
-        const off = EventsOn("downloadProgress", (percent) => {
-            setProgress(percent);
-        });
-        const offDone = EventsOn("downloadDone", () => {
-            setDownloading(false);
-        });
-        return () => {
-            off();
-            offDone();
-        };
-    }, [downloading]);
+    useDownloadProgress(downloading, setProgress, setDownloading);
 
     const handleDownload = async (url) => {
         setSelectedGE(url);
