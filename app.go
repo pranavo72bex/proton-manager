@@ -18,7 +18,8 @@ import (
 // App struct holds the application context.
 // The context is used for interacting with the Wails runtime (e.g., dialogs, events).
 type App struct {
-	ctx context.Context
+	ctx            context.Context
+	cancelDownload bool
 }
 
 type ProtonRelease struct {
@@ -81,6 +82,8 @@ func (a *App) GetProtonCachyReleases() ([]ProtonRelease, error) {
 }
 
 func (a *App) DownloadAndExtract(url string, destFolder string) (string, error) {
+	a.cancelDownload = false // reset cancel flag at start
+
 	resp, err := http.Get(url)
 	if err != nil {
 		return "", err
@@ -116,9 +119,29 @@ func (a *App) DownloadAndExtract(url string, destFolder string) (string, error) 
 		},
 	}
 
-	if _, err := io.Copy(out, progressReader); err != nil {
-		out.Close()
-		return "", err
+	// Use a custom copy loop to check for cancel
+	buf := make([]byte, 32*1024)
+	for {
+		if a.cancelDownload {
+			out.Close()
+			os.Remove(tmpTarGz)
+			runtime.EventsEmit(a.ctx, "downloadDone")
+			return "", fmt.Errorf("download cancelled")
+		}
+		nr, er := progressReader.Read(buf)
+		if nr > 0 {
+			if _, ew := out.Write(buf[0:nr]); ew != nil {
+				out.Close()
+				return "", ew
+			}
+		}
+		if er != nil {
+			if er == io.EOF {
+				break
+			}
+			out.Close()
+			return "", er
+		}
 	}
 	out.Close()
 
@@ -156,6 +179,33 @@ func (a *App) DownloadAndExtract(url string, destFolder string) (string, error) 
 			}
 		}
 
+		buf := make([]byte, 0, 1024)
+
+		for {
+			if a.cancelDownload {
+				out.Close()
+				os.Remove(tmpTarGz)
+				runtime.EventsEmit(a.ctx, "downloadDone")
+				return "", fmt.Errorf("download cancelled")
+			}
+			nr, err := progressReader.Read(buf)
+			if nr > 0 {
+				if _, ew := out.Write(buf[0:nr]); ew != nil {
+					out.Close()
+					return "", ew
+				}
+			}
+			if err != nil {
+				if err == io.EOF {
+					break
+				}
+				out.Close()
+				return "", err
+			}
+
+		}
+		out.Close()
+
 		switch header.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, 0755); err != nil {
@@ -191,6 +241,7 @@ func (a *App) DownloadAndExtract(url string, destFolder string) (string, error) 
 		}
 	}
 
+	runtime.EventsEmit(a.ctx, "downloadDone")
 	return destPath, nil
 }
 
@@ -246,4 +297,8 @@ func NewApp() *App {
 // It saves the context so you can use Wails runtime features later.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.cancelDownload = false
+	runtime.EventsOn(ctx, "cancelDownload", func(optionalData ...interface{}) {
+		a.cancelDownload = true
+	})
 }

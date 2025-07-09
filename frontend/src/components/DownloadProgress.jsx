@@ -1,6 +1,12 @@
 import React from 'react';
+import { EventsEmit } from '../../wailsjs/runtime/runtime';
 
-function DownloadProgress({ progress }) {
+function DownloadProgress({ progress, onCancel }) {
+    const handleCancel = () => {
+        if (onCancel) onCancel();
+        EventsEmit("cancelDownload");
+    };
+
     return (
         <div
             style={{
@@ -18,6 +24,20 @@ function DownloadProgress({ progress }) {
         >
             <progress value={progress} max="100" style={{ width: 300 }} />
             <span style={{ marginLeft: 8, color: "#fff" }}>{progress.toFixed(1)}%</span>
+            <button
+                onClick={handleCancel}
+                style={{
+                    marginLeft: 16,
+                    background: "none",
+                    border: "none",
+                    color: "#fff",
+                    fontSize: 22,
+                    cursor: "pointer"
+                }}
+                title="Cancel download"
+            >
+                &#10005;
+            </button>
         </div>
     );
 }

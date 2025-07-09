@@ -4,7 +4,7 @@ import DownloadProgress from './DownloadProgress';
 import { DEST_FOLDER } from '../const';
 import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/App';
 import { useQuery } from '@tanstack/react-query';
-import { EventsOn } from '../../wailsjs/runtime/runtime';
+import { EventsOn, EventsEmit } from '../../wailsjs/runtime/runtime';
 
 function MainPanel() {
     const { data: geReleases = [] } = useQuery({
@@ -26,8 +26,12 @@ function MainPanel() {
         const off = EventsOn("downloadProgress", (percent) => {
             setProgress(percent);
         });
+        const offDone = EventsOn("downloadDone", () => {
+            setDownloading(false);
+        });
         return () => {
             off();
+            offDone();
         };
     }, [downloading]);
 
@@ -46,8 +50,13 @@ function MainPanel() {
         }
     };
 
+    const handleCancel = () => {
+        setDownloading(false);
+        EventsEmit("cancelDownload");
+    };
+
     return (
-        <div className="main-panel">
+        <div className="main-panel" >
             <div className="main-panel-header">
                 <h2 className="main-panel-header-title">Proton Versions</h2>
                 <ListTile
@@ -57,7 +66,7 @@ function MainPanel() {
                     onChange={handleDownload}
                 />
             </div>
-            {downloading && <DownloadProgress progress={progress} />}
+            {downloading && <DownloadProgress progress={progress} onCancel={handleCancel} />}
         </div>
     );
 }
