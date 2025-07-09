@@ -56,7 +56,6 @@ function MainPanel() {
                     onChange={handleDownload}
                 />
             </div>
-            {/* Progress bar at the bottom */}
             {downloading && (
                 <div style={{
                     position: "absolute",
@@ -70,7 +69,6 @@ function MainPanel() {
                     alignItems: "center"
                 }}>
                     <progress value={progress} max="100" style={{ width: 300 }} />
-                    <span style={{ marginLeft: 8, color: "#fff" }}>{progress.toFixed(1)}%</span>
                 </div>
             )}
         </div>
