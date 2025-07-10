@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import ListTile from './listtile';
+import ListTile from './ListTile';
 import DownloadProgress from './DownloadProgress';
 import { DEST_FOLDER } from '../const';
 import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/App';
