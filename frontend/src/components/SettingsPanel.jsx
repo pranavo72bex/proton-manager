@@ -1,6 +1,6 @@
 import React from 'react';
 
-function Settings({ onClose }) {
+function Settings() {
     return (
         <div>
             <h2>Settings</h2>
