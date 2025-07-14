@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Sidebar from './components/SidebarPanel';
 import MainPanel from './components/MainPanel';
-import Settings from './components/SettingsPanel';
+import InstalledPanel from './components/InstalledPanel';
 
 function App() {
     const [selected, setSelected] = useState("Overview");
@@ -12,7 +12,7 @@ function App() {
                 <Sidebar selected={selected} onSelect={setSelected} />
             </div>
             <div className='flex-1 bg-[#151f2a] overflow-y-auto'>
-                {selected === "Overview" ? <MainPanel /> : <Settings />}
+                {selected === "Overview" ? <MainPanel /> : <InstalledPanel />}
             </div>
         </div>
     );

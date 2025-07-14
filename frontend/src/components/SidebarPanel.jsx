@@ -5,22 +5,22 @@ import "../components/component.css";
 
 function Sidebar({ selected, onSelect }) {
   return (
-    <div className='sidebar-header'>
-      <div className='sidebar-header-content'>
-        <img src={logo} alt="Logo" className='sidebar-logo' />
-        <h1 className='sidebar-title'>Proton</h1>
+    <div className='flex flex-col'>
+      <div className='flex items-center mb-6"'>
+        <img src={logo} alt="Logo" className='m-[20px] w-[40px] h-[40px]' />
+        <h1 className='text-[1.4rem] text-[#c7d5e0] font-bold drop-shadow'>Proton</h1>
       </div>
 
-      <ul className='sidebar-options'>
+      <ul className='flex flex-col items-start gap-2'>
         <li className={selected === 'Overview' ? "sidebar-option selected" : "sidebar-option"}
           onClick={() => onSelect('Overview')}
         >
           Overview
         </li>
-        <li className={selected === 'Settings' ? "sidebar-option selected" : "sidebar-option"}
-          onClick={() => onSelect('Settings')}
+        <li className={selected === 'Installed' ? "sidebar-option selected" : "sidebar-option"}
+          onClick={() => onSelect('Installed')}
         >
-          Settings
+          Installed
         </li>
       </ul>
 
