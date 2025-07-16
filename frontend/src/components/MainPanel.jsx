@@ -58,7 +58,7 @@ function MainPanel() {
     return (
         <div>
             <div className="flex flex-col items-start px-[40px]">
-                <h2 className="main-panel-header-title">Proton Versions</h2>
+                <h2 className="fontsize-[1.6rem text-[#c7d5e0] font-bold">Proton Versions</h2>
                 <ListTile
                     leading="ProtonGE"
                     dropdownOptions={geOptions}
