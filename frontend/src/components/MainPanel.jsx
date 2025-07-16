@@ -56,8 +56,8 @@ function MainPanel() {
     };
 
     return (
-        <div className="main-panel" >
-            <div className="main-panel-header">
+        <div>
+            <div className="flex flex-col items-start px-[40px]">
                 <h2 className="main-panel-header-title">Proton Versions</h2>
                 <ListTile
                     leading="ProtonGE"
