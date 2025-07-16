@@ -8,32 +8,23 @@ function DownloadProgress({ progress, onCancel }) {
     };
 
     return (
-        <div
-            style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
-                background: "#222b3a",
-                padding: 16,
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                zIndex: 10
-            }}
-        >
-            <progress value={progress} max="100" style={{ width: 300 }} />
-            <span style={{ marginLeft: 8, color: "#fff" }}>{progress.toFixed(1)}%</span>
+        <div className="absolute left-0 right-0 bottom-0 z-10 bg-[#222b3a] flex justify-center items-center p-4">
+            <progress value={progress} max="100" className="w-[300px] h-3 rounded bg-[#151f2a] accent-[#66c0f4]" />
+            <span className="ml-8 text-[#fff] font-medium">{progress.toFixed(1)}%</span>
             <button
+                className="
+                    ml-4
+                    rounded-full
+                    w-10 h-10
+                    flex items-center justify-center
+                    text-[#000] font-bold
+                    text-2xl
+                    cursor-pointer
+                    border-none
+                    transition-all
+                    duration-150
+                "
                 onClick={handleCancel}
-                style={{
-                    marginLeft: 16,
-                    background: "none",
-                    border: "none",
-                    color: "#fff",
-                    fontSize: 22,
-                    cursor: "pointer"
-                }}
                 title="Cancel download"
             >
                 &#10005;
