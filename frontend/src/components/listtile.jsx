@@ -3,8 +3,8 @@ import DropDown from './DropDown';
 
 function ListTile({ leading, dropdownOptions, selected, onChange }) {
     return (
-        <div className="list-tile">
-            <span className="list-tile-content">{leading}</span>
+        <div className="bg-[#151f2a] flex items-center justify-between p-[18px] text-[#c7d5e0] w-full border-t border-b border-[#23262e] px-[0px] py-[6px]">
+            <span className="text-[#c7d5e0] font-bold">{leading}</span>
             {dropdownOptions && dropdownOptions.length > 0 && (
                 <DropDown
                     options={dropdownOptions}
