@@ -13,26 +13,6 @@
     text-shadow: 1px 1px 4px #00000055;
 }
 
-.list-trailing {
-    background: linear-gradient(90deg, #3a9ff3 0%, #2d79df 100%);
-    padding: 10px 24px;
-    border-radius: 6px;
-    border: none;
-    font-weight: bold;
-    font-size: 1rem;
-    cursor: pointer;
-    color: white;
-    box-shadow: 0 2px 8px #00000022;
-    transition: background 0.2s, box-shadow 0.2s;
-    margin-top: 8px;
-    text-decoration: none;
-    display: inline-block;
-}
-
-.list-trailing:hover {
-    background: linear-gradient(90deg, #66c0f4 0%, #2d79df 100%);
-    box-shadow: 0 4px 16px #00000033;
-}
 
 
 .dropdown {
