@@ -56,7 +56,7 @@ function MainPanel() {
     };
 
     return (
-        <div>
+        <div className='relative h-full'>
             <div className="flex flex-col items-start px-[40px]">
                 <h2 className="fontsize-[1.6rem text-[#c7d5e0] font-bold">Proton Versions</h2>
                 <ListTile

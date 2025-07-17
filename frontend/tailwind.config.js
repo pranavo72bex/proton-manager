@@ -5,10 +5,10 @@ module.exports = {
   ],
   theme: {
     extend: {
-    fontFamily: {
-      nunito: ['Nunito', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', 'sans-serif'],
+      fontFamily: {
+        nunito: ['Nunito', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', 'sans-serif'],
+      },
     },
-  },
-  plugins: [],
-}
+    plugins: [],
+  }
 }
