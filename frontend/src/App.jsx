@@ -3,6 +3,7 @@ import Sidebar from './components/SidebarPanel';
 import MainPanel from './components/MainPanel';
 import InstalledPanel from './components/InstalledPanel';
 import DownloadProgress from './components/DownloadProgress';
+import Footer from './components/Footer';
 
 function App() {
     const [selected, setSelected] = useState("Overview");
@@ -25,7 +26,7 @@ function App() {
                         : <InstalledPanel />}
                 </div>
             </div>
-
+            <Footer downloading={downloading} progress={progress} setDownloading={setDownloading} />
         </div>
     );
 }
