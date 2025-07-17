@@ -18,7 +18,7 @@ function useDownloadProgress(downloading, setProgress, setDownloading) {
     }, [downloading, setProgress, setDownloading]);
 }
 
-function MainPanel() {
+function MainPanel({ progress, setProgress, downloading, setDownloading }) {
     const { data: geReleases = [] } = useQuery({
         queryKey: ['GetProtonGEReleases'],
         queryFn: GetProtonGEReleases
@@ -30,8 +30,6 @@ function MainPanel() {
     ];
 
     const [selectedGE, setSelectedGE] = useState('');
-    const [progress, setProgress] = useState(0);
-    const [downloading, setDownloading] = useState(false);
 
     useDownloadProgress(downloading, setProgress, setDownloading);
 
@@ -56,17 +54,14 @@ function MainPanel() {
     };
 
     return (
-        <div className='relative h-full'>
-            <div className="flex flex-col items-start px-[40px]">
-                <h2 className="fontsize-[1.6rem text-[#c7d5e0] font-bold">Proton Versions</h2>
-                <ListTile
-                    leading="ProtonGE"
-                    dropdownOptions={geOptions}
-                    selected={selectedGE}
-                    onChange={handleDownload}
-                />
-            </div>
-            {downloading && <DownloadProgress progress={progress} onCancel={handleCancel} />}
+        <div className="flex flex-col items-start px-[40px]">
+            <h2 className="fontsize-[1.6rem text-[#c7d5e0] font-bold">Proton Versions</h2>
+            <ListTile
+                leading="ProtonGE"
+                dropdownOptions={geOptions}
+                selected={selectedGE}
+                onChange={handleDownload}
+            />
         </div>
     );
 }
