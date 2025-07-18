@@ -17,3 +17,7 @@ export function GetProtonGEReleases() {
 export function GetProtonReleases(arg1, arg2, arg3) {
   return window['go']['main']['App']['GetProtonReleases'](arg1, arg2, arg3);
 }
+
+export function ListInstalledProtonVersions() {
+  return window['go']['main']['App']['ListInstalledProtonVersions']();
+}

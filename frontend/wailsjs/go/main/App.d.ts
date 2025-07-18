@@ -9,3 +9,5 @@ export function GetProtonCachyReleases():Promise<Array<main.ProtonRelease>>;
 export function GetProtonGEReleases():Promise<Array<main.ProtonRelease>>;
 
 export function GetProtonReleases(arg1:string,arg2:string,arg3:string):Promise<Array<main.ProtonRelease>>;
+
+export function ListInstalledProtonVersions():Promise<Array<string>>;

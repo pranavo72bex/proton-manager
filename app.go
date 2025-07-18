@@ -22,6 +22,27 @@ type App struct {
 	cancelDownload bool
 }
 
+func ListInstalledProtonVersions() ([]string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	protonDir := filepath.Join(home, ".steam/root/compatibilitytools.d/")
+	entries, err := os.ReadDir(protonDir)
+
+	if err != nil {
+		return nil, err
+	}
+	var versions []string
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			versions = append(versions, entry.Name())
+		}
+	}
+	return versions, nil
+}
+
 type ProtonRelease struct {
 	Flavor  string `json:"flavor"`
 	Version string `json:"version"`
@@ -301,4 +322,8 @@ func (a *App) startup(ctx context.Context) {
 	runtime.EventsOn(ctx, "cancelDownload", func(optionalData ...interface{}) {
 		a.cancelDownload = true
 	})
+}
+
+func (a *App) ListInstalledProtonVersions() ([]string, error) {
+	return ListInstalledProtonVersions()
 }
