@@ -1,5 +1,5 @@
 import React from 'react';
-import DropDown from './DropDown';
+import DropDown from './dropDown';
 
 function ListTile({ leading, dropdownOptions, selected, onChange }) {
     return (
