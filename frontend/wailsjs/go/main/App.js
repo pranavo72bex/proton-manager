@@ -21,3 +21,7 @@ export function GetProtonReleases(arg1, arg2, arg3) {
 export function ListInstalledProtonVersions() {
   return window['go']['main']['App']['ListInstalledProtonVersions']();
 }
+
+export function UninstallProtonVersion(arg1) {
+  return window['go']['main']['App']['UninstallProtonVersion'](arg1);
+}

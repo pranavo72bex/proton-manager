@@ -43,6 +43,16 @@ func ListInstalledProtonVersions() ([]string, error) {
 	return versions, nil
 }
 
+func (a *App) UninstallProtonVersion(version string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	protonDir := filepath.Join(home, ".steam/root/compatibilitytools.d/", version)
+	return os.RemoveAll(protonDir)
+
+}
+
 type ProtonRelease struct {
 	Flavor  string `json:"flavor"`
 	Version string `json:"version"`
