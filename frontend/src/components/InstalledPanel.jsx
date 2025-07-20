@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ListInstalledProtonVersions, UninstallProtonVersion } from '../../wailsjs/go/main/App';
 import ListTile from './ListTile';
+import Button from './Button';
 
 function InstalledPanel() {
     const [installedVersions, setInstalledVersions] = useState([]);
@@ -25,13 +26,7 @@ function InstalledPanel() {
                             key={index}
                             version={version}
                             trailing={
-                                <button
-                                    className='ml-[4px] px-[4px] rounded bg-[#23262e] text-[#66c0f4] font-semibold hover:bg-[#151f2a] transition'
-                                    onClick={() => handleUninstall(version)}
-                                >
-                                    Uninstall
-                                </button>
-
+                                <Button label="Uninstall" onClick={() => handleUninstall(version)} />
                             } />
                     ))
                 )}
