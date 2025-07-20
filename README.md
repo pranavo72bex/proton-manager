@@ -57,7 +57,6 @@ protonmanger/
 ├── wails.json     # Wails project config
 ├── frontend/      # Frontend source code
 │   ├── src/
-│   ├── index.html
 │   └── ...
 ├── build/         # Build output
 ├── go.mod
