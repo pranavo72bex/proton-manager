@@ -18,6 +18,7 @@ function Button({ label, onClick }) {
                 focus:shadow-[0_0_0_2px_#66c0f455,0_2px_8px_#00000022]
                 hover:border-[#3a9ff3]
                 hover:bg-[#151f2a]
+                hover:text-[#fff]
             "
             onClick={onClick}
         >
