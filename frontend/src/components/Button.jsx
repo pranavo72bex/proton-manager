@@ -1,4 +1,7 @@
+import { useTranslation } from 'react-i18next';
+
 function Button({ label, onClick }) {
+    const { t } = useTranslation();
     return (
         <button
             className="
@@ -22,7 +25,7 @@ function Button({ label, onClick }) {
             "
             onClick={onClick}
         >
-            {label}
+            {t(label)}
         </button>
     );
 }

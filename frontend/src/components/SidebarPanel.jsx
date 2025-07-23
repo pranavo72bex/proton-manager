@@ -1,11 +1,15 @@
 import React from 'react';
 import logo from '../assets/images/logo.png';
+import { useTranslation } from 'react-i18next';
 
 
 function Sidebar({ selected, onSelect }) {
+
+  const { t } = useTranslation();
+
   const menu = [
-    { label: "Overview", value: "Overview" },
-    { label: "Installed", value: "Installed" },
+    { label: t("sidebar_overview"), value: "Overview" },
+    { label: t("sidebar_installed"), value: "Installed" },
   ];
 
   return (

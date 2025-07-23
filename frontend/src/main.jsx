@@ -1,8 +1,9 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import './tailwind.css' 
+import './tailwind.css'
 import App from './App'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import '../src/locals/i18n.js';
 
 const queryClient = new QueryClient();
 

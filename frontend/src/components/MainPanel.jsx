@@ -4,6 +4,7 @@ import { DEST_FOLDER } from '../const';
 import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/App';
 import { useQuery } from '@tanstack/react-query';
 import { EventsOn, EventsEmit } from '../../wailsjs/runtime/runtime';
+import { useTranslation } from 'react-i18next';
 
 function useDownloadProgress(downloading, setProgress, setDownloading) {
     React.useEffect(() => {
@@ -18,13 +19,16 @@ function useDownloadProgress(downloading, setProgress, setDownloading) {
 }
 
 function MainPanel({ progress, setProgress, downloading, setDownloading }) {
+
+    const { t } = useTranslation();
+
     const { data: geReleases = [] } = useQuery({
         queryKey: ['GetProtonGEReleases'],
         queryFn: GetProtonGEReleases
     });
 
     const geOptions = [
-        { value: '', label: 'Proton Version' },
+        { value: '', label: t('main_proton_versions') },
         ...geReleases.map(r => ({ value: r.url, label: r.version }))
     ];
 
@@ -39,9 +43,9 @@ function MainPanel({ progress, setProgress, downloading, setDownloading }) {
             setDownloading(true);
             try {
                 const savedPath = await DownloadAndExtract(url, DEST_FOLDER);
-                alert("Downloaded to: " + savedPath);
+                alert(`${t('alert_downloaded_to')}: ${savedPath}`);
             } catch (e) {
-                alert("Download failed: " + e);
+                alert(`${t('alert_download_failed')}: ${e}`);
             }
             setDownloading(false);
         }
@@ -49,7 +53,7 @@ function MainPanel({ progress, setProgress, downloading, setDownloading }) {
 
     return (
         <div className="flex flex-col items-start px-[40px]">
-            <h2 className="fontsize-[1.6rem text-[#c7d5e0] font-bold">Proton Versions</h2>
+            <h2 className="fontsize-[1.6rem text-[#c7d5e0] font-bold">{t('main_proton_versions')}</h2>
             <ListTile
                 leading="ProtonGE"
                 dropdownOptions={geOptions}
