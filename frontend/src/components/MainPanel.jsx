@@ -3,22 +3,10 @@ import ListTile from './ListTile';
 import { DEST_FOLDER } from '../const';
 import { GetProtonGEReleases, DownloadAndExtract } from '../../wailsjs/go/main/App';
 import { useQuery } from '@tanstack/react-query';
-import { EventsOn, EventsEmit } from '../../wailsjs/runtime/runtime';
 import { useTranslation } from 'react-i18next';
+import useDownloadProgress from '../components/useDownloadProgress';
 
-function useDownloadProgress(downloading, setProgress, setDownloading) {
-    React.useEffect(() => {
-        if (!downloading) return;
-        const off = EventsOn("downloadProgress", setProgress);
-        const offDone = EventsOn("downloadDone", () => setDownloading(false));
-        return () => {
-            off();
-            offDone();
-        };
-    }, [downloading, setProgress, setDownloading]);
-}
-
-function MainPanel({ progress, setProgress, downloading, setDownloading }) {
+function MainPanel({ setProgress, downloading, setDownloading }) {
 
     const { t } = useTranslation();
 
