@@ -736,6 +736,59 @@ pub fn same_version(folder: &str, name: &str) -> bool {
     folder == name || strip(folder) == strip(name)
 }
 
+/// The quoted texts of a line in one of Steam's files, still escaped.
+pub fn quoted(line: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut open = None;
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => match open.take() {
+                Some(start) => parts.push(&line[start..at]),
+                None => open = Some(at + 1),
+            },
+            _ => {}
+        }
+    }
+    parts
+}
+
+/// Makes a text safe to put between quotes in one of Steam's files.
+pub fn escape_vdf(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        if matches!(c, '"' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Reverses [`escape_vdf`].
+pub fn unescape_vdf(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,64 +964,6 @@ mod tests {
         assert!(!is_component("a/b"));
         assert!(is_component("Proton Experimental"));
     }
-}
-
-#[cfg(kani)]
-mod proofs {
-    use super::*;
-
-    /// A short name with symbolic bytes. Four bytes are enough to hold the
-    /// characters that matter for a path: a letter, a space, a dot and a slash.
-    fn any_text() -> String {
-        let length: u8 = kani::any();
-        kani::assume(length <= 4);
-        let mut text = String::with_capacity(4);
-        for _ in 0..length {
-            let byte: u8 = kani::any();
-            kani::assume(
-                byte.is_ascii_alphanumeric() || byte == b' ' || byte == b'.' || byte == b'/',
-            );
-            text.push(byte as char);
-        }
-        text
-    }
-
-    /// A name accepted as a folder can never reach a parent directory.
-    #[kani::proof]
-    #[kani::unwind(6)]
-    fn accepted_folder_names_are_one_component() {
-        let name = any_text();
-        if is_component(&name) {
-            assert!(name != ".");
-            assert!(name != "..");
-            assert!(!name.contains('/'));
-            assert!(!name.contains('\\'));
-            assert!(!name.contains('\0'));
-        }
-    }
-
-    /// Every provider installs into a folder that uninstall accepts, whatever
-    /// the release is called.
-    #[kani::proof]
-    #[kani::unwind(6)]
-    fn install_folder_is_always_one_component() {
-        let release = any_text();
-        for provider in PROVIDERS.iter() {
-            if release.is_empty() {
-                continue;
-            }
-            let folder = install_folder(provider, &release);
-            assert!(is_component(&folder), "provider {}", provider.id);
-        }
-    }
-
-    /// Version matching is reflexive, so an installed tool always finds itself.
-    #[kani::proof]
-    #[kani::unwind(6)]
-    fn same_version_is_reflexive() {
-        let name = any_text();
-        assert!(same_version(&name, &name));
-    }
 
     #[test]
     fn wine_dxvk_and_vkd3d_releases_get_their_folders() {
@@ -987,5 +982,94 @@ mod proofs {
         let gpl = ["dxvk-gplasync-v3.2-1.zip", "dxvk-gplasync-v3.2-1.tar.gz"];
         let tool = compose(provider("dxvk-gplasync-ph42on").unwrap(), "v3.2-1", "", false, &assets(&gpl)).unwrap();
         assert!(tool.url.ends_with(".tar.gz"));
+    }
+
+    /// For rules that build texts, which are too much for Kani's solver.
+    fn every_text(longest: usize, characters: &[char]) -> Vec<String> {
+        let mut texts = vec![String::new()];
+        let mut at = 0;
+        while texts[at].len() < longest {
+            let longer: Vec<_> = characters.iter().map(|c| format!("{}{c}", texts[at])).collect();
+            texts.extend(longer);
+            at += 1;
+        }
+        texts
+    }
+
+    /// Launch options can never end their quotes early and change the rest of Steam's file.
+    #[test]
+    fn every_short_launch_option_survives_a_round_trip() {
+        for value in every_text(7, &['"', '\\', ' ', 'n']) {
+            let escaped = escape_vdf(&value);
+            assert_eq!(unescape_vdf(&escaped), value);
+            assert_eq!(quoted(&format!("\t\"LaunchOptions\"\t\t\"{escaped}\"")), ["LaunchOptions", &escaped]);
+        }
+    }
+
+    #[test]
+    fn every_short_release_name_gives_one_folder_or_is_refused() {
+        let names = every_text(4, &['v', '1', ' ', '.', '/', '\\', '\0']);
+        assert_eq!(names.len(), 1 + 7 + 49 + 343 + 2401);
+        for provider in PROVIDERS.iter() {
+            for name in &names {
+                let folder = install_folder(provider, name);
+                let path = std::path::Path::new("/tools").join(&folder);
+                let inside = path.parent() == Some("/tools".as_ref()) && path.file_name() == Some(folder.as_ref());
+                assert!(inside || !is_component(&folder), "{} {name:?} {folder:?}", provider.id);
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Every text of up to `N` of the given characters. It borrows an array, as a
+    /// growing `String` costs the solver minutes.
+    fn any_text<'a, const N: usize>(bytes: &'a mut [u8; N], allowed: fn(u8) -> bool) -> &'a str {
+        *bytes = kani::any();
+        kani::assume(bytes.iter().all(|byte| byte.is_ascii() && allowed(*byte)));
+        let length: usize = kani::any();
+        kani::assume(length <= N);
+        // SAFETY: every byte is ASCII.
+        unsafe { std::str::from_utf8_unchecked(&bytes[..length]) }
+    }
+
+    /// The characters that matter for a path: a letter, a digit, a space, a dot and a slash.
+    fn in_a_name(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'.' | b'/' | b'\\' | 0)
+    }
+
+    /// A name accepted as a folder can never reach a parent directory.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn accepted_folder_names_are_one_component() {
+        let mut bytes = [0; 4];
+        let name = any_text(&mut bytes, in_a_name);
+        if is_component(name) {
+            assert!(name != ".");
+            assert!(name != "..");
+            assert!(name.bytes().all(|byte| !matches!(byte, b'/' | b'\\' | 0)));
+        }
+    }
+
+    /// Version matching is reflexive, so an installed tool always finds itself.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn same_version_is_reflexive() {
+        let mut bytes = [0; 4];
+        let name = any_text(&mut bytes, in_a_name);
+        assert!(same_version(name, name));
+    }
+
+    /// The order does not matter, so an update and an uninstall agree on the folder.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn same_version_is_symmetric() {
+        let (mut left, mut right) = ([0; 3], [0; 3]);
+        let left = any_text(&mut left, in_a_name);
+        let right = any_text(&mut right, in_a_name);
+        assert!(same_version(left, right) == same_version(right, left));
     }
 }

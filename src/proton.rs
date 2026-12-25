@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use proton_core::{Api, Asset, Category, Provider, PROVIDERS};
+use proton_core::{escape_vdf, quoted, unescape_vdf, Api, Asset, Category, Provider, PROVIDERS};
 use serde::Deserialize;
 
 use crate::{
@@ -329,7 +329,13 @@ fn tools(provider: &'static Provider, releases: Vec<Release>) -> Vec<Entry> {
             Some(Entry {
                 source: Source::Provider(provider),
                 // Tags such as `v3.2` do not say which tool they are; the folder does.
-                name: if provider.category == Category::Proton { tool.name } else { tool.folder.clone() },
+                name: if provider.category == Category::Proton
+                    && !tool.name.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())
+                {
+                    tool.name
+                } else {
+                    tool.folder.clone()
+                },
                 folder: tool.folder,
                 // GitLab does not state sizes.
                 size: Some(tool.size).filter(|size| *size > 0),
@@ -727,24 +733,6 @@ fn indent_of(line: &str) -> &str {
     &line[..line.len() - line.trim_start().len()]
 }
 
-fn quoted(line: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut open = None;
-    let mut escaped = false;
-    for (at, c) in line.char_indices() {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' => escaped = true,
-            '"' => match open.take() {
-                Some(start) => parts.push(&line[start..at]),
-                None => open = Some(at + 1),
-            },
-            _ => {}
-        }
-    }
-    parts
-}
-
 /// The block of a key: its header line and its closing brace line.
 fn find_block<S: AsRef<str>>(lines: &[S], key: &str, from: usize, to: usize) -> Option<(usize, usize)> {
     let wanted = format!("\"{key}\"");
@@ -776,31 +764,6 @@ fn find_block<S: AsRef<str>>(lines: &[S], key: &str, from: usize, to: usize) -> 
         i += 1;
     }
     None
-}
-
-fn escape_vdf(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-fn unescape_vdf(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut chars = value.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            match chars.next() {
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// The localconfig.vdf of the Steam profile that was used last.
@@ -1342,6 +1305,14 @@ mod tests {
     }
 
     /// A preview release is listed when the project says its notes hold the version.
+    #[test]
+    fn a_bare_version_tag_is_listed_by_its_folder() {
+        let provider = PROVIDERS.iter().find(|p| p.id == "luxtorpeda").unwrap();
+        let text = r#"[{"tag_name":"v78.0.0","assets":[
+            {"name":"luxtorpeda-v78.0.0.tar.gz","browser_download_url":"https://x/a.tar.gz","size":1}]}]"#;
+        assert_eq!(parse_releases(provider, text).unwrap()[0].name, "Luxtorpeda v78.0.0");
+    }
+
     #[test]
     fn lists_cachyos_previews() {
         let cachy = proton_core::provider("proton-cachyos").unwrap();

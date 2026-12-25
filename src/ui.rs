@@ -140,7 +140,8 @@ pub struct Manager {
     /// Edits that wait until Steam closes.
     pending: Vec<(Launcher, Change)>,
     /// Start Steam again once the waiting edits are saved.
-    reopen_steam: bool,
+    /// When Steam was asked to close; it is started again after the save.
+    reopen_steam: Option<Instant>,
     polling: bool,
     /// An uninstall that needs a second click, because games use the version.
     confirming: Option<PathBuf>,
@@ -282,7 +283,7 @@ impl Manager {
             updates: Vec::new(),
             tool_names: HashMap::new(),
             pending: Vec::new(),
-            reopen_steam: false,
+            reopen_steam: None,
             polling: false,
             confirming: None,
             games: Vec::new(),
@@ -457,7 +458,7 @@ impl Manager {
         let pending = std::mem::take(&mut self.pending);
         let steam = pending[0].0.steam_command();
         let result = proton::apply(pending);
-        if std::mem::take(&mut self.reopen_steam) {
+        if self.reopen_steam.take().is_some() {
             run(steam);
         }
         self.read_installed();
@@ -472,7 +473,7 @@ impl Manager {
     fn close_steam(&mut self, cx: &mut Context<Self>) {
         if let Some((launcher, _)) = self.pending.first() {
             run(&[launcher.steam_command(), &["-shutdown"]].concat());
-            self.reopen_steam = true;
+            self.reopen_steam = Some(Instant::now());
         }
         cx.notify();
     }
@@ -968,6 +969,8 @@ impl Manager {
 
     /// Says that edits wait for Steam to close, and offers to close it.
     fn pending_banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        // Steam can ignore the request, such as while it updates, so it can be asked again.
+        let can_close = self.reopen_steam.is_none_or(|asked| asked.elapsed() > Duration::from_secs(30));
         (!self.pending.is_empty()).then(|| {
             div()
                 .flex_none()
@@ -983,8 +986,8 @@ impl Manager {
                 .child(icon("icons/details.svg", 16., p.accent_text))
                 .child(div().flex_1().min_w_0().child(t("steam_is_running")))
                 .child(
-                    pill("close-steam", t("close_steam"), Look::Main, !self.reopen_steam, p)
-                        .when(!self.reopen_steam, |b| b.on_click(cx.listener(|this, _, _, cx| this.close_steam(cx)))),
+                    pill("close-steam", t("close_steam"), Look::Main, can_close, p)
+                        .when(can_close, |b| b.on_click(cx.listener(|this, _, _, cx| this.close_steam(cx)))),
                 )
         })
     }

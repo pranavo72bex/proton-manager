@@ -20,3 +20,7 @@ flate2 = "1"
 lzma-rust2 = "0.15"
 tempfile = "3"
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
+
+# The debug data of gpui makes each test program over 1 GB, which takes minutes to write.
+[profile.test]
+strip = "debuginfo"

@@ -146,6 +146,7 @@ translate the values.
 ```
 core/            release rules: names, variants and install folders (no UI)
   src/lib.rs     provider table and archive rules, with tests
+tests/offline.rs the whole program against stand-in launchers
 src/main.rs      window and icons
 src/ui.rs        the interface
 src/proton.rs    releases, install, uninstall, Steam's files
@@ -159,6 +160,15 @@ assets/          icon, logo and desktop entry
 The `core` crate holds the rules for each source: which releases count, which
 archive fits the machine, and what the install folder is called. It has no UI
 code, so `cargo test -p proton-core` checks it without a display.
+
+Tests need no launcher, no account and no internet. They run the real program
+against stand-in launchers, a stand-in Steam and a local download server. Close
+Steam first.
+
+```sh
+cargo test --workspace
+cd core && cargo kani    # proofs; needs https://model-checking.github.io/kani
+```
 
 The app uses [gpui](https://github.com/zed-industries/zed) for the window.
 
