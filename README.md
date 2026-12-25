@@ -185,12 +185,3 @@ It picks the x86-64 or ARM archive to match your computer.
 
 </details>
 
-## Credits
-
-The interface's colours, layout and icons are based on Easy Download Manager
-(EDM) by pranavo72bex,
-https://github.com/pranavo72bex/Easy-Download-Manager. The icons in
-`assets/icons` are GPL-3.0-or-later.
-
-The core handling of releases, archives and Steam folders follows the reference
-application, a GPL-3.0 compatibility tool manager.
