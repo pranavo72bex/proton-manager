@@ -19,3 +19,4 @@ tar = "0.4"
 flate2 = "1"
 lzma-rust2 = "0.15"
 tempfile = "3"
+ruzstd = { version = "0.8", default-features = false, features = ["std"] }

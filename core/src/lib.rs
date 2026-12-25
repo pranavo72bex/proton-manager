@@ -29,17 +29,40 @@ pub struct VariantSpec {
     pub arch: Arch,
 }
 
-/// Where the release list comes from. Both hosts answer with the same JSON.
+/// What a tool is for. A launcher keeps each kind in its own folder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Category {
+    Proton,
+    Wine,
+    Dxvk,
+    Vkd3d,
+}
+
+impl Category {
+    pub const ALL: [Self; 4] = [Self::Proton, Self::Wine, Self::Dxvk, Self::Vkd3d];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Proton => "Proton",
+            Self::Wine => "Wine",
+            Self::Dxvk => "DXVK",
+            Self::Vkd3d => "VKD3D",
+        }
+    }
+}
+
+/// Where the release list comes from.
 #[derive(Clone, Copy)]
 pub enum Api {
     GitHub(&'static str),
     Forgejo(&'static str),
+    GitLab(&'static str),
 }
 
 impl Api {
     pub fn endpoint(self) -> &'static str {
         match self {
-            Self::GitHub(url) | Self::Forgejo(url) => url,
+            Self::GitHub(url) | Self::Forgejo(url) | Self::GitLab(url) => url,
         }
     }
 }
@@ -48,6 +71,7 @@ impl Api {
 pub struct Provider {
     pub id: &'static str,
     pub title: &'static str,
+    pub category: Category,
     pub description: &'static str,
     pub api: Api,
     pub variants: &'static [VariantSpec],
@@ -61,6 +85,14 @@ pub struct Provider {
     pub single_archive: bool,
     /// The project marks work in progress as prereleases that look like releases.
     pub previews: bool,
+    /// The project page on the web.
+    pub repository: &'static str,
+    /// Hidden until the user turns on niche tools, as in the reference app.
+    pub niche: bool,
+    /// Hidden until the user turns on legacy tools, as in the reference app.
+    pub legacy: bool,
+    /// A short label shown beside the title (for example `Recommended`).
+    pub tag: Option<&'static str>,
 }
 
 impl PartialEq for Provider {
@@ -110,7 +142,7 @@ static GE_VARIANTS: [VariantSpec; 2] = [
     VariantSpec {
         name: "x86_64",
         format: "$release_name-x86_64",
-        alternate: &[],
+        alternate: &["$release_name"],
         default: true,
         arch: Arch::X86_64,
     },
@@ -163,10 +195,11 @@ static TAG_ARCHIVE: [VariantSpec; 1] = [VariantSpec {
 }];
 
 /// Every provider, in the order of the reference application.
-pub static PROVIDERS: [Provider; 12] = [
+pub static PROVIDERS: [Provider; 22] = [
     Provider {
         id: "proton-ge",
         title: "Proton-GE",
+        category: Category::Proton,
         description: "Community Proton build for Steam and umu with game-specific fixes and media playback patches.",
         api: Api::GitHub("https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases"),
         variants: &GE_VARIANTS,
@@ -175,10 +208,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/GloriousEggroll/proton-ge-custom",
+        niche: false,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "proton-cachyos",
         title: "Proton-CachyOS",
+        category: Category::Proton,
         description: "CachyOS Proton build for Steam and umu with experimental features and performance patches.",
         api: Api::GitHub("https://api.github.com/repos/CachyOS/proton-cachyos/releases"),
         variants: &CACHY_VARIANTS,
@@ -187,10 +225,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: true,
+        repository: "https://github.com/CachyOS/proton-cachyos",
+        niche: false,
+        legacy: false,
+        tag: Some("Recommended"),
     },
     Provider {
         id: "dw-proton",
         title: "DW-Proton",
+        category: Category::Proton,
         description: "Dawn Winery's custom Proton build with additional game fixes and compatibility patches.",
         api: Api::GitHub("https://api.github.com/repos/dawn-winery/dwproton-mirror/releases"),
         variants: &DW_VARIANTS,
@@ -199,10 +242,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: true,
         previews: false,
+        repository: "https://github.com/dawn-winery/dwproton-mirror",
+        niche: false,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "proton-cachyos-wineland",
         title: "Proton-Wineland",
+        category: Category::Proton,
         description: "Proton build with native Wayland enabled by default and fixes for windowing, graphics, and game compatibility.",
         api: Api::GitHub("https://api.github.com/repos/nanomatters/proton-cachyos/releases"),
         variants: &WINELAND_VARIANTS,
@@ -211,10 +259,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &["beta"],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/nanomatters/proton-cachyos",
+        niche: false,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "proton-em",
         title: "Proton-EM",
+        category: Category::Proton,
         description: "Experimental Proton fork with FSR 4 upscaling, HDR support, and Wine Wayland improvements.",
         api: Api::GitHub("https://api.github.com/repos/BananaWorks07/Proton/releases"),
         variants: &[variant("default", "proton-$release_name", true, Arch::X86_64)],
@@ -223,10 +276,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: true,
         previews: false,
+        repository: "https://github.com/BananaWorks07/Proton",
+        niche: false,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "luxtorpeda",
         title: "Luxtorpeda",
+        category: Category::Proton,
         description: "Runs supported Steam games using native Linux game engines.",
         api: Api::Forgejo("https://codeberg.org/api/v1/repos/luxtorpeda/luxtorpeda/releases"),
         variants: &[variant("default", "luxtorpeda-$release_name", true, Arch::X86_64)],
@@ -235,10 +293,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: true,
         previews: false,
+        repository: "https://codeberg.org/luxtorpeda/luxtorpeda",
+        niche: false,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "proton-ge-rtsp",
         title: "Proton-RTSP",
+        category: Category::Proton,
         description: "Custom Proton build based on Proton Experimental with additional patches for VRChat RTSP and media playback.",
         api: Api::GitHub("https://api.github.com/repos/SpookySkeletons/proton-rtsp/releases"),
         variants: &TAG_ARCHIVE,
@@ -247,10 +310,38 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/SpookySkeletons/proton-rtsp",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "rosemary",
+        title: "Rosemary",
+        category: Category::Proton,
+        description: "Steam compatibility tool for running macOS games on Linux.",
+        api: Api::GitHub("https://api.github.com/repos/microlift/rosemary/releases"),
+        variants: &[VariantSpec {
+            name: "x86_64",
+            format: "rosemary-steam-tool-$release_version-x86_64.tar.zst",
+            alternate: &["rosemary-steam-tool-$release_version-x86_64.tar.gz"],
+            default: true,
+            arch: Arch::X86_64,
+        }],
+        layout: "$title $release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/microlift/rosemary",
+        niche: true,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "we-proton",
         title: "WE-Proton",
+        category: Category::Proton,
         description: "Custom Proton build with download, windowing, and black screen fixes for Tencent WeGame.",
         api: Api::GitHub("https://api.github.com/repos/SHORiN-KiWATA/we-proton/releases"),
         variants: &[variant("default", "$tag_name.tar.xz", true, Arch::X86_64)],
@@ -259,10 +350,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: true,
         previews: false,
+        repository: "https://github.com/SHORiN-KiWATA/we-proton",
+        niche: true,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "proton-anime",
         title: "Proton-Anime",
+        category: Category::Proton,
         description: "GE-Proton fork with fixes for anime gacha games and their launchers.",
         api: Api::GitHub("https://api.github.com/repos/MrLGamer/proton-anime/releases"),
         variants: &ANIME_VARIANTS,
@@ -271,10 +367,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/MrLGamer/proton-anime",
+        niche: true,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "proton-hevc",
         title: "Proton-HEVC",
+        category: Category::Proton,
         description: "Experimental Proton build with hardware HEVC decoding in Direct3D 11 for cloud gaming clients.",
         api: Api::GitHub("https://api.github.com/repos/changeforan/zzz-cloud-hevc/releases"),
         variants: &TAG_ARCHIVE,
@@ -283,10 +384,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/changeforan/zzz-cloud-hevc",
+        niche: true,
+        legacy: false,
+        tag: None,
     },
     Provider {
         id: "boxtron",
         title: "Boxtron",
+        category: Category::Proton,
         description: "Steam compatibility tool for running DOS games using DOSBox for Linux.",
         api: Api::GitHub("https://api.github.com/repos/dreamer/boxtron/releases"),
         variants: &[variant("default", "boxtron.tar.xz", true, Arch::X86_64)],
@@ -295,10 +401,15 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/dreamer/boxtron",
+        niche: false,
+        legacy: true,
+        tag: None,
     },
     Provider {
         id: "roberta",
         title: "Roberta",
+        category: Category::Proton,
         description: "Steam compatibility tool for running adventure games using ScummVM for Linux.",
         api: Api::GitHub("https://api.github.com/repos/dreamer/roberta/releases"),
         variants: &[variant("default", "roberta.tar.xz", true, Arch::X86_64)],
@@ -307,11 +418,175 @@ pub static PROVIDERS: [Provider; 12] = [
         exclusions: &[],
         single_archive: false,
         previews: false,
+        repository: "https://github.com/dreamer/roberta",
+        niche: false,
+        legacy: true,
+        tag: None,
+    },
+    Provider {
+        id: "wine-vanilla",
+        title: "Wine-Vanilla",
+        category: Category::Wine,
+        description: "Wine build compiled from the official WineHQ sources.",
+        api: Api::GitHub("https://api.github.com/repos/Kron4ek/Wine-Builds/releases"),
+        variants: &[variant("default", "wine-$tag_name-amd64", true, Arch::X86_64)],
+        layout: "wine-$release_name-amd64",
+        filters: &[],
+        exclusions: &["proton", ".0."],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/Kron4ek/Wine-Builds",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "wine-staging",
+        title: "Wine-Staging",
+        category: Category::Wine,
+        description: "Wine build with experimental patches from Wine Staging.",
+        api: Api::GitHub("https://api.github.com/repos/Kron4ek/Wine-Builds/releases"),
+        variants: &[variant("default", "wine-$tag_name-staging-amd64", true, Arch::X86_64)],
+        layout: "wine-$release_name-staging-amd64",
+        filters: &[],
+        exclusions: &["proton", ".0."],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/Kron4ek/Wine-Builds",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "wine-proton",
+        title: "Wine-Proton",
+        category: Category::Wine,
+        description: "Standalone Wine build with Valve's Proton patches for game compatibility.",
+        api: Api::GitHub("https://api.github.com/repos/Kron4ek/Wine-Builds/releases"),
+        variants: &[variant("default", "wine-$tag_name-amd64", true, Arch::X86_64)],
+        layout: "wine-$release_name-amd64",
+        filters: &["proton"],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/Kron4ek/Wine-Builds",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "wine-staging-tkg",
+        title: "Wine-Staging-Tkg",
+        category: Category::Wine,
+        description: "Wine build with Wine Staging and additional gaming patches.",
+        api: Api::GitHub("https://api.github.com/repos/Kron4ek/Wine-Builds/releases"),
+        variants: &[variant("default", "wine-$tag_name-staging-tkg-amd64", true, Arch::X86_64)],
+        layout: "wine-$release_name-staging-tkg-amd64",
+        filters: &[],
+        exclusions: &["proton", ".0."],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/Kron4ek/Wine-Builds",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "dxvk-doitsujin",
+        title: "DXVK",
+        category: Category::Dxvk,
+        description: "Translates Direct3D 8, 9, 10 and 11 to Vulkan.",
+        api: Api::GitHub("https://api.github.com/repos/doitsujin/dxvk/releases"),
+        variants: &[variant("default", "dxvk-$release_version", true, Arch::X86_64)],
+        layout: "dxvk-$release_version",
+        filters: &[],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/doitsujin/dxvk",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "dxvk-sarek",
+        title: "DXVK-Sarek",
+        category: Category::Dxvk,
+        description: "DXVK build for older GPUs with Vulkan 1.1 or 1.2.",
+        api: Api::GitHub("https://api.github.com/repos/pythonlover02/DXVK-Sarek/releases"),
+        variants: &[variant("default", "dxvk-sarek-$release_version", true, Arch::X86_64)],
+        layout: "sarek-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/pythonlover02/DXVK-Sarek",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "dxvk-gplasync-ph42on",
+        title: "DXVK GPL+Async",
+        category: Category::Dxvk,
+        description: "DXVK build with asynchronous shader compilation.",
+        api: Api::GitLab("https://gitlab.com/api/v4/projects/Ph42oN%2Fdxvk-gplasync/releases"),
+        variants: &[variant("default", "dxvk-gplasync-$release_name.tar.gz", true, Arch::X86_64)],
+        layout: "dxvk-gplasync-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://gitlab.com/Ph42oN/dxvk-gplasync",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "vkd3d-proton",
+        title: "VKD3D-Proton",
+        category: Category::Vkd3d,
+        description: "Translates Direct3D 12 to Vulkan.",
+        api: Api::GitHub("https://api.github.com/repos/HansKristian-Work/vkd3d-proton/releases"),
+        variants: &[variant("default", "vkd3d-proton-$release_version", true, Arch::X86_64)],
+        layout: "vkd3d-proton-$release_version",
+        filters: &[],
+        exclusions: &[],
+        single_archive: true,
+        previews: false,
+        repository: "https://github.com/HansKristian-Work/vkd3d-proton",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "vkd3d-lutris",
+        title: "VKD3D-Lutris",
+        category: Category::Vkd3d,
+        description: "Lutris build of VKD3D-Proton for Direct3D 12 games.",
+        api: Api::GitHub("https://api.github.com/repos/lutris/vkd3d/releases"),
+        variants: &[variant("default", "vkd3d-$release_version", true, Arch::X86_64)],
+        layout: "$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: true,
+        previews: false,
+        repository: "https://github.com/lutris/vkd3d",
+        niche: false,
+        legacy: true,
+        tag: None,
     },
 ];
 
 pub fn provider(id: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|provider| provider.id == id)
+}
+
+impl Provider {
+    /// True when the user hid this source with the niche or legacy option.
+    pub fn hidden(&self, show_niche: bool, show_legacy: bool) -> bool {
+        (self.niche && !show_niche) || (self.legacy && !show_legacy)
+    }
 }
 
 /// The archive extensions the reference application accepts.
@@ -597,6 +872,36 @@ mod tests {
     }
 
     #[test]
+    fn metadata_and_visibility_follow_the_reference() {
+        let cachy = provider("proton-cachyos").unwrap();
+        assert_eq!(cachy.tag, Some("Recommended"));
+        assert!(cachy.repository.starts_with("https://github.com/"));
+        assert!(!cachy.hidden(false, false));
+        let hevc = provider("proton-hevc").unwrap();
+        assert!(hevc.niche);
+        assert!(hevc.hidden(false, true));
+        assert!(!hevc.hidden(true, false));
+        let boxtron = provider("boxtron").unwrap();
+        assert!(boxtron.legacy);
+        assert!(boxtron.hidden(true, false));
+        assert!(!boxtron.hidden(false, true));
+    }
+
+    #[test]
+    fn rosemary_uses_the_steam_tool_archive_and_folder() {
+        let rosemary = provider("rosemary").unwrap();
+        let tool = compose(
+            rosemary,
+            "v1.2.3",
+            "",
+            false,
+            &assets(&["rosemary-steam-tool-1.2.3-x86_64.tar.zst"]),
+        )
+        .unwrap();
+        assert_eq!(tool.folder, "Rosemary v1.2.3");
+    }
+
+    #[test]
     fn version_matching_ignores_the_architecture_tag() {
         assert!(same_version("GE-Proton11-14", "GE-Proton11-14"));
         assert!(same_version("GE-Proton11-14-x86_64", "GE-Proton11-14"));
@@ -663,5 +968,24 @@ mod proofs {
     fn same_version_is_reflexive() {
         let name = any_text();
         assert!(same_version(&name, &name));
+    }
+
+    #[test]
+    fn wine_dxvk_and_vkd3d_releases_get_their_folders() {
+        if host_arch() != Arch::X86_64 {
+            return;
+        }
+        let folder = |id: &str, tag: &str, files: &[&str]| {
+            compose(provider(id).unwrap(), tag, "", false, &assets(files)).map(|tool| tool.folder)
+        };
+        let wine = ["wine-11.23-amd64-wow64.tar.xz", "wine-11.23-amd64.tar.xz", "wine-11.23-staging-amd64.tar.xz"];
+        assert_eq!(folder("wine-vanilla", "11.23", &wine).as_deref(), Some("wine-11.23-amd64"));
+        assert_eq!(folder("wine-staging", "11.23", &wine).as_deref(), Some("wine-11.23-staging-amd64"));
+        assert_eq!(folder("wine-proton", "11.23", &wine), None);
+        assert_eq!(folder("dxvk-doitsujin", "v3.2", &["dxvk-3.2.tar.gz"]).as_deref(), Some("dxvk-3.2"));
+        assert_eq!(folder("vkd3d-proton", "v3.2", &["vkd3d-proton-3.2.tar.zst"]).as_deref(), Some("vkd3d-proton-3.2"));
+        let gpl = ["dxvk-gplasync-v3.2-1.zip", "dxvk-gplasync-v3.2-1.tar.gz"];
+        let tool = compose(provider("dxvk-gplasync-ph42on").unwrap(), "v3.2-1", "", false, &assets(&gpl)).unwrap();
+        assert!(tool.url.ends_with(".tar.gz"));
     }
 }

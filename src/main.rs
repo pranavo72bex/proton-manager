@@ -1,7 +1,9 @@
 #[cfg(not(target_os = "linux"))]
 compile_error!("Proton Manager runs on Linux only");
 
+mod cli;
 mod i18n;
+mod launcher;
 mod proton;
 mod settings;
 mod theme;
@@ -41,10 +43,18 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        if let Err(e) = cli::run(&args) {
+            eprintln!("proton-manager: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     gpui_platform::application().with_assets(Assets).run(|cx| {
         gpui_component::init(cx);
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(size(px(900.), px(600.)), cx)),
+            window_bounds: Some(WindowBounds::centered(size(px(1060.), px(680.)), cx)),
             window_min_size: Some(size(px(720.), px(400.))),
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some("proton-manager".into()),

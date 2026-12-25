@@ -2,7 +2,7 @@
 
 <h1 align="center">Proton Manager</h1>
 
-<p align="center"><strong>Install and remove Proton versions for Steam, in one window.</strong></p>
+<p align="center"><strong>Install and remove Proton, Wine, DXVK and VKD3D for your game launchers, in one window.</strong></p>
 
 <p align="center">
   <a href="https://github.com/pranavo72bex/proton-manager/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/pranavo72bex/proton-manager?style=for-the-badge&amp;color=2ea44f"></a>
@@ -22,23 +22,24 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 Proton Manager is a Linux desktop app, written in Rust, that installs and removes
-[Proton](https://github.com/ValveSoftware/Proton) versions for Steam. It shows
-what is already installed, lets you search for a version, and downloads it into
-the right Steam folder. After you install a new version, Steam can use it for
-your games.
+[Proton](https://github.com/ValveSoftware/Proton), Wine, DXVK and VKD3D versions
+for Steam, Lutris, Heroic, Bottles, WineZGUI and Faugus. It shows what is already
+installed, lets you search for a version, and downloads it into the right folder.
 
 ## Why Proton Manager
 
-- **All your Proton versions in one list.** Valve's builds, GE-Proton and
-  Proton-CachyOS, side by side, with their source and size.
-- **Finds Steam for you.** It looks in the usual places: native packages,
-  Flatpak and Snap.
+- **All your versions in one list.** Valve's builds and 22 other sources, side
+  by side, with their source and size.
+- **Finds your launchers.** It looks in the usual places: native packages,
+  Flatpak and, for Steam, Snap.
+- **Careful with Steam's files.** Steam overwrites its settings when it closes,
+  so changes wait until then. A backup is kept.
 - **Safe installs.** A version is unpacked next to its folder and moved in
   with one step. A cancelled or broken download leaves nothing behind.
 - **Small and fast.** The window and the engine are written from scratch in
   Rust. It needs no browser and no runtime.
-- **Private.** It downloads only the Proton archive you pick, from GitHub or
-  through Steam.
+- **Private.** It reads release lists and downloads the archives you pick, from
+  the projects' own pages or through Steam.
 
 ## How it works
 
@@ -60,7 +61,8 @@ flowchart LR
 2. **Reading the list.** Valve's Proton has no files on GitHub. Steam installs
    it by app ID, so Proton Manager asks Steam. GE-Proton and Proton-CachyOS
    publish their files on GitHub, so it reads the newest releases and picks the
-   archive for your CPU (x86-64 or ARM).
+   archive for your CPU (x86-64 or ARM). A GitHub token and proxy URL can be set
+   in Settings. Release lists are cached for offline use.
 3. **Checking what is installed.** It reads `compatibilitytools.d` and every
    Steam library from `libraryfolders.vdf`. Valve's versions are installed when
    their Steam manifest says so.
@@ -89,16 +91,23 @@ flowchart LR
 | Feature | What happens |
 | --- | --- |
 | **Valve's Proton** | Experimental, Hotfix and 3.7 to 11.0. Shown when installed in any Steam library. Installed and removed through Steam itself. |
-| **GE-Proton** | Downloaded from its GitHub releases into `compatibilitytools.d`. |
-| **Proton-CachyOS** | Downloaded from its GitHub releases into `compatibilitytools.d`, including preview builds. |
-| **Finds Steam** | Native packages, Flatpak and Snap. |
+| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles and WineZGUI (native, Flatpak), and Faugus (native). Pick one in the sidebar. |
+| **Proton** | GE-Proton, Proton-CachyOS and more, for every launcher except WineZGUI. |
+| **Wine** | Vanilla, Staging, Proton and Staging-TkG builds, for Lutris, Heroic, Bottles and WineZGUI. |
+| **DXVK and VKD3D** | DXVK for Lutris and Bottles, VKD3D for Lutris. |
+| **Rosemary** | Hidden under **Show niche tools**. Runs macOS games on Linux. |
+| **Preview builds** | A **Preview** toggle in the toolbar shows prereleases, such as Proton-CachyOS previews. |
+| **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. |
+| **Niche and legacy tools** | Hidden in Settings until you turn on **Show niche tools** or **Show legacy tools**, as in ProtonPlus. |
 | **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
-| **Steam Games** | Lists installed Steam games and changes the Proton version for one game in Steam's `config.vdf`. A backup of the file is kept once. |
-| **Settings** | Theme (follow the desktop, light, dark) and language, saved in `~/.config/proton-manager/settings.json`. |
+| **Steam Games** | Changes the Proton version of one game or several, and edits launch options, with one-click MangoHud, GameMode, Gamescope and more. Also starts a game and opens its folder, prefix or ProtonDB page. |
+| **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, GitHub token, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
+| **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. **Clear release cache** in Settings removes them. |
 | **Search** | Type to filter the available versions. |
 | **Download progress** | A progress bar for each download, with a button to cancel. |
 | **Light and dark** | Follows your desktop's colour setting, or a theme picked in Settings. |
 | **Languages** | Follows `LANG`. |
+| **Command line** | `proton-manager list`, `install`, `uninstall`, `update` and more. See `proton-manager help`. |
 
 ## Build
 
@@ -139,7 +148,9 @@ core/            release rules: names, variants and install folders (no UI)
   src/lib.rs     provider table and archive rules, with tests
 src/main.rs      window and icons
 src/ui.rs        the interface
-src/proton.rs    releases, install, uninstall, Steam folders
+src/proton.rs    releases, install, uninstall, Steam's files
+src/launcher.rs  launchers and their folders
+src/cli.rs       the command line
 src/theme.rs     colours
 src/i18n.rs      translations (locales/)
 assets/          icon, logo and desktop entry
@@ -163,10 +174,10 @@ are installed by Steam, so it sees them at once.
 </details>
 
 <details>
-<summary><strong>Steam was not found. What now?</strong></summary>
+<summary><strong>My launcher was not found. What now?</strong></summary>
 
-Start Steam once and sign in. Proton Manager looks for Steam's folders when it
-opens. If Steam is in a place that is not in the list, open an issue with the
+Start the launcher once, so it creates its folders, then open Proton Manager
+again. If the launcher is in a place that is not in the list, open an issue with the
 path.
 
 </details>
@@ -176,7 +187,7 @@ path.
 
 No. Uninstall removes only the Proton version from `compatibilitytools.d` (or
 asks Steam to remove its own copy). Your games and save files stay where they
-are. A game that used that version will ask for another one when you start it.
+are. Steam games that used that version go back to Steam's default.
 
 </details>
 

@@ -1,4 +1,5 @@
-//! EDM's dark and light palettes.
+//! Palettes for the app: our own light and dark, plus Adwaita, Breeze,
+//! SteamOS and OLED, as in ProtonPlus.
 
 use gpui::{App, Rgba, WindowAppearance, rgb};
 
@@ -24,10 +25,21 @@ pub struct Palette {
 
 impl Palette {
     pub fn of(appearance: WindowAppearance, mode: Theme) -> Self {
+        match mode {
+            Theme::Adwaita => Self::adwaita(),
+            Theme::Breeze => Self::breeze(),
+            Theme::Steamos => Self::steamos(),
+            Theme::Oled => Self::oled(),
+            Theme::System | Theme::Light | Theme::Dark => Self::basic(appearance, mode),
+        }
+    }
+
+    fn basic(appearance: WindowAppearance, mode: Theme) -> Self {
         let dark = match mode {
             Theme::Dark => true,
             Theme::Light => false,
             Theme::System => matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark),
+            _ => false,
         };
         if dark {
             Self {
@@ -66,6 +78,86 @@ impl Palette {
         }
     }
 
+    /// GNOME's dark palette.
+    fn adwaita() -> Self {
+        Self {
+            background: rgb(0x1e1e1e),
+            text: rgb(0xffffff),
+            muted: rgb(0xb0b0b0),
+            stripe: rgb(0x252526),
+            separator: rgb(0x3d3d3d),
+            sidebar: rgb(0x303030),
+            hover: rgb(0x353535),
+            warning: rgb(0xff7b63),
+            field: rgb(0x303030),
+            accent: rgb(0x3584e4),
+            on_accent: rgb(0xffffff),
+            accent_text: rgb(0x62a0ea),
+            bar: rgb(0x3584e4),
+            success: rgb(0x57e389),
+        }
+    }
+
+    /// KDE's dark palette.
+    fn breeze() -> Self {
+        Self {
+            background: rgb(0x1b1e20),
+            text: rgb(0xeff0f1),
+            muted: rgb(0x9aa0a6),
+            stripe: rgb(0x202326),
+            separator: rgb(0x31363b),
+            sidebar: rgb(0x232629),
+            hover: rgb(0x2a2e32),
+            warning: rgb(0xda4453),
+            field: rgb(0x232629),
+            accent: rgb(0x3daee9),
+            on_accent: rgb(0xffffff),
+            accent_text: rgb(0x3daee9),
+            bar: rgb(0x3daee9),
+            success: rgb(0x27ae60),
+        }
+    }
+
+    /// Steam Deck's dark blue-grey palette.
+    fn steamos() -> Self {
+        Self {
+            background: rgb(0x10161c),
+            text: rgb(0xe6edf3),
+            muted: rgb(0x8b98a5),
+            stripe: rgb(0x141b22),
+            separator: rgb(0x262f38),
+            sidebar: rgb(0x171d24),
+            hover: rgb(0x1f2831),
+            warning: rgb(0xff6b6b),
+            field: rgb(0x171d24),
+            accent: rgb(0x1a9fff),
+            on_accent: rgb(0xffffff),
+            accent_text: rgb(0x66c0f4),
+            bar: rgb(0x1a9fff),
+            success: rgb(0x5bd6a0),
+        }
+    }
+
+    /// Pure black, for OLED screens.
+    fn oled() -> Self {
+        Self {
+            background: rgb(0x000000),
+            text: rgb(0xf5f5f5),
+            muted: rgb(0x9a9a9a),
+            stripe: rgb(0x0a0a0a),
+            separator: rgb(0x1f1f1f),
+            sidebar: rgb(0x000000),
+            hover: rgb(0x151515),
+            warning: rgb(0xf08585),
+            field: rgb(0x0d0d0d),
+            accent: rgb(0x2563eb),
+            on_accent: rgb(0xffffff),
+            accent_text: rgb(0x6ea8fe),
+            bar: rgb(0x2b7fe0),
+            success: rgb(0x6ee7b7),
+        }
+    }
+
     pub fn chosen(self) -> Rgba {
         Rgba { a: 0.08, ..self.bar }
     }
@@ -83,7 +175,8 @@ impl Palette {
         theme.title_bar = self.sidebar.into();
         theme.title_bar_border = self.separator.into();
         theme.secondary_hover = self.hover.into();
-        theme.popover = self.hover.into();
+        theme.popover = self.sidebar.into();
+        theme.tokens.popover = theme.popover.into();
         theme.popover_foreground = self.text.into();
     }
 }
