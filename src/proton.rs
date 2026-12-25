@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use proton_core::{Asset, Provider, PROVIDERS};
 use serde::Deserialize;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -37,8 +38,8 @@ const VALVE: [(&str, u32); 14] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
     Valve,
-    Ge,
-    Cachy,
+    Provider(&'static Provider),
+    /// Installed, and not in a release list.
     Other,
 }
 
@@ -46,19 +47,8 @@ impl Source {
     pub fn name(self) -> &'static str {
         match self {
             Self::Valve => "Valve",
-            Self::Ge => "ProtonGE",
-            Self::Cachy => "CachyOS",
+            Self::Provider(provider) => provider.title,
             Self::Other => "—",
-        }
-    }
-
-    fn of_folder(name: &str) -> Self {
-        if name.starts_with("GE-Proton") || name.contains("-GE-") {
-            Self::Ge
-        } else if name.starts_with("proton-cachyos") {
-            Self::Cachy
-        } else {
-            Self::Other
         }
     }
 }
@@ -72,34 +62,54 @@ pub enum Origin {
 }
 
 #[derive(Clone, Debug)]
-pub struct Tool {
+pub struct Entry {
     pub source: Source,
+    /// Release name, as the project calls it.
     pub name: String,
+    /// Folder under `compatibilitytools.d`.
+    pub folder: String,
     pub size: Option<u64>,
     pub origin: Origin,
 }
 
-pub fn valve() -> Vec<Tool> {
+pub fn valve() -> Vec<Entry> {
     VALVE
         .iter()
-        .map(|&(name, id)| Tool {
+        .map(|&(name, id)| Entry {
             source: Source::Valve,
             name: name.into(),
+            folder: name.into(),
             size: None,
             origin: Origin::Steam(id),
         })
         .collect()
 }
 
-#[derive(Deserialize)]
-struct Release {
-    assets: Vec<Asset>,
+pub fn sources() -> Vec<Source> {
+    std::iter::once(Source::Valve)
+        .chain(PROVIDERS.iter().map(Source::Provider))
+        .collect()
 }
 
 #[derive(Deserialize)]
-struct Asset {
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    assets: Vec<WireAsset>,
+}
+
+#[derive(Deserialize)]
+struct WireAsset {
     name: String,
+    #[serde(default)]
     size: u64,
+    #[serde(default)]
     browser_download_url: String,
 }
 
@@ -112,45 +122,71 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-pub fn releases(source: Source) -> Result<Vec<Tool>> {
-    let repo = match source {
-        Source::Ge => "GloriousEggroll/proton-ge-custom",
-        Source::Cachy => "CachyOS/proton-cachyos",
-        Source::Valve | Source::Other => return Ok(Vec::new()),
-    };
+pub fn releases(provider: &'static Provider) -> Result<Vec<Entry>> {
     let releases: Vec<Release> = agent()
-        .get(format!("https://api.github.com/repos/{repo}/releases"))
+        .get(format!("{}?per_page=100&page=1", provider.api.endpoint()))
         .header("Accept", "application/vnd.github.v3+json")
         .call()?
         .body_mut()
         .read_json()?;
-    Ok(tools(source, releases))
+    Ok(tools(provider, releases))
 }
 
-fn tools(source: Source, releases: Vec<Release>) -> Vec<Tool> {
-    let arm_host = cfg!(target_arch = "aarch64");
+/// Applies the provider rules to a release list, as the reference application does.
+fn tools(provider: &'static Provider, releases: Vec<Release>) -> Vec<Entry> {
     releases
         .into_iter()
-        .flat_map(|release| release.assets)
-        .filter_map(|asset| {
-            let name = asset
-                .name
-                .strip_suffix(".tar.gz")
-                .or_else(|| asset.name.strip_suffix(".tar.xz"))?;
-            let arm = name.ends_with("-aarch64") || name.ends_with("-arm64");
-            (arm == arm_host).then(|| Tool {
-                source,
-                name: name.into(),
-                size: Some(asset.size),
-                origin: Origin::Url(asset.browser_download_url),
+        .filter_map(|release| {
+            if release.draft || (release.prerelease && !provider.previews) {
+                return None;
+            }
+            let assets: Vec<Asset> = release
+                .assets
+                .into_iter()
+                .filter(|asset| {
+                    !asset.name.is_empty()
+                        && !asset.browser_download_url.is_empty()
+                        && proton_core::is_archive(&asset.name)
+                })
+                .map(|asset| Asset {
+                    name: asset.name,
+                    url: asset.browser_download_url,
+                    size: asset.size,
+                })
+                .collect();
+            let tool = proton_core::compose(
+                provider,
+                &release.tag_name,
+                &release.body,
+                release.prerelease,
+                &assets,
+            )?;
+            Some(Entry {
+                source: Source::Provider(provider),
+                name: tool.name,
+                folder: tool.folder,
+                size: Some(tool.size),
+                origin: Origin::Url(tool.url),
             })
         })
         .collect()
 }
 
+/// Where Steam keeps its files: the first of the known layouts that exists.
 pub fn steam_root() -> Option<PathBuf> {
-    let root = std::env::home_dir()?.join(".steam/root");
-    root.is_dir().then_some(root)
+    let home = std::env::home_dir()?;
+    [
+        home.join(".steam/root"),
+        home.join(".steam/steam"),
+        home.join(".local/share/Steam"),
+        home.join(".steam/debian-installation"),
+        home.join("snap/steam/common/.steam/root"),
+        home.join(".var/app/com.valvesoftware.Steam/data/Steam"),
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+    ]
+    .into_iter()
+    .find(|root| root.is_dir())
+    .map(|root| fs::canonicalize(&root).unwrap_or(root))
 }
 
 fn tools_dir(root: &Path) -> PathBuf {
@@ -171,7 +207,8 @@ impl Installed {
                 for entry in entries {
                     let entry = entry?;
                     let name = entry.file_name().to_string_lossy().into_owned();
-                    if entry.file_type()?.is_dir() && !name.starts_with(STAGING) {
+                    // Follows symlinks: some launchers link a tool folder in.
+                    if entry.path().is_dir() && !name.starts_with(STAGING) {
                         folders.push(name);
                     }
                 }
@@ -198,22 +235,41 @@ impl Installed {
         Ok(Self { folders, apps })
     }
 
-    pub fn has(&self, tool: &Tool) -> bool {
-        match tool.origin {
+    pub fn has(&self, entry: &Entry) -> bool {
+        match entry.origin {
             Origin::Steam(id) => self.apps.contains(&id),
-            Origin::Url(_) | Origin::Folder => self.folders.contains(&tool.name),
+            Origin::Url(_) | Origin::Folder => self.folder_of(entry).is_some(),
         }
     }
 
-    pub fn tools(&self) -> Vec<Tool> {
+    /// The installed folder of a release: its install layout, its release name,
+    /// or an older folder that still carries the architecture tag.
+    pub fn folder_of(&self, entry: &Entry) -> Option<&str> {
+        self.folders
+            .iter()
+            .find(|folder| {
+                **folder == entry.folder
+                    || proton_core::same_version(folder, &entry.name)
+                    || proton_core::same_version(folder, &entry.folder)
+            })
+            .map(String::as_str)
+    }
+
+    pub fn tools(&self, online: &[Entry]) -> Vec<Entry> {
         valve()
             .into_iter()
-            .filter(|tool| self.has(tool))
-            .chain(self.folders.iter().map(|name| Tool {
-                source: Source::of_folder(name),
-                name: name.clone(),
-                size: None,
-                origin: Origin::Folder,
+            .filter(|entry| self.has(entry))
+            .chain(self.folders.iter().map(|folder| {
+                let known = online.iter().find(|entry| {
+                    entry.folder == *folder || proton_core::same_version(folder, &entry.name)
+                });
+                Entry {
+                    source: known.map_or(Source::Other, |entry| entry.source),
+                    name: known.map_or_else(|| folder.clone(), |entry| entry.name.clone()),
+                    folder: folder.clone(),
+                    size: None,
+                    origin: Origin::Folder,
+                }
             }))
             .collect()
     }
@@ -239,7 +295,14 @@ pub fn uninstall(root: &Path, name: &str) -> Result<()> {
     if !matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None)) {
         return Err(format!("not a version folder: {name}").into());
     }
-    Ok(fs::remove_dir_all(tools_dir(root).join(name))?)
+    let path = tools_dir(root).join(name);
+    match path.symlink_metadata() {
+        // A folder that is already gone needs no removal.
+        Err(_) => Ok(()),
+        // A link belongs to another launcher: remove the link, never its target.
+        Ok(meta) if meta.file_type().is_symlink() => Ok(fs::remove_file(&path)?),
+        Ok(_) => Ok(fs::remove_dir_all(&path)?),
+    }
 }
 
 #[derive(Default)]
@@ -282,19 +345,27 @@ impl<R: Read> Read for Metered<R> {
     }
 }
 
-/// Downloads and unpacks the archive at `url`; returns the folder it was installed to.
-pub fn install(root: &Path, url: &str, progress: Arc<Progress>) -> Result<PathBuf> {
+/// Downloads and unpacks the archive at `url` as `name`; returns the folder it was installed to.
+pub fn install(root: &Path, name: &str, url: &str, progress: Arc<Progress>) -> Result<PathBuf> {
+    if progress.is_cancelled() {
+        return Err("cancelled".into());
+    }
     let body = agent().get(url).call()?.into_body();
     progress.total.store(body.content_length().unwrap_or(0), Relaxed);
     let reader = Metered { inner: body.into_reader(), progress };
-    if url.ends_with(".tar.xz") {
-        unpack(lzma_rust2::XzReader::new(reader, true), &tools_dir(root))
-    } else {
-        unpack(flate2::read::MultiGzDecoder::new(reader), &tools_dir(root))
+    match proton_core::archive_extension(url) {
+        Some(".tar.xz") => unpack(lzma_rust2::XzReader::new(reader, true), &tools_dir(root), name),
+        Some(extension) if extension.starts_with(".tar") || extension == ".tgz" => {
+            unpack(flate2::read::MultiGzDecoder::new(reader), &tools_dir(root), name)
+        }
+        other => Err(format!("cannot unpack {} archive", other.unwrap_or("this")).into()),
     }
 }
 
-fn unpack(mut archive: impl Read, tools: &Path) -> Result<PathBuf> {
+fn unpack(mut archive: impl Read, tools: &Path, name: &str) -> Result<PathBuf> {
+    if !proton_core::is_component(name) {
+        return Err(format!("not a version name: {name}").into());
+    }
     fs::create_dir_all(tools)?;
     // Beside its destination, so the finished version appears with one rename.
     // shortcut: a killed process leaves this hidden folder behind, sweep it if that is ever reported.
@@ -312,7 +383,8 @@ fn unpack(mut archive: impl Read, tools: &Path) -> Result<PathBuf> {
     if !folder.file_type()?.is_dir() {
         return Err("the archive does not hold a version folder".into());
     }
-    let destination = tools.join(folder.file_name());
+    // Named for the release, so the same version always lands in the same folder.
+    let destination = tools.join(name);
     let old = staging.path().join("old");
     let replaces = destination.symlink_metadata().is_ok();
     if replaces {
@@ -361,7 +433,8 @@ mod tests {
         let bytes = archive("GE-Proton1-1");
         for _ in 0..2 {
             let progress = Arc::default();
-            let folder = unpack(reader(&bytes, &progress), &tools).unwrap();
+            let folder = unpack(reader(&bytes, &progress), &tools, "GE-Proton1-1").unwrap();
+            assert_eq!(folder, tools.join("GE-Proton1-1"));
             let mode = fs::metadata(folder.join("proton")).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111);
             assert!(folder.join("link").is_symlink());
@@ -370,11 +443,25 @@ mod tests {
         assert_eq!(fs::read_dir(&tools).unwrap().count(), 1, "staging is cleaned up");
         let installed = Installed::read(root.path()).unwrap();
         assert_eq!(installed.folders, ["GE-Proton1-1"]);
-        assert_eq!(installed.tools()[0].source, Source::Ge);
+
+        let entry = Entry {
+            source: Source::Provider(proton_core::provider("proton-ge").unwrap()),
+            name: "GE-Proton1-1".into(),
+            folder: "GE-Proton1-1".into(),
+            size: None,
+            origin: Origin::Url("u".into()),
+        };
+        assert!(installed.has(&entry));
+        assert_eq!(installed.folder_of(&entry), Some("GE-Proton1-1"));
+        // An archive that carries the architecture still finds its folder.
+        let tagged = Entry { folder: "GE-Proton1-1-x86_64".into(), ..entry.clone() };
+        assert!(installed.has(&tagged));
+        assert_eq!(installed.tools(std::slice::from_ref(&entry))[0].source, entry.source);
 
         for bad in ["", ".", "..", "/", "../steamapps", "a/b"] {
             assert!(uninstall(root.path(), bad).is_err(), "{bad}");
         }
+        uninstall(root.path(), "GE-Proton1-1").unwrap();
         uninstall(root.path(), "GE-Proton1-1").unwrap();
         assert!(Installed::read(root.path()).unwrap().folders.is_empty());
     }
@@ -385,27 +472,68 @@ mod tests {
         let bytes = archive("GE-Proton1-1");
         let cancelled = Arc::new(Progress::default());
         cancelled.cancel();
-        assert!(unpack(reader(&bytes, &cancelled), root.path()).is_err());
-        assert!(unpack(reader(&bytes[..bytes.len() - 4], &Arc::default()), root.path()).is_err());
+        assert!(unpack(reader(&bytes, &cancelled), root.path(), "GE-Proton1-1").is_err());
+        assert!(unpack(reader(&bytes[..bytes.len() - 4], &Arc::default()), root.path(), "GE-Proton1-1").is_err());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
+    fn release_json(value: &str) -> Vec<Release> {
+        serde_json::from_str(value).unwrap()
+    }
+
+    /// The reference lists one archive per release: the default one for the machine.
     #[test]
-    fn lists_only_archives_for_this_machine() {
-        let releases = serde_json::from_str(
-            r#"[{"assets":[
-                {"name":"P-x86_64.tar.gz","size":1,"browser_download_url":"a"},
-                {"name":"P-x86_64.sha512sum","size":1,"browser_download_url":"b"},
-                {"name":"P-aarch64.tar.gz","size":1,"browser_download_url":"c"},
-                {"name":"P-arm64.tar.xz","size":1,"browser_download_url":"d"}]}]"#,
-        )
-        .unwrap();
-        let names: Vec<_> = tools(Source::Ge, releases).into_iter().map(|t| t.name).collect();
-        if cfg!(target_arch = "aarch64") {
-            assert_eq!(names, ["P-aarch64", "P-arm64"]);
-        } else {
-            assert_eq!(names, ["P-x86_64"]);
-        }
+    fn applies_provider_rules_to_releases() {
+        let ge = proton_core::provider("proton-ge").unwrap();
+        let releases = release_json(
+            r#"[{"tag_name":"GE-Proton11-14","assets":[
+                {"name":"GE-Proton11-14-x86_64.tar.gz","size":1,"browser_download_url":"a"},
+                {"name":"GE-Proton11-14-aarch64.tar.gz","size":1,"browser_download_url":"b"},
+                {"name":"GE-Proton11-14.sha512sum","size":1,"browser_download_url":"c"}]},
+            {"tag_name":"GE-Proton11-13","draft":true,"assets":[
+                {"name":"GE-Proton11-13-x86_64.tar.gz","size":1,"browser_download_url":"d"}]},
+            {"tag_name":"GE-Proton11-12","prerelease":true,"assets":[
+                {"name":"GE-Proton11-12-x86_64.tar.gz","size":1,"browser_download_url":"e"}]}]"#,
+        );
+        let tools = tools(ge, releases);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "GE-Proton11-14");
+        assert_eq!(tools[0].folder, "GE-Proton11-14");
+        assert_eq!(tools[0].source, Source::Provider(ge));
+        let arm = if cfg!(target_arch = "aarch64") { "b" } else { "a" };
+        assert_eq!(tools[0].origin, Origin::Url(arm.into()));
+    }
+
+    /// A preview release is listed when the project says its notes hold the version.
+    #[test]
+    fn lists_cachyos_previews() {
+        let cachy = proton_core::provider("proton-cachyos").unwrap();
+        let releases = release_json(
+            r#"[{"tag_name":"cachyos-11.0-20261205-base-16-g7c7eb35b","prerelease":true,
+                "body":"Version: cachyos-11.0-20261205-base-16-g7c7eb35b\n",
+                "assets":[{"name":"proton-cachyos-11.0-20261205-base-16-g7c7eb35b-x86_64.tar.xz","size":1,"browser_download_url":"p"}]},
+            {"tag_name":"cachyos-11.0-20261204-slr","assets":[
+                {"name":"proton-cachyos-11.0-20261204-slr-x86_64.tar.xz","size":2,"browser_download_url":"s"}]}]"#,
+        );
+        let names: Vec<_> = tools(cachy, releases).into_iter().map(|e| e.name).collect();
+        assert_eq!(names, [
+            "cachyos-11.0-20261205-base-16-g7c7eb35b",
+            "cachyos-11.0-20261204-slr",
+        ]);
+    }
+
+    #[test]
+    fn uninstall_removes_a_link_but_not_its_target() {
+        let root = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let tools = tools_dir(root.path());
+        fs::create_dir_all(&tools).unwrap();
+        fs::write(target.path().join("proton"), b"hello").unwrap();
+        std::os::unix::fs::symlink(target.path(), tools.join("GE-Proton1-1")).unwrap();
+        assert_eq!(Installed::read(root.path()).unwrap().folders, ["GE-Proton1-1"]);
+        uninstall(root.path(), "GE-Proton1-1").unwrap();
+        assert!(Installed::read(root.path()).unwrap().folders.is_empty());
+        assert!(target.path().join("proton").is_file());
     }
 
     #[test]
@@ -423,8 +551,12 @@ mod tests {
         manifest(root.path(), 1493710, 6);
         manifest(library.path(), 2805730, 4);
         manifest(library.path(), 2348590, 1026);
-        let names: Vec<_> =
-            Installed::read(root.path()).unwrap().tools().into_iter().map(|t| t.name).collect();
+        let names: Vec<_> = Installed::read(root.path())
+            .unwrap()
+            .tools(&[])
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert_eq!(names, ["Proton Experimental", "Proton 9.0"]);
     }
 }

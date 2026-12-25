@@ -12,11 +12,12 @@ use gpui::{
 use gpui_component::{
     TitleBar,
     input::{Input, InputEvent, InputState},
+    scroll::ScrollableElement,
 };
 
 use crate::{
     i18n::t,
-    proton::{self, Installed, Origin, Progress, Source, Tool},
+    proton::{self, Entry, Installed, Origin, Progress, Source},
     theme::Palette,
 };
 
@@ -65,7 +66,7 @@ struct Download {
 
 pub struct Manager {
     place: Place,
-    online: Vec<Tool>,
+    online: Vec<Entry>,
     installed: Installed,
     loading: usize,
     notice: Option<Notice>,
@@ -150,9 +151,14 @@ impl Manager {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.notice = None;
         self.read_installed();
-        for source in [Source::Ge, Source::Cachy] {
+        for source in proton::sources().into_iter().filter(|s| *s != Source::Valve) {
             self.loading += 1;
-            let releases = cx.background_spawn(async move { proton::releases(source) });
+            let releases = cx.background_spawn(async move {
+                let Source::Provider(provider) = source else {
+                    return Ok(Vec::new());
+                };
+                proton::releases(provider)
+            });
             cx.spawn(async move |this, cx| {
                 let releases = releases.await;
                 this.update(cx, |this, cx| {
@@ -173,7 +179,7 @@ impl Manager {
         cx.notify();
     }
 
-    fn install(&mut self, tool: Tool, cx: &mut Context<Self>) {
+    fn install(&mut self, tool: Entry, cx: &mut Context<Self>) {
         let Some(root) = self.root() else {
             return cx.notify();
         };
@@ -186,8 +192,9 @@ impl Manager {
                 self.notice = None;
                 let progress = Arc::<Progress>::default();
                 let shared = progress.clone();
+                let folder = tool.folder.clone();
                 let worker = std::thread::spawn(move || {
-                    proton::install(&root, &url, shared).map_err(|e| e.to_string())
+                    proton::install(&root, &folder, &url, shared).map_err(|e| e.to_string())
                 });
                 self.download = Some(Download { name: tool.name, progress, worker });
                 cx.spawn(async move |this, cx| {
@@ -221,7 +228,7 @@ impl Manager {
         false
     }
 
-    fn uninstall(&mut self, tool: Tool, cx: &mut Context<Self>) {
+    fn uninstall(&mut self, tool: Entry, cx: &mut Context<Self>) {
         let Some(root) = self.root() else {
             return cx.notify();
         };
@@ -232,7 +239,8 @@ impl Manager {
         }
         self.notice = None;
         self.removing = Some(tool.name.clone());
-        let name = tool.name.clone();
+        // The folder may keep the architecture tag of the archive it came from.
+        let name = self.installed.folder_of(&tool).unwrap_or(&tool.folder).to_owned();
         let removed = cx.background_spawn(async move { proton::uninstall(&root, &name) });
         cx.spawn(async move |this, cx| {
             let removed = removed.await;
@@ -251,14 +259,13 @@ impl Manager {
         cx.notify();
     }
 
-    fn available(&self) -> Vec<Tool> {
-        let of = |source| self.online.iter().filter(move |tool| tool.source == source).cloned();
-        proton::valve().into_iter().chain(of(Source::Ge)).chain(of(Source::Cachy)).collect()
+    fn available(&self) -> Vec<Entry> {
+        proton::valve().into_iter().chain(self.online.iter().cloned()).collect()
     }
 
-    fn shown(&self, cx: &Context<Self>) -> Vec<Tool> {
+    fn shown(&self, cx: &Context<Self>) -> Vec<Entry> {
         let mut tools = match self.place {
-            Place::Installed => self.installed.tools(),
+            Place::Installed => self.installed.tools(&self.online),
             _ => self.available(),
         };
         let wanted = self.search.read(cx).value().trim().to_lowercase();
@@ -312,9 +319,10 @@ impl Manager {
             .child(self.place_row(Place::Overview, p, cx))
             .child(self.place_row(Place::Installed, p, cx))
             .child(div().h(px(1.)).mx_2().my(px(6.)).bg(p.separator))
-            .children(
-                [Source::Valve, Source::Ge, Source::Cachy]
-                    .map(|source| self.place_row(Place::From(source), p, cx)),
+            .child(
+                div().flex_1().min_h_0().flex().flex_col().gap(px(2.)).overflow_y_scrollbar().children(
+                    proton::sources().into_iter().map(|source| self.place_row(Place::From(source), p, cx)),
+                ),
             )
     }
 
@@ -386,7 +394,7 @@ impl Manager {
         )
     }
 
-    fn row(&self, nth: usize, tool: &Tool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, nth: usize, tool: &Entry, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let running = self.download.as_ref().filter(|d| d.name == tool.name);
         let installed = self.installed.has(tool);
         let steam = matches!(tool.origin, Origin::Steam(_));
@@ -517,7 +525,7 @@ impl Manager {
             "{} {} · {} {}",
             self.available().len(),
             t("available"),
-            self.installed.tools().len(),
+            self.installed.tools(&self.online).len(),
             t("sidebar_installed").to_lowercase(),
         );
         div()

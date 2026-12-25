@@ -1,37 +1,196 @@
-# Proton Manager
+<p align="center"><img src="assets/logo.png" width="112" height="112" alt="Proton Manager's icon"></p>
 
-A Linux desktop app, written entirely in Rust, that installs and removes [Proton](https://github.com/ValveSoftware/Proton) versions for Steam.
+<h1 align="center">Proton Manager</h1>
 
-## Features
+<p align="center"><strong>Install and remove Proton versions for Steam, in one window.</strong></p>
 
-- **Valve's Proton** (Experimental, Hotfix and 3.7 to 11.0), installed and removed through Steam itself
-- **GE-Proton** and **Proton-CachyOS**, downloaded from their GitHub releases into `~/.steam/root/compatibilitytools.d`
-- Lists what is installed, in every Steam library
-- Search, download progress and cancel
-- Light and dark, following the desktop
-- English, German, Spanish, French, Italian, Japanese and Russian, following `LANG`
+<p align="center">
+  <a href="https://github.com/pranavo72bex/proton-manager/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/pranavo72bex/proton-manager?style=for-the-badge&amp;color=2ea44f"></a>
+  <a href="https://github.com/pranavo72bex/proton-manager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/pranavo72bex/proton-manager/total?style=for-the-badge"></a>
+  <a href="https://github.com/pranavo72bex/proton-manager/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/pranavo72bex/proton-manager?style=for-the-badge&amp;color=yellow"></a>
+</p>
 
-Restart Steam after installing GE-Proton or Proton-CachyOS so it sees the new version.
+<p align="center">
+  <img alt="Linux" src="https://img.shields.io/badge/platform-Linux-FCC624?style=for-the-badge&amp;logo=linux&amp;logoColor=black">
+  <img alt="Rust" src="https://img.shields.io/badge/written%20in-Rust-000000?style=for-the-badge&amp;logo=rust&amp;logoColor=white">
+  <img alt="Steam" src="https://img.shields.io/badge/works%20with-Steam-1b2838?style=for-the-badge&amp;logo=steam&amp;logoColor=white">
+</p>
+
+<p align="center"><sub>Free and open source · no ads, no account · Linux · 7 languages</sub></p>
+
+| 🚀 [Quick start](#quick-start) | ✨ [Why Proton Manager](#why-proton-manager) | ⚙️ [How it works](#how-it-works) | 🧰 [What it does](#what-it-does) | 🛠️ [Build](#build) | 🌍 [Languages](#languages) | 💻 [Developers](#for-developers) | ❓ [FAQ](#faq) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+Proton Manager is a Linux desktop app, written in Rust, that installs and removes
+[Proton](https://github.com/ValveSoftware/Proton) versions for Steam. It shows
+what is already installed, lets you search for a version, and downloads it into
+the right Steam folder. After you install a new version, Steam can use it for
+your games.
+
+## Why Proton Manager
+
+- **All your Proton versions in one list.** Valve's builds, GE-Proton and
+  Proton-CachyOS, side by side, with their source and size.
+- **Finds Steam for you.** It looks in the usual places: native packages,
+  Flatpak and Snap.
+- **Safe installs.** A version is unpacked next to its folder and moved in
+  with one step. A cancelled or broken download leaves nothing behind.
+- **Small and fast.** The window and the engine are written from scratch in
+  Rust. It needs no browser and no runtime.
+- **Private.** It downloads only the Proton archive you pick, from GitHub or
+  through Steam.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Proton Manager<br/>finds your Steam folder"] --> B{"Which source?"}
+    B -- Valve --> C["Sends the app ID<br/>to Steam"]
+    B -- GE-Proton / Proton-CachyOS --> D["Reads the GitHub<br/>release list"]
+    C --> E["Steam installs<br/>the version"]
+    D --> F["Downloads the archive<br/>for your CPU"]
+    F --> G["Unpacks beside the target,<br/>then moves it into place"]
+    E --> H["Lists it as installed"]
+    G --> H
+```
+
+1. **Finding Steam.** Proton Manager checks the common Steam folders and uses
+   the first one that exists: `~/.steam/root`, `~/.local/share/Steam`,
+   `~/.steam/debian-installation`, the Snap folder and the Flatpak folder.
+2. **Reading the list.** Valve's Proton has no files on GitHub. Steam installs
+   it by app ID, so Proton Manager asks Steam. GE-Proton and Proton-CachyOS
+   publish their files on GitHub, so it reads the newest releases and picks the
+   archive for your CPU (x86-64 or ARM).
+3. **Checking what is installed.** It reads `compatibilitytools.d` and every
+   Steam library from `libraryfolders.vdf`. Valve's versions are installed when
+   their Steam manifest says so.
+4. **Installing.** It downloads the archive with a progress bar. You can cancel
+   at any point. It unpacks into a hidden folder inside `compatibilitytools.d`,
+   checks that the archive holds one version folder, then moves it to its
+   final name. If an older copy is there, it is replaced in one step.
+5. **Removing.** For GE-Proton and Proton-CachyOS, it deletes the folder. For
+   a link that another launcher made, it deletes only the link. For Valve's
+   versions, Steam removes them.
+
+## Quick start
+
+1. **Install Steam** and sign in at least once, so Steam creates its folders.
+2. **Build Proton Manager** (or download the AppImage, [below](#build)).
+3. **Open Proton Manager.** It shows the versions it can install and the ones
+   you already have.
+4. **Pick a version and click Install.** For Valve's versions, Proton Manager
+   sends the request to Steam. For GE-Proton and Proton-CachyOS, it downloads
+   the archive itself.
+5. **Restart Steam** after installing GE-Proton or Proton-CachyOS, so Steam
+   sees the new version in each game's properties.
+
+## What it does
+
+| Feature | What happens |
+| --- | --- |
+| **Valve's Proton** | Experimental, Hotfix and 3.7 to 11.0. Shown when installed in any Steam library. Installed and removed through Steam itself. |
+| **GE-Proton** | Downloaded from its GitHub releases into `compatibilitytools.d`. |
+| **Proton-CachyOS** | Downloaded from its GitHub releases into `compatibilitytools.d`, including preview builds. |
+| **Finds Steam** | Native packages, Flatpak and Snap. |
+| **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
+| **Search** | Type to filter the available versions. |
+| **Download progress** | A progress bar for each download, with a button to cancel. |
+| **Light and dark** | Follows your desktop's colour setting. |
+| **Languages** | Follows `LANG`. |
 
 ## Build
 
-Needs a stable Rust toolchain, Steam, and the development packages for xkbcommon (with X11), Wayland, XCB and fontconfig.
+You need a stable Rust toolchain, Steam, and the development packages for
+xkbcommon (with X11), Wayland, XCB and fontconfig.
 
-```bash
+On Ubuntu or Debian:
+
+```sh
+sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libx11-xcb-dev libfontconfig-dev
+```
+
+Then:
+
+```sh
 cargo run --release   # build and start
-cargo test
+cargo test            # run the tests
 ```
 
-## Project structure
+The GitHub workflow builds an AppImage on every push to `main` and attaches it
+to a release. Look on the
+[Releases page](https://github.com/pranavo72bex/proton-manager/releases) for
+`Proton_Manager-*.AppImage`.
+
+## Languages
+
+English, Deutsch, Español, Français, Italiano, 日本語 and Русский. The app starts
+in the language of your computer when it has it.
+
+To add a language, copy `locales/en.json` to a new file in `locales/` and
+translate the values.
+
+## For developers
 
 ```
+core/            release rules: names, variants and install folders (no UI)
+  src/lib.rs     provider table and archive rules, with tests
 src/main.rs      window and icons
 src/ui.rs        the interface
-src/proton.rs    releases, install, uninstall
+src/proton.rs    releases, install, uninstall, Steam folders
 src/theme.rs     colours
 src/i18n.rs      translations (locales/)
+assets/          icon, logo and desktop entry
 ```
+
+The `core` crate holds the rules for each source: which releases count, which
+archive fits the machine, and what the install folder is called. It has no UI
+code, so `cargo test -p proton-core` checks it without a display.
+
+The app uses [gpui](https://github.com/zed-industries/zed) for the window.
+
+## FAQ
+
+<details>
+<summary><strong>Why do I need to restart Steam?</strong></summary>
+
+Steam reads `compatibilitytools.d` when it starts. A new GE-Proton or
+Proton-CachyOS folder waits there until Steam starts again. Valve's versions
+are installed by Steam, so it sees them at once.
+
+</details>
+
+<details>
+<summary><strong>Steam was not found. What now?</strong></summary>
+
+Start Steam once and sign in. Proton Manager looks for Steam's folders when it
+opens. If Steam is in a place that is not in the list, open an issue with the
+path.
+
+</details>
+
+<details>
+<summary><strong>Does uninstall delete my game files?</strong></summary>
+
+No. Uninstall removes only the Proton version from `compatibilitytools.d` (or
+asks Steam to remove its own copy). Your games and save files stay where they
+are. A game that used that version will ask for another one when you start it.
+
+</details>
+
+<details>
+<summary><strong>Which CPU does it support?</strong></summary>
+
+It picks the x86-64 or ARM archive to match your computer.
+
+</details>
 
 ## Credits
 
-The interface's colours, layout and icons are based on Easy Download Manager (EDM) by pranavo72bex, https://github.com/pranavo72bex/Easy-Download-Manager. The icons in `assets/icons` are GPL-3.0-or-later.
+The interface's colours, layout and icons are based on Easy Download Manager
+(EDM) by pranavo72bex,
+https://github.com/pranavo72bex/Easy-Download-Manager. The icons in
+`assets/icons` are GPL-3.0-or-later.
+
+The core handling of releases, archives and Steam folders follows the reference
+application, a GPL-3.0 compatibility tool manager.

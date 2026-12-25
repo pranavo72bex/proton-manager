@@ -4819,6 +4819,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "proton-core"
+version = "0.1.0"
+
+[[package]]
 name = "proton-manager"
 version = "0.1.0"
 dependencies = [
@@ -4827,6 +4831,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "lzma-rust2",
+ "proton-core",
  "serde",
  "serde_json",
  "tar",
