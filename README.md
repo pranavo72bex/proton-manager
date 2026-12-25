@@ -93,9 +93,11 @@ flowchart LR
 | **Proton-CachyOS** | Downloaded from its GitHub releases into `compatibilitytools.d`, including preview builds. |
 | **Finds Steam** | Native packages, Flatpak and Snap. |
 | **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
+| **Steam Games** | Lists installed Steam games and changes the Proton version for one game in Steam's `config.vdf`. A backup of the file is kept once. |
+| **Settings** | Theme (follow the desktop, light, dark) and language, saved in `~/.config/proton-manager/settings.json`. |
 | **Search** | Type to filter the available versions. |
 | **Download progress** | A progress bar for each download, with a button to cancel. |
-| **Light and dark** | Follows your desktop's colour setting. |
+| **Light and dark** | Follows your desktop's colour setting, or a theme picked in Settings. |
 | **Languages** | Follows `LANG`. |
 
 ## Build

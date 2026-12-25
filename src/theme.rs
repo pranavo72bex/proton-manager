@@ -2,6 +2,8 @@
 
 use gpui::{App, Rgba, WindowAppearance, rgb};
 
+use crate::settings::Theme;
+
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub background: Rgba,
@@ -21,8 +23,13 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn of(appearance: WindowAppearance) -> Self {
-        if matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark) {
+    pub fn of(appearance: WindowAppearance, mode: Theme) -> Self {
+        let dark = match mode {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::System => matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark),
+        };
+        if dark {
             Self {
                 background: rgb(0x161618),
                 text: rgb(0xededec),

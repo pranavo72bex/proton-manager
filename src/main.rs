@@ -3,6 +3,7 @@ compile_error!("Proton Manager runs on Linux only");
 
 mod i18n;
 mod proton;
+mod settings;
 mod theme;
 mod ui;
 
@@ -27,7 +28,8 @@ macro_rules! icons {
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(icons!(path,
-            "close" "details" "kind-apps" "kind-archives" "place-all" "place-finished" "search"
+            "close" "details" "kind-apps" "kind-archives" "place-all" "place-finished"
+            "place-games" "place-settings" "search"
             "window-close" "window-maximize" "window-minimize" "window-restore"
         )
         .map(Cow::Borrowed))

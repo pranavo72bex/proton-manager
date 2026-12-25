@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs, io,
     io::Read,
     path::{Component, Path, PathBuf},
@@ -290,6 +290,224 @@ fn fully_installed(manifest: &str) -> bool {
         .is_some_and(|flags| flags & 4 != 0)
 }
 
+/// An installed Steam game and the Proton tool it is set to use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Game {
+    pub app_id: u32,
+    pub name: String,
+    /// The tool name in Steam's config, or `None` for Steam's default.
+    pub tool: Option<String>,
+}
+
+fn libraries(root: &Path) -> Vec<PathBuf> {
+    let list = fs::read_to_string(root.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
+    std::iter::once(root.to_path_buf())
+        .chain(vdf_values(&list, "path").map(PathBuf::from))
+        .collect()
+}
+
+/// The name Steam stores for a tool in its compatibility mapping.
+pub fn mapping_name(entry: &Entry) -> String {
+    match entry.origin {
+        Origin::Steam(_) => entry.name.to_lowercase().replace(' ', "_"),
+        _ => entry.folder.clone(),
+    }
+}
+
+/// Every installed Steam game, from every library, with its current tool.
+pub fn games(root: &Path) -> io::Result<Vec<Game>> {
+    let mapped = compat_tools(&fs::read_to_string(root.join("config/config.vdf")).unwrap_or_default());
+    let mut games = Vec::new();
+    let mut seen = HashSet::new();
+    for library in self::libraries(root) {
+        let directory = library.join("steamapps");
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            let Some(id) = file.strip_prefix("appmanifest_").and_then(|rest| rest.strip_suffix(".acf")) else {
+                continue;
+            };
+            let Ok(app_id) = id.parse::<u32>() else {
+                continue;
+            };
+            if !seen.insert(app_id) || VALVE.iter().any(|&(_, valve_id)| valve_id == app_id) {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            if !fully_installed(&text) {
+                continue;
+            }
+            let Some(name) = vdf_values(&text, "name").next() else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            games.push(Game { app_id, name: name.to_owned(), tool: mapped.get(&app_id).cloned() });
+        }
+    }
+    games.sort_by_key(|game| game.name.to_lowercase());
+    Ok(games)
+}
+
+/// The per-game compatibility tools in Steam's config.vdf.
+pub fn compat_tools(text: &str) -> HashMap<u32, String> {
+    let mut tools = HashMap::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let Some((head, end)) = find_block(&lines, "CompatToolMapping", 0, lines.len()) else {
+        return tools;
+    };
+    let mut depth = 0i32;
+    let mut current: Option<u32> = None;
+    for line in &lines[head + 1..end] {
+        let t = line.trim();
+        let change = t.matches('{').count() as i32 - t.matches('}').count() as i32;
+        if depth == 1 && t.starts_with('"') && t.ends_with('"') {
+            current = t.trim_matches('"').parse::<u32>().ok();
+        } else if depth == 2 && current.is_some() && t.starts_with("\"name\"") {
+            if let Some(value) = quoted(t).get(1) {
+                tools.insert(current.unwrap(), (*value).to_string());
+            }
+        }
+        depth += change;
+        if depth <= 0 {
+            current = None;
+            depth = 0;
+        }
+    }
+    tools
+}
+
+/// Sets or clears the Proton tool of one game in Steam's config.vdf text.
+pub fn set_compat_tool(text: &str, app_id: u32, tool: Option<&str>) -> Result<String> {
+    if tool.is_some_and(|name| name.contains(['"', '\n', '\r'])) {
+        return Err("tool name holds a quote or a line break".into());
+    }
+    let ends_with_newline = text.ends_with('\n');
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if find_block(&lines, "CompatToolMapping", 0, lines.len()).is_none() {
+        let (_, steam_end) = find_block(&lines, "Steam", 0, lines.len())
+            .ok_or("Steam's config holds no Steam section")?;
+        let indent = indent_of(&lines[steam_end]);
+        let inner = format!("{indent}\t");
+        lines.splice(
+            steam_end..steam_end,
+            [
+                format!("{inner}\"CompatToolMapping\""),
+                format!("{inner}{{"),
+                format!("{inner}}}"),
+            ],
+        );
+    }
+    let (head, end) = find_block(&lines, "CompatToolMapping", 0, lines.len())
+        .ok_or("Steam's config holds no CompatToolMapping section")?;
+    let wanted = format!("\"{app_id}\"");
+    let entry = (head + 1..end).find_map(|i| {
+        if lines[i].trim() != wanted {
+            return None;
+        }
+        let next = (i + 1..end).find(|&j| !lines[j].trim().is_empty())?;
+        (lines[next].trim() == "{").then_some(i)
+    });
+    if let Some(entry_head) = entry {
+        let (_, entry_end) = find_block(&lines, &app_id.to_string(), entry_head, end)
+            .ok_or("Steam's config has a broken game entry")?;
+        match tool {
+            Some(tool) => {
+                let name_line = (entry_head + 1..entry_end).find(|&i| lines[i].trim().starts_with("\"name\""));
+                let indent = indent_of(&lines[entry_head]).to_owned() + "\t";
+                let line = format!("{indent}\"name\"\t\t\"{tool}\"");
+                match name_line {
+                    Some(i) => lines[i] = line,
+                    None => lines.insert(entry_head + 1, line),
+                }
+            }
+            None => {
+                lines.drain(entry_head..=entry_end);
+            }
+        }
+    } else if let Some(tool) = tool {
+        let indent = indent_of(&lines[end]).to_owned() + "\t";
+        let inner = format!("{indent}\t");
+        lines.splice(
+            end..end,
+            [
+                format!("{indent}\"{app_id}\""),
+                format!("{indent}{{"),
+                format!("{inner}\"name\"\t\t\"{tool}\""),
+                format!("{inner}\"config\"\t\t\"\""),
+                format!("{inner}\"priority\"\t\t\"250\""),
+                format!("{indent}}}"),
+            ],
+        );
+    }
+    let _ = (head, end);
+    let mut result = lines.join("\n");
+    if ends_with_newline {
+        result.push('\n');
+    }
+    Ok(result)
+}
+
+fn indent_of(line: &str) -> &str {
+    &line[..line.len() - line.trim_start().len()]
+}
+
+fn quoted(line: &str) -> Vec<&str> {
+    line.split('"').skip(1).step_by(2).collect()
+}
+
+/// The block of a key: its header line and its closing brace line.
+fn find_block<S: AsRef<str>>(lines: &[S], key: &str, from: usize, to: usize) -> Option<(usize, usize)> {
+    let wanted = format!("\"{key}\"");
+    let text = |i: usize| lines[i].as_ref().trim();
+    let mut i = from;
+    while i < to {
+        if text(i) == wanted {
+            let mut open = i + 1;
+            while open < to && text(open).is_empty() {
+                open += 1;
+            }
+            if open < to && text(open) == "{" {
+                let mut depth = 0i32;
+                for k in open..to {
+                    let t = text(k);
+                    depth += t.matches('{').count() as i32 - t.matches('}').count() as i32;
+                    if depth == 0 {
+                        return Some((i, k));
+                    }
+                }
+                return None;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Writes a game's tool in Steam's config.vdf. A backup is kept beside it once.
+pub fn set_game_tool(root: &Path, app_id: u32, tool: Option<&str>) -> Result<()> {
+    let path = root.join("config/config.vdf");
+    let text = fs::read_to_string(&path)?;
+    let updated = set_compat_tool(&text, app_id, tool)?;
+    if updated != text {
+        let backup = path.with_extension("vdf.proton-manager.bak");
+        if !backup.exists() {
+            fs::copy(&path, &backup)?;
+        }
+        fs::write(&path, updated)?;
+    }
+    Ok(())
+}
+
 pub fn uninstall(root: &Path, name: &str) -> Result<()> {
     let mut parts = Path::new(name).components();
     if !matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None)) {
@@ -534,6 +752,70 @@ mod tests {
         uninstall(root.path(), "GE-Proton1-1").unwrap();
         assert!(Installed::read(root.path()).unwrap().folders.is_empty());
         assert!(target.path().join("proton").is_file());
+    }
+
+    const CONFIG: &str = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"100\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton10-1\"\n\t\t\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\t\t\"priority\"\t\t\"250\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t\"AutoUpdateWindowEnabled\"\t\t\"0\"\n\t\t\t}\n\t\t}\n\t}\n}\n";
+
+    #[test]
+    fn reads_and_changes_a_games_proton_tool() {
+        let tools = compat_tools(CONFIG);
+        assert_eq!(tools.get(&100).map(String::as_str), Some("GE-Proton10-1"));
+        assert_eq!(tools.get(&200), None);
+
+        // Update an existing entry.
+        let updated = set_compat_tool(CONFIG, 100, Some("Proton Experimental")).unwrap();
+        assert_eq!(compat_tools(&updated).get(&100).map(String::as_str), Some("Proton Experimental"));
+        assert!(updated.contains("\"AutoUpdateWindowEnabled\""));
+
+        // Add a new entry inside CompatToolMapping, before AutoUpdateWindowEnabled.
+        let added = set_compat_tool(CONFIG, 200, Some("GE-Proton11-14")).unwrap();
+        assert_eq!(compat_tools(&added).get(&200).map(String::as_str), Some("GE-Proton11-14"));
+        assert_eq!(compat_tools(&added).get(&100).map(String::as_str), Some("GE-Proton10-1"));
+        assert!(added.find("\"200\"").unwrap() < added.find("AutoUpdateWindowEnabled").unwrap());
+
+        // Clear an entry: the game falls back to Steam's default.
+        let cleared = set_compat_tool(CONFIG, 100, None).unwrap();
+        assert!(!compat_tools(&cleared).contains_key(&100));
+        assert!(cleared.contains("\"AutoUpdateWindowEnabled\""));
+        assert_eq!(cleared.matches('}').count(), CONFIG.matches('}').count() - 1);
+
+        // A config with no CompatToolMapping yet gets one inside Steam.
+        let minimal = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Steam\"\n\t\t{\n\t\t}\n\t}\n}\n";
+        let made = set_compat_tool(minimal, 300, Some("GE-Proton11-14")).unwrap();
+        assert_eq!(compat_tools(&made).get(&300).map(String::as_str), Some("GE-Proton11-14"));
+        assert_eq!(made.matches('{').count(), made.matches('}').count());
+        assert!(set_compat_tool("", 1, Some("x")).is_err());
+        assert!(set_compat_tool(CONFIG, 100, Some("bad\"name")).is_err());
+    }
+
+    #[test]
+    fn lists_installed_games_with_their_tool() {
+        let root = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("steamapps")).unwrap();
+        fs::create_dir_all(library.path().join("steamapps")).unwrap();
+        fs::create_dir_all(root.path().join("config")).unwrap();
+        let list = format!("\"0\"\n{{\n\t\"path\"\t\t\"{}\"\n}}", library.path().display());
+        fs::write(root.path().join("steamapps/libraryfolders.vdf"), list).unwrap();
+        fs::write(root.path().join("config/config.vdf"), CONFIG).unwrap();
+        let manifest = |at: &Path, id: u32, name: &str, flags: u32| {
+            let text = format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n}}\n");
+            fs::write(at.join(format!("steamapps/appmanifest_{id}.acf")), text).unwrap();
+        };
+        manifest(root.path(), 100, "Half-Life", 4);
+        manifest(library.path(), 200, "Portal 2", 4);
+        manifest(library.path(), 300, "Unfinished", 1026);
+        manifest(root.path(), 1493710, "Proton Experimental", 4);
+        let listed = self::games(root.path()).unwrap();
+        let names: Vec<_> = listed.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Half-Life", "Portal 2"]);
+        assert_eq!(listed[0].tool.as_deref(), Some("GE-Proton10-1"));
+        assert_eq!(listed[1].tool, None);
+
+        set_game_tool(root.path(), 100, Some("GE-Proton11-14")).unwrap();
+        assert!(root.path().join("config/config.vdf.proton-manager.bak").is_file());
+        let listed = self::games(root.path()).unwrap();
+        assert_eq!(listed[0].tool.as_deref(), Some("GE-Proton11-14"));
     }
 
     #[test]
