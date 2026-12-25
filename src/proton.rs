@@ -91,10 +91,16 @@ pub fn sources() -> Vec<Source> {
         .collect()
 }
 
+/// Some releases have `null` where GitHub normally puts text.
+fn empty_if_null<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Deserialize)]
 struct Release {
+    #[serde(default, deserialize_with = "empty_if_null")]
     tag_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "empty_if_null")]
     body: String,
     #[serde(default)]
     prerelease: bool,
@@ -106,10 +112,11 @@ struct Release {
 
 #[derive(Deserialize)]
 struct WireAsset {
+    #[serde(default, deserialize_with = "empty_if_null")]
     name: String,
     #[serde(default)]
     size: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "empty_if_null")]
     browser_download_url: String,
 }
 
