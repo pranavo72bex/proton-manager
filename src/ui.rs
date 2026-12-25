@@ -1,0 +1,694 @@
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use gpui::{
+    AnyElement, Context, Div, Entity, FontWeight, IntoElement, Render, Rgba, SharedString,
+    Stateful, Window, div, prelude::*, px, relative, svg, uniform_list,
+};
+use gpui_component::{
+    TitleBar,
+    input::{Input, InputEvent, InputState},
+};
+
+use crate::{
+    i18n::t,
+    proton::{self, Installed, Origin, Progress, Source, Tool},
+    theme::Palette,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Overview,
+    Installed,
+    From(Source),
+}
+
+impl Place {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Overview => t("sidebar_overview"),
+            Self::Installed => t("sidebar_installed"),
+            Self::From(source) => source.name(),
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Overview => "icons/place-all.svg",
+            Self::Installed => "icons/place-finished.svg",
+            Self::From(source) => source_icon(source),
+        }
+    }
+}
+
+fn source_icon(source: Source) -> &'static str {
+    match source {
+        Source::Valve => "icons/kind-apps.svg",
+        _ => "icons/kind-archives.svg",
+    }
+}
+
+struct Notice {
+    error: bool,
+    text: String,
+}
+
+struct Download {
+    name: String,
+    progress: Arc<Progress>,
+    worker: JoinHandle<Result<PathBuf, String>>,
+}
+
+pub struct Manager {
+    place: Place,
+    online: Vec<Tool>,
+    installed: Installed,
+    loading: usize,
+    notice: Option<Notice>,
+    download: Option<Download>,
+    removing: Option<String>,
+    search: Entity<InputState>,
+}
+
+impl Manager {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("search")));
+        cx.subscribe(&search, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        Palette::of(window.appearance()).apply(cx);
+        cx.observe_window_appearance(window, |_, window, cx| {
+            Palette::of(window.appearance()).apply(cx);
+            cx.notify();
+        })
+        .detach();
+        // Steam installs Valve's builds itself: see what it did when the user comes back.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.read_installed();
+                cx.notify();
+            }
+        })
+        .detach();
+
+        let mut this = Self {
+            place: Place::Overview,
+            online: Vec::new(),
+            installed: Installed::default(),
+            loading: 0,
+            notice: None,
+            download: None,
+            removing: None,
+            search,
+        };
+        this.refresh(cx);
+        this
+    }
+
+    /// Cancels a running download and gives it a moment to remove its files.
+    pub fn stop(&mut self) {
+        if let Some(download) = self.download.take() {
+            download.progress.cancel();
+            let end = Instant::now() + Duration::from_secs(3);
+            while !download.worker.is_finished() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    fn fail(&mut self, what: &'static str, why: impl std::fmt::Display) {
+        self.notice = Some(Notice { error: true, text: format!("{}: {why}", t(what)) });
+    }
+
+    fn say(&mut self, text: String) {
+        self.notice = Some(Notice { error: false, text });
+    }
+
+    fn root(&mut self) -> Option<PathBuf> {
+        let root = proton::steam_root();
+        if root.is_none() {
+            self.notice = Some(Notice { error: true, text: t("no_steam").into() });
+        }
+        root
+    }
+
+    fn read_installed(&mut self) {
+        match proton::steam_root().map(|root| Installed::read(&root)) {
+            Some(Ok(installed)) => self.installed = installed,
+            Some(Err(e)) => self.fail("load_failed", e),
+            None => self.installed = Installed::default(),
+        }
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.read_installed();
+        for source in [Source::Ge, Source::Cachy] {
+            self.loading += 1;
+            let releases = cx.background_spawn(async move { proton::releases(source) });
+            cx.spawn(async move |this, cx| {
+                let releases = releases.await;
+                this.update(cx, |this, cx| {
+                    this.loading -= 1;
+                    match releases {
+                        Ok(tools) => {
+                            this.online.retain(|tool| tool.source != source);
+                            this.online.extend(tools);
+                        }
+                        Err(e) => this.fail("load_failed", format!("{}: {e}", source.name())),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    fn install(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else {
+            return cx.notify();
+        };
+        match tool.origin {
+            Origin::Steam(id) => {
+                cx.open_url(&format!("steam://install/{id}"));
+                self.say(format!("{}: {}", t("sent_to_steam"), tool.name));
+            }
+            Origin::Url(url) if self.download.is_none() => {
+                self.notice = None;
+                let progress = Arc::<Progress>::default();
+                let shared = progress.clone();
+                let worker = std::thread::spawn(move || {
+                    proton::install(&root, &url, shared).map_err(|e| e.to_string())
+                });
+                self.download = Some(Download { name: tool.name, progress, worker });
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(250)).await;
+                        if !this.update(cx, Self::follow).unwrap_or(false) {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            Origin::Url(_) | Origin::Folder => {}
+        }
+        cx.notify();
+    }
+
+    /// Reads how the download stands; false once it has ended.
+    fn follow(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        let Some(download) = self.download.take_if(|d| d.worker.is_finished()) else {
+            return self.download.is_some();
+        };
+        let result = download.worker.join().unwrap_or_else(|_| Err("internal error".into()));
+        match result {
+            Ok(folder) => self.say(format!("{} {}", t("downloaded_to"), folder.display())),
+            Err(_) if download.progress.is_cancelled() => {}
+            Err(why) => self.fail("download_failed", why),
+        }
+        self.read_installed();
+        false
+    }
+
+    fn uninstall(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else {
+            return cx.notify();
+        };
+        if let Origin::Steam(id) = tool.origin {
+            cx.open_url(&format!("steam://uninstall/{id}"));
+            self.say(format!("{}: {}", t("sent_to_steam"), tool.name));
+            return cx.notify();
+        }
+        self.notice = None;
+        self.removing = Some(tool.name.clone());
+        let name = tool.name.clone();
+        let removed = cx.background_spawn(async move { proton::uninstall(&root, &name) });
+        cx.spawn(async move |this, cx| {
+            let removed = removed.await;
+            this.update(cx, |this, cx| {
+                this.removing = None;
+                match removed {
+                    Ok(()) => this.say(format!("{}: {}", t("uninstalled"), tool.name)),
+                    Err(e) => this.fail("uninstall_failed", e),
+                }
+                this.read_installed();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn available(&self) -> Vec<Tool> {
+        let of = |source| self.online.iter().filter(move |tool| tool.source == source).cloned();
+        proton::valve().into_iter().chain(of(Source::Ge)).chain(of(Source::Cachy)).collect()
+    }
+
+    fn shown(&self, cx: &Context<Self>) -> Vec<Tool> {
+        let mut tools = match self.place {
+            Place::Installed => self.installed.tools(),
+            _ => self.available(),
+        };
+        let wanted = self.search.read(cx).value().trim().to_lowercase();
+        tools.retain(|tool| {
+            !matches!(self.place, Place::From(source) if source != tool.source)
+                && tool.name.to_lowercase().contains(&wanted)
+        });
+        tools
+    }
+
+    fn place_row(&self, place: Place, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let chosen = self.place == place;
+        div()
+            .id(place.label())
+            .relative()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(28.))
+            .px_2()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .tab_index(0)
+            .focus_visible(move |s| s.border_2().border_color(p.accent_text))
+            .map(|row| {
+                if chosen {
+                    row.bg(p.chosen()).text_color(p.accent_text).child(chosen_bar(p))
+                } else {
+                    row.hover(move |s| s.bg(p.hover))
+                }
+            })
+            .child(icon(place.icon(), 16., if chosen { p.accent_text } else { p.muted }))
+            .child(div().truncate().child(place.label()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.place = place;
+                cx.notify();
+            }))
+    }
+
+    fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_none()
+            .w(px(208.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .p_2()
+            .bg(p.sidebar)
+            .border_r_1()
+            .border_color(p.separator)
+            .child(self.place_row(Place::Overview, p, cx))
+            .child(self.place_row(Place::Installed, p, cx))
+            .child(div().h(px(1.)).mx_2().my(px(6.)).bg(p.separator))
+            .children(
+                [Source::Valve, Source::Ge, Source::Cachy]
+                    .map(|source| self.place_row(Place::From(source), p, cx)),
+            )
+    }
+
+    fn toolbar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(52.))
+            .px_2()
+            .bg(p.sidebar)
+            .border_b_1()
+            .border_color(p.separator)
+            .child(
+                div().w(px(280.)).child(
+                    Input::new(&self.search)
+                        .prefix(icon("icons/search.svg", 16., p.muted))
+                        .h(px(34.))
+                        .rounded(px(8.))
+                        .bg(p.field),
+                ),
+            )
+            .child(
+                pill("refresh", t("refresh"), Look::Main, self.loading == 0, p)
+                    .h(px(34.))
+                    .px_4()
+                    .when(self.loading == 0, |b| {
+                        b.on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
+                    }),
+            )
+    }
+
+    fn banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let notice = self.notice.as_ref()?;
+        let (path, colour) = if notice.error {
+            ("icons/details.svg", p.warning)
+        } else {
+            ("icons/place-finished.svg", p.success)
+        };
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_h(px(37.))
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(p.separator)
+                .child(icon(path, 16., colour))
+                .child(div().flex_1().min_w_0().child(notice.text.clone()))
+                .child(
+                    div()
+                        .id("hide-notice")
+                        .p_1()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .tab_index(0)
+                        .focus_visible(move |s| s.bg(p.hover))
+                        .hover(move |s| s.bg(p.hover))
+                        .child(icon("icons/close.svg", 16., p.muted))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.notice = None;
+                            cx.notify();
+                        })),
+                ),
+        )
+    }
+
+    fn row(&self, nth: usize, tool: &Tool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let running = self.download.as_ref().filter(|d| d.name == tool.name);
+        let installed = self.installed.has(tool);
+        let steam = matches!(tool.origin, Origin::Steam(_));
+
+        let (status, colour) = if let Some(d) = running {
+            let percent = d.progress.fraction() * 100.;
+            (format!("{} · {percent:.0}%", t("installing")), p.text)
+        } else if installed {
+            (t("sidebar_installed").into(), p.success)
+        } else {
+            (t("not_installed").into(), p.muted)
+        };
+
+        let button = if running.is_some() {
+            pill(("cancel", nth), t("cancel"), Look::Plain, true, p)
+                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
+        } else {
+            let enabled = steam
+                || if installed { self.removing.is_none() } else { self.download.is_none() };
+            let (id, word, look) = if installed {
+                ("uninstall", t("uninstall"), Look::Danger)
+            } else {
+                ("install", t("install"), Look::Plain)
+            };
+            let tool = tool.clone();
+            pill((id, nth), word, look, enabled, p).when(enabled, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| {
+                    if installed {
+                        this.uninstall(tool.clone(), cx);
+                    } else {
+                        this.install(tool.clone(), cx);
+                    }
+                }))
+            })
+        };
+
+        div()
+            .relative()
+            .w_full()
+            .h(px(54.))
+            .when(running.is_some() || nth % 2 == 1, |row| {
+                row.child(
+                    div()
+                        .absolute()
+                        .top(px(1.))
+                        .bottom(px(1.))
+                        .left(px(4.))
+                        .right(px(4.))
+                        .rounded(px(8.))
+                        .bg(if running.is_some() { p.chosen() } else { p.stripe })
+                        .when(running.is_some(), |card| card.child(chosen_bar(p))),
+                )
+            })
+            .child(
+                columns(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(source_icon(tool.source), 16., p.muted))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().truncate().child(tool.name.clone()))
+                                .children(running.map(|d| hairline(d.progress.fraction(), p))),
+                        ),
+                    tool.source.name().into(),
+                    tool.size.map_or("—".into(), size_text).into(),
+                    div().text_color(colour).child(status),
+                    button,
+                )
+                .relative()
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if let Some(download) = &self.download {
+            download.progress.cancel();
+        }
+        cx.notify();
+    }
+
+    fn table(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let tools = self.shown(cx);
+        let header = columns(
+            div().child(t("version")),
+            t("source").into(),
+            t("size").into(),
+            div().child(t("status")),
+            div(),
+        )
+        .flex_none()
+        .h(px(38.))
+        .text_size(px(12.))
+        .text_color(p.muted)
+        .border_b_1()
+        .border_color(p.separator);
+
+        let body = if tools.is_empty() {
+            let words = if self.loading > 0 && self.place != Place::Installed { "…" } else { t("empty") };
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.muted)
+                .child(words)
+                .into_any_element()
+        } else {
+            uniform_list(
+                "versions",
+                tools.len(),
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    range.map(|nth| this.row(nth, &tools[nth], p, cx)).collect::<Vec<_>>()
+                }),
+            )
+            .flex_1()
+            .into_any_element()
+        };
+        div().flex_1().min_h_0().flex().flex_col().child(header).child(body)
+    }
+
+    fn footer(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let counts = format!(
+            "{} {} · {} {}",
+            self.available().len(),
+            t("available"),
+            self.installed.tools().len(),
+            t("sidebar_installed").to_lowercase(),
+        );
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_3()
+            .h(px(36.))
+            .px_4()
+            .bg(p.sidebar)
+            .border_t_1()
+            .border_color(p.separator)
+            .text_size(px(12.))
+            .text_color(p.muted)
+            .child(counts)
+            .children(self.download.as_ref().map(|d| {
+                let fraction = d.progress.fraction();
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap_2()
+                    .child(div().truncate().child(d.name.clone()))
+                    .child(div().w(px(120.)).flex_none().child(hairline(fraction, p)))
+                    .child(format!("{:.0}%", fraction * 100.))
+                    .child(
+                        pill("cancel-download", t("cancel"), Look::Plain, true, p)
+                            .h(px(22.))
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                    )
+            }))
+    }
+}
+
+impl Render for Manager {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::of(window.appearance());
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.background)
+            .text_color(p.text)
+            .text_size(px(13.))
+            .child(
+                TitleBar::new().child(
+                    div()
+                        .flex_1()
+                        .text_center()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(if self.place == Place::Overview {
+                            t("main_proton_versions")
+                        } else {
+                            self.place.label()
+                        }),
+                ),
+            )
+            .child(self.toolbar(p, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.sidebar(p, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .children(self.banner(p, cx))
+                            .child(self.table(p, cx)),
+                    ),
+            )
+            .child(self.footer(p, cx))
+    }
+}
+
+fn icon(path: &'static str, points: f32, colour: Rgba) -> impl IntoElement {
+    svg().path(path).size(px(points)).flex_none().text_color(colour)
+}
+
+fn chosen_bar(p: Palette) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top(px(5.))
+        .bottom(px(5.))
+        .w(px(3.))
+        .rounded_full()
+        .bg(p.accent_text)
+}
+
+fn hairline(fraction: f32, p: Palette) -> Div {
+    div()
+        .w_full()
+        .h(px(4.))
+        .rounded_full()
+        .bg(p.separator)
+        .child(div().h_full().w(relative(fraction)).rounded_full().bg(p.bar))
+}
+
+fn columns(
+    name: Div,
+    source: SharedString,
+    size: SharedString,
+    status: Div,
+    action: impl IntoElement,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_3()
+        .child(name.flex_1().min_w_0())
+        .child(div().flex_none().w(px(70.)).child(source))
+        .child(div().flex_none().w(px(72.)).text_right().child(size))
+        .child(status.flex_none().w(px(130.)).truncate())
+        .child(div().flex_none().w(px(110.)).flex().justify_end().child(action))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Main,
+    Plain,
+    Danger,
+}
+
+fn pill(
+    id: impl Into<gpui::ElementId>,
+    word: &'static str,
+    look: Look,
+    enabled: bool,
+    p: Palette,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(26.))
+        .px_3()
+        .rounded_full()
+        .border_1()
+        .text_size(px(12.))
+        .map(|b| match look {
+            Look::Main => b
+                .bg(p.accent)
+                .border_color(p.accent)
+                .text_color(p.on_accent)
+                .font_weight(FontWeight::SEMIBOLD),
+            Look::Plain => b.border_color(p.separator).text_color(p.text),
+            Look::Danger => b.border_color(p.separator).text_color(p.warning),
+        })
+        .map(|b| {
+            if enabled {
+                b.cursor_pointer()
+                    .tab_index(0)
+                    .focus_visible(move |s| s.border_color(p.accent_text))
+                    .hover(move |s| if look == Look::Main { s.opacity(0.9) } else { s.bg(p.hover) })
+            } else {
+                b.opacity(0.4)
+            }
+        })
+        .child(word)
+}
+
+fn size_text(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1e6)
+}

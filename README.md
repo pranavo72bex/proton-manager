@@ -1,67 +1,37 @@
 # Proton Manager
 
-Proton Manager is a Linux-only desktop application for managing [Steam Proton](https://github.com/ValveSoftware/Proton) versions. Built with [Wails](https://wails.io/) (Go + modern frontend), it provides a simple interface to view, install, and manage different Proton versions for your Steam games.
+A Linux desktop app, written entirely in Rust, that installs and removes [Proton](https://github.com/ValveSoftware/Proton) versions for Steam.
 
 ## Features
 
-- **Linux-only:** Designed specifically for Linux users.
-- **Steam Proton Management:**  
-  - List installed Proton versions  
-  - Download and install new Proton versions  
-  - Remove or update existing Proton versions  
-  - Set default Proton version for Steam
-- **Modern UI:** Fast, responsive desktop experience.
+- **Valve's Proton** (Experimental, Hotfix and 3.7 to 11.0), installed and removed through Steam itself
+- **GE-Proton** and **Proton-CachyOS**, downloaded from their GitHub releases into `~/.steam/root/compatibilitytools.d`
+- Lists what is installed, in every Steam library
+- Search, download progress and cancel
+- Light and dark, following the desktop
+- English, German, Spanish, French, Italian, Japanese and Russian, following `LANG`
 
-## Getting Started
+Restart Steam after installing GE-Proton or Proton-CachyOS so it sees the new version.
 
-### Prerequisites
+## Build
 
-- **Linux** (tested on Ubuntu, Fedora, Arch)
-- [Go](https://golang.org/dl/) 1.21+ (recommended: Go 1.23.3+)
-- [Node.js](https://nodejs.org/) 15+ (Node 22+ recommended)
-- [npm](https://www.npmjs.com/) (latest recommended)
-- [Wails CLI](https://wails.io/docs/gettingstarted/installation/)
-- Steam installed on your system
+Needs a stable Rust toolchain, Steam, and the development packages for xkbcommon (with X11), Wayland, XCB and fontconfig.
 
-### Installation
-
-1. **Clone the repository:**
-    ```bash
-    git clone https://github.com/yourusername/protonmanger.git
-    cd protonmanger
-    ```
-
-2. **Install frontend dependencies:**
-    ```bash
-    cd frontend
-    npm install
-    cd ..
-    ```
-
-3. **Run the app in development mode:**
-    ```bash
-    wails dev
-    ```
-
-4. **Build the app for production:**
-    ```bash
-    wails build
-    ```
-
-## Project Structure
-
-```
-protonmanger/
-├── app.go         # Go backend logic
-├── main.go        # App entry point
-├── wails.json     # Wails project config
-├── frontend/      # Frontend source code
-│   ├── src/
-│   └── ...
-├── build/         # Build output
-├── go.mod
-├── go.sum
-└── README.md
+```bash
+cargo run --release   # build and start
+cargo test
 ```
 
+## Project structure
 
+```
+src/main.rs      window and icons
+src/ui.rs        the interface
+src/proton.rs    releases, install, uninstall
+src/theme.rs     colours
+src/i18n.rs      translations (locales/)
+```
+
+## Credits
+
+The interface's colours, layout and icons are based on Easy Download Manager (EDM) by pranavo72bex, https://github.com/pranavo72bex/Easy-Download-Manager. The icons in `assets/icons` are GPL-3.0-or-later.

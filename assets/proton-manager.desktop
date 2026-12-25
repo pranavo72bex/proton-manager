@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Proton Manager
+Comment=Install and remove Proton versions for Steam
+Exec=proton-manager
+Icon=proton-manager
+Categories=Game;Utility;
+StartupWMClass=proton-manager
