@@ -204,6 +204,13 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
   </tr>
 </table>
 
+## Performance
+
+Each improvement round measures the release build on the same computer, with 200 stand-in games and no
+network. Lower is better. The numbers are in [docs/measurements.csv](docs/measurements.csv).
+
+![Program size, RAM, idle CPU and command line start after each improvement round](docs/measurements.svg)
+
 ## Gamepad
 
 | Button | What it does |
@@ -371,6 +378,9 @@ Steam first.
 cargo test --workspace
 cd core && cargo kani    # proofs; needs https://model-checking.github.io/kani
 ```
+
+`packaging/measure.py "what changed"` measures a release build and redraws the
+graph under [Performance](#performance). [gaps.md](gaps.md) describes the rounds.
 
 The app uses [gpui](https://github.com/zed-industries/zed) for the window.
 

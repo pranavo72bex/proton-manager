@@ -7,14 +7,16 @@ bugs, less RAM, CPU and disk use, and a clearer window.
 
 1. **Pick** the top open item below. If the list is empty, look for new ones: use the app as a beginner
    would, read one module closely, or measure.
-2. **Measure** before the change, in a release build. For a bug, write the failing test first.
+2. **Compare** with the last point of the graph below: it is the "before". For a bug, write the failing test
+   first.
 3. **Change** one thing, as small as possible. No new feature, setting or dependency.
 4. **Prove** it:
    - `cargo test --workspace --locked`
    - `cd core && cargo kani` after a change in `core/`
    - `cargo run` and a look at the window after a change on screen
-5. **Measure** again. Undo an optimization that gains nothing you can measure.
-6. **Record** it: remove the item, add what you noticed on the way, and update the table if a number moved.
+5. **Measure** with `packaging/measure.py`, which adds a point to the graph. Undo an optimization that gains
+   nothing you can measure, and remove its row.
+6. **Record** it: remove the item and add what you noticed on the way.
 
 Then start the next round. Order: lost data and wrong results, then major UX, then RAM, CPU and disk, then
 minor UI. Stop and ask before a change that removes something users have or alters a saved file.
@@ -31,18 +33,25 @@ and short text. It cannot check the window, files or network, and is too slow fo
 
 ## Measurements
 
-| What | How | Now |
-|------|-----|-----|
-| Program size | `stat -c %s target/release/proton-manager` | not measured |
-| RAM, window idle for 1 minute | `VmRSS` in `/proc/<pid>/status` | not measured |
-| CPU, window idle for 1 minute | `pidstat -p <pid> 60 1` | not measured |
-| CPU, same with a controller connected | `pidstat -p <pid> 60 1` | not measured |
-| Command line start | `time proton-manager list` | not measured |
-| Cache on disk | `du -sh ~/.cache/proton-manager` | not measured |
+![Measurements of each round](docs/measurements.svg)
+
+Every round adds one point to this graph, which the README shows too, even when nothing got faster: that
+shows a round made nothing worse.
+
+```sh
+cargo build --release --locked
+packaging/measure.py "what this round changed"
+```
+
+It takes under a minute and opens the window; leave it alone and close heavy programs meanwhile. The
+numbers go to `docs/measurements.csv`. Compare only rounds from the same computer. Four runs of the
+same build differed by 2 MB of RAM, 0.1 ms of CPU and 0.1 ms of start, so a smaller change is noise. Repeat a run whose
+result surprises you, and remove the row of the bad one.
+
+Not in the graph: CPU use with a controller connected, as that needs the controller. Measure it by hand for
+the item below.
 
 ## Open
-
-First: fill the table, so that later rounds have numbers to compare with.
 
 **Correctness**
 - Proof: `date` in `src/community.rs` never panics and orders archives by date.
