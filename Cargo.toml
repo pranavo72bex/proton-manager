@@ -20,7 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tar = "0.4"
 flate2 = "1"
-lzma-rust2 = "0.15"
+lzma-rust2 = "0.27"
 tempfile = "3"
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
