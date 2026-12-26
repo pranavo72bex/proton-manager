@@ -9,6 +9,7 @@ use std::{
     sync::Arc,
 };
 
+use proton_core::report_date;
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{SeqAccess, Visitor},
@@ -122,7 +123,7 @@ pub fn fetch(from: &str, old: Option<&str>, net: &Net, progress: &Arc<Progress>)
         Place::Project(project) => {
             let list: Value = agent(net).get(format!("https://api.github.com/repos/{project}/contents/reports")).call()?.into_body().read_json()?;
             let names = list.as_array().into_iter().flatten().filter_map(|file| file["name"].as_str());
-            let name = names.filter_map(|name| Some((date(name)?, name))).max().ok_or("ProtonDB has no archive of reports")?.1;
+            let name = names.filter_map(|name| Some((report_date(name)?, name))).max().ok_or("ProtonDB has no archive of reports")?.1;
             if old == Some(name) {
                 return Ok(None);
             }
@@ -143,15 +144,6 @@ pub fn fetch(from: &str, old: Option<&str>, net: &Net, progress: &Arc<Progress>)
         }
     }
     Err("the ProtonDB archive has no reports".into())
-}
-
-/// The date in a name such as `reports_sep1_2026.tar.gz`, as year, month and day.
-fn date(name: &str) -> Option<(u32, usize, u32)> {
-    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    let (day, year) = name.strip_prefix("reports_")?.strip_suffix(".tar.gz")?.split_once('_')?;
-    let digits = day.find(|c: char| c.is_ascii_digit())?;
-    let month = MONTHS.iter().position(|month| day[..digits].starts_with(month))?;
-    Some((year.parse().ok()?, month, day[digits..].parse().ok()?))
 }
 
 #[derive(Default)]
@@ -257,7 +249,7 @@ mod tests {
     #[test]
     fn finds_the_newest_archive() {
         let names = ["reports_dec1_2025.tar.gz", "reports_sep1_2026.tar.gz", "reports_aug31_2026.tar.gz", "README.md", "reports_x_y.tar.gz"];
-        let newest = names.iter().filter_map(|name| Some((date(name)?, name))).max().unwrap().1;
+        let newest = names.iter().filter_map(|name| Some((report_date(name)?, name))).max().unwrap().1;
         assert_eq!(*newest, "reports_sep1_2026.tar.gz");
         assert_eq!(Community { source: (*newest).into(), ..Default::default() }.date(), "sep 1 2026");
     }

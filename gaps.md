@@ -54,7 +54,6 @@ the item below.
 ## Open
 
 **Correctness**
-- Proof: `date` in `src/community.rs` never panics and orders archives by date.
 - Proof: launch options that `usable` in `src/community.rs` accepts hold no character that starts another
   shell command.
 - Proof: no controller event makes `Pad::read` in `src/gamepad.rs` panic.

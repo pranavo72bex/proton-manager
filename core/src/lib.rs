@@ -824,6 +824,22 @@ pub fn same_version(folder: &str, name: &str) -> bool {
     folder == name || strip(folder) == strip(name)
 }
 
+/// The date in a name such as `reports_sep1_2026.tar.gz`, as year, month (from 0) and day.
+pub fn report_date(name: &str) -> Option<(u32, usize, u32)> {
+    month_day_year(name.strip_prefix("reports_")?.strip_suffix(".tar.gz")?)
+}
+
+const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// It searches bytes, as Kani cannot check a search for a `char` in a useful time.
+fn month_day_year(text: &str) -> Option<(u32, usize, u32)> {
+    let end = text.bytes().position(|byte| byte == b'_')?;
+    let (day, year) = (&text[..end], &text[end + 1..]);
+    let digits = day.bytes().position(|byte| byte.is_ascii_digit())?;
+    let month = MONTHS.iter().position(|month| day[..digits].starts_with(month))?;
+    Some((year.parse().ok()?, month, day[digits..].parse().ok()?))
+}
+
 /// The quoted texts of a line in one of Steam's files, still escaped.
 pub fn quoted(line: &str) -> Vec<&str> {
     let mut parts = Vec::new();
@@ -1044,6 +1060,24 @@ mod tests {
     }
 
     #[test]
+    fn archives_sort_by_the_date_in_their_name() {
+        let mut last = None;
+        for year in 2015..2100 {
+            for (month, text) in MONTHS.iter().enumerate() {
+                for day in 1..=31 {
+                    let date = report_date(&format!("reports_{text}{day}_{year}.tar.gz"));
+                    assert_eq!(date, Some((year, month, day)));
+                    assert!(date > last);
+                    last = date;
+                }
+            }
+        }
+        for wrong in ["README.md", "reports_x_y.tar.gz", "reports_é1_2026.tar.gz", "reports_sep1é_2026.tar.gz", "reports_1_2026.tar.gz", "reports_sep_.tar.gz"] {
+            assert_eq!(report_date(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
     fn version_matching_ignores_the_architecture_tag() {
         assert!(same_version("GE-Proton11-14", "GE-Proton11-14"));
         assert!(same_version("GE-Proton11-14-x86_64", "GE-Proton11-14"));
@@ -1178,5 +1212,13 @@ mod proofs {
         let mut bytes = [0; 4];
         let line = any_text(&mut bytes, |_| true);
         assert!(quoted(line).len() <= line.len() / 2);
+    }
+
+    /// No name in the list of archives can stop the app.
+    #[kani::proof]
+    #[kani::unwind(13)]
+    fn any_archive_date_can_be_read() {
+        let mut bytes = [0; 6];
+        month_day_year(any_text(&mut bytes, |_| true));
     }
 }
