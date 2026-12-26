@@ -10,7 +10,7 @@ use std::{
 use crate::{
     launcher::xdg,
     proton::{self, Game, Result},
-    shortcuts,
+    shortcuts, store,
 };
 
 /// A Wine prefix, as Wine or as Proton lays it out.
@@ -27,24 +27,111 @@ pub fn can_back_up(game: &Game) -> bool {
 }
 
 /// False when more than this game would be lost: its own files, another game, or the shared prefix of Wine.
-pub fn can_reset(game: &Game, games: &[Game]) -> bool {
+pub fn can_replace(game: &Game, games: &[Game]) -> bool {
     let prefix = real(&game.prefix);
     let inside = |path: &Path| real(path).starts_with(&prefix);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    is_prefix(&game.prefix)
-        && !inside(&home)
+    !inside(&home)
         && prefix != real(&home.join(".wine"))
         && !inside(&game.folder)
         && !game.program.as_deref().is_some_and(inside)
         && !games.iter().any(|other| other.app_id != game.app_id && (inside(&other.prefix) || inside(&other.folder) || other.program.as_deref().is_some_and(inside)))
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Backup {
+    pub path: PathBuf,
+    /// The game, as far as a file name can hold it.
+    pub name: String,
+    pub time: String,
+    pub size: u64,
+}
+
+impl Backup {
+    fn read(path: PathBuf) -> Option<Self> {
+        let file = proton::folder_name(&path);
+        let mut parts = file.strip_suffix(".tar.gz")?.rsplitn(5, '-');
+        let (clock, day, month, year, name) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+        if clock.len() != 6 || ![clock, day, month, year].iter().all(|part| part.bytes().all(|byte| byte.is_ascii_digit())) {
+            return None;
+        }
+        let time = format!("{year}-{month}-{day} {}:{}", &clock[..2], &clock[2..4]);
+        let size = path.metadata().ok()?.len();
+        Some(Self { name: name.to_owned(), time, size, path })
+    }
+
+    /// A prefix without a game is saved under its app ID.
+    pub fn is_of(&self, game: &Game) -> bool {
+        self.name == file_name(&game.name) || self.name == game.app_id.to_string()
+    }
+}
+
+fn backup_dir() -> Option<PathBuf> {
+    Some(xdg("XDG_DATA_HOME", ".local/share")?.join("proton-manager/backups"))
+}
+
+/// The backups this app made, the newest first.
+pub fn backups() -> Vec<Backup> {
+    backup_dir().map(|dir| backups_in(&dir)).unwrap_or_default()
+}
+
+fn backups_in(dir: &Path) -> Vec<Backup> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut found: Vec<_> = entries.filter_map(|entry| Backup::read(entry.path())).collect();
+    found.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| b.path.cmp(&a.path)));
+    found
+}
+
+fn file_name(name: &str) -> String {
+    let name: String = name.chars().map(|c| if c.is_alphanumeric() || " .-_".contains(c) { c } else { '_' }).collect();
+    name.trim_start_matches('.').to_owned()
+}
+
+/// Puts a backup in the place of a prefix; the prefix stays as it is when that fails.
+pub fn restore(backup: &Path, prefix: &Path) -> Result<()> {
+    if in_use(prefix) {
+        return Err("the game is running".into());
+    }
+    let name = prefix.file_name().ok_or("no folder")?;
+    // The prefix can be a link to another drive.
+    let target = real(prefix);
+    let parent = target.parent().ok_or("no folder")?;
+    fs::create_dir_all(parent)?;
+    store::has_space(parent, backup.metadata()?.len())?;
+    let staging = tempfile::Builder::new().prefix(".proton-manager-").tempdir_in(parent)?;
+    let new = staging.path().join("new");
+    let mut archive = flate2::read::GzDecoder::new(fs::File::open(backup)?);
+    proton::untar(&mut archive, &new)?;
+    let new = new.join(name);
+    if !is_prefix(&new) {
+        return Err(format!("this backup does not hold the folder {}", name.display()).into());
+    }
+    // The game can have started while the backup was unpacked.
+    if in_use(prefix) {
+        return Err("the game is running".into());
+    }
+    let old = staging.path().join("old");
+    let replaces = target.symlink_metadata().is_ok();
+    if replaces {
+        if !is_prefix(&target) {
+            return Err("not a prefix".into());
+        }
+        fs::rename(&target, &old)?;
+    }
+    if let Err(e) = fs::rename(&new, &target) {
+        if replaces && fs::rename(&old, &target).is_err() {
+            return Err(format!("{e}; the earlier folder is in {}", staging.keep().join("old").display()).into());
+        }
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 /// Packs a prefix and gives the path of the new file.
 pub fn back_up(name: &str, prefix: &Path) -> Result<PathBuf> {
-    let dir = xdg("XDG_DATA_HOME", ".local/share").ok_or("no home folder")?.join("proton-manager/backups");
+    let dir = backup_dir().ok_or("no home folder")?;
     let time = Command::new("date").arg("+%Y-%m-%d-%H%M%S").output()?;
-    let name: String = name.chars().map(|c| if c.is_alphanumeric() || " .-_".contains(c) { c } else { '_' }).collect();
-    let name = format!("{}-{}.tar.gz", name.trim_start_matches('.'), String::from_utf8_lossy(&time.stdout).trim());
+    let name = format!("{}-{}.tar.gz", file_name(name), String::from_utf8_lossy(&time.stdout).trim());
     pack(prefix, &dir, &name)
 }
 
@@ -53,6 +140,8 @@ fn pack(prefix: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
         return Err("the game is running".into());
     }
     fs::create_dir_all(dir)?;
+    // Half is a guess: Windows libraries shrink well, but the files of a game may not.
+    store::has_space(dir, proton::size_of(prefix) / 2)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(&mut file, flate2::Compression::fast()));
     // The drive z: of a prefix is a link to the whole computer.
@@ -66,7 +155,7 @@ fn pack(prefix: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
 }
 
 /// True when a program of the user runs in this prefix.
-fn in_use(prefix: &Path) -> bool {
+pub fn in_use(prefix: &Path) -> bool {
     let path = prefix.as_os_str().as_encoded_bytes();
     let matches = |value: &[u8]| value.strip_prefix(path).is_some_and(|rest| matches!(rest, [] | [b'/', ..]));
     fs::read_dir("/proc").into_iter().flatten().flatten().any(|entry| {
@@ -159,12 +248,12 @@ mod tests {
         fs::create_dir_all(prefix.join("pfx/drive_c/Game")).unwrap();
         fs::create_dir_all(&folder).unwrap();
         let own = game(1, &folder, &prefix);
-        assert!(can_reset(&own, std::slice::from_ref(&own)));
+        assert!(can_replace(&own, std::slice::from_ref(&own)));
         // The game is installed in its prefix.
-        assert!(!can_reset(&game(1, &prefix.join("pfx/drive_c/Game"), &prefix), &[]));
+        assert!(!can_replace(&game(1, &prefix.join("pfx/drive_c/Game"), &prefix), &[]));
         // Two games share it.
-        assert!(!can_reset(&own, &[own.clone(), game(2, &folder, &prefix)]));
-        assert!(!can_reset(&game(1, &folder, &folder), &[]));
+        assert!(!can_replace(&own, &[own.clone(), game(2, &folder, &prefix)]));
+        assert!(!can_replace(&game(1, &folder, &folder), &[]));
         assert!(reset(&folder).is_err() && folder.is_dir());
         reset(&prefix).unwrap();
         assert!(!prefix.exists());
@@ -183,6 +272,42 @@ mod tests {
         tar::Archive::new(flate2::read::GzDecoder::new(fs::File::open(path).unwrap())).unpack(&out).unwrap();
         assert_eq!(fs::read_to_string(out.join("7/pfx/drive_c/save")).unwrap(), "level 3");
         assert_eq!(fs::read_link(out.join("7/pfx/z:")).unwrap(), Path::new("/"));
+    }
+
+    #[test]
+    fn restores_a_backup_and_keeps_the_prefix_when_it_cannot() {
+        let dir = tempfile::tempdir().unwrap();
+        let (prefix, saved) = (dir.path().join("7"), dir.path().join("backups"));
+        let save = prefix.join("pfx/drive_c/save");
+        fs::create_dir_all(prefix.join("pfx/drive_c")).unwrap();
+        fs::write(&save, "level 3").unwrap();
+        std::os::unix::fs::symlink("/", prefix.join("pfx/z:")).unwrap();
+        pack(&prefix, &saved, "A-B-2026-12-26-101112.tar.gz").unwrap();
+        fs::write(saved.join("notes.tar.gz"), "").unwrap();
+        let backups = backups_in(&saved);
+        let [backup] = backups.as_slice() else { panic!("{backups:?}") };
+        assert_eq!((backup.name.as_str(), backup.time.as_str()), ("A-B", "2026-12-26 10:11"));
+        let mut own = game(7, dir.path(), &prefix);
+        assert!(!backup.is_of(&own));
+        own.name = "A-B".into();
+        assert!(backup.is_of(&own));
+
+        fs::write(&save, "level 1").unwrap();
+        fs::write(prefix.join("new"), "").unwrap();
+        restore(&backup.path, &prefix).unwrap();
+        assert_eq!(fs::read_to_string(&save).unwrap(), "level 3");
+        assert_eq!(fs::read_link(prefix.join("pfx/z:")).unwrap(), Path::new("/"));
+        assert!(!prefix.join("new").exists());
+        // Also after a reset.
+        reset(&prefix).unwrap();
+        restore(&backup.path, &prefix).unwrap();
+        assert!(save.is_file());
+
+        fs::write(&save, "level 4").unwrap();
+        assert!(restore(&saved.join("notes.tar.gz"), &prefix).is_err());
+        assert_eq!(fs::read_to_string(&save).unwrap(), "level 4");
+        assert!(restore(&backup.path, &dir.path().join("8")).is_err(), "the prefix of another game");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "left files behind");
     }
 
     #[test]

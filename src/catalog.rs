@@ -13,6 +13,15 @@ use crate::{
 
 const LARGEST: u64 = 1_000_000;
 
+/// The newest format of the list that this version reads; a list without a number has the first.
+const FORMAT: u32 = 1;
+
+#[derive(Deserialize)]
+struct Format {
+    #[serde(default)]
+    version: u32,
+}
+
 #[derive(Deserialize)]
 struct Catalog {
     tools: Vec<Tool>,
@@ -126,6 +135,10 @@ fn describe(p: &'static Provider) -> impl PartialEq + use<> {
 }
 
 fn parse(text: &str) -> Result<Vec<Tool>> {
+    // Read first, because a newer format can have fields this version refuses.
+    if serde_json::from_str::<Format>(text)?.version > FORMAT {
+        return Err("this list needs a newer version of Proton Manager".into());
+    }
     let Catalog { tools } = serde_json::from_str(text)?;
     for (at, tool) in tools.iter().enumerate() {
         check(tool).map_err(|problem| format!("{}: {problem}", tool.id))?;
@@ -222,6 +235,9 @@ mod tests {
         }
         assert!(parse(&format!(r#"{{"tools":[{0},{0}]}}"#, tool(&[]))).is_err(), "the same id twice");
         assert!(file("relative.json").is_err());
+        assert!(parse(&format!(r#"{{"version":1,"tools":[{}]}}"#, tool(&[]))).is_ok());
+        let newer = parse(&format!(r#"{{"version":2,"tools":[{}]}}"#, tool(&[("later", "x")])));
+        assert!(newer.err().unwrap().to_string().contains("newer version"));
     }
 
     #[test]

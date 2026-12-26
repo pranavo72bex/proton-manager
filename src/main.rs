@@ -53,7 +53,7 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(icons!(path,
             "close" "details" "kind-apps" "kind-archives" "launcher-bottles" "launcher-epic" "launcher-faugus" "launcher-heroic"
-            "launcher-lutris" "launcher-protonautogen" "launcher-steam" "launcher-winezgui" "place-all" "place-finished"
+            "launcher-lutris" "launcher-protonautogen" "launcher-steam" "launcher-winezgui" "lock" "place-all" "place-finished"
             "place-games" "place-settings" "refresh" "search" "sidebar-close" "sidebar-open"
             "window-close" "window-maximize" "window-minimize" "window-restore"
         )
@@ -76,8 +76,9 @@ fn main() {
     }
     gpui_platform::application().with_assets(Assets).run(|cx| {
         gpui_component::init(cx);
+        let (width, height) = settings::Settings::load().0.window.unwrap_or((1060., 680.));
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(size(px(1060.), px(680.)), cx)),
+            window_bounds: Some(WindowBounds::centered(size(px(width.max(720.)), px(height.max(480.))), cx)),
             window_min_size: Some(size(px(720.), px(480.))),
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some("proton-manager".into()),

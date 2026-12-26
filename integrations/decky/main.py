@@ -8,6 +8,10 @@ from pathlib import Path
 
 import decky
 
+# Seconds. The first check waits until the network and the interface are up.
+FIRST_CHECK = 60
+CHECK_EVERY = 6 * 60 * 60
+
 
 def program(home):
     """The command from PATH or ~/.local/bin, or else the newest AppImage in ~/Applications."""
@@ -36,10 +40,26 @@ class Plugin:
     async def _main(self):
         self.lock = asyncio.Lock()
         self.process = None
+        self.checks = asyncio.create_task(self._check())
 
     async def _unload(self):
+        self.checks.cancel()
         if self.process and self.process.returncode is None:
             self.process.terminate()
+
+    async def _check(self):
+        """Tells the interface about each update once, until Decky Loader restarts."""
+        told = set()
+        await asyncio.sleep(FIRST_CHECK)
+        while True:
+            try:
+                found = {(tool["tool"], tool["latest"]) for tool in await self.outdated()}
+                if found - told:
+                    await decky.emit("updates", sorted(latest for _, latest in found - told))
+                    told |= found
+            except Exception as e:
+                decky.logger.warning("The check for updates failed: %s", e)
+            await asyncio.sleep(CHECK_EVERY)
 
     async def _run(self, *args):
         home = Path(decky.DECKY_USER_HOME)

@@ -324,6 +324,27 @@ fn ask(provider: &Provider, url: &str, net: &Net, etag: Option<&str>) -> Result<
     Ok(Some(Answer { text: response.body_mut().read_to_string()?, etag }))
 }
 
+/// The version of this app that is offered, when it is newer than this one.
+pub fn newer_app(net: &Net) -> Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct Latest {
+        tag_name: String,
+    }
+    let answer = agent(net).get("https://api.github.com/repos/pranavo72bex/proton-manager/releases/latest").call();
+    // There is no release yet.
+    if matches!(answer, Err(ureq::Error::StatusCode(404))) {
+        return Ok(None);
+    }
+    let text = answer?.body_mut().read_to_string()?;
+    let latest = serde_json::from_str::<Latest>(&text)?.tag_name;
+    Ok(is_newer(&latest, env!("CARGO_PKG_VERSION")).then_some(latest))
+}
+
+fn is_newer(tag: &str, own: &str) -> bool {
+    let parts = |text: &str| text.trim_start_matches('v').split('.').map(|part| part.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
+    matches!((parts(tag), parts(own)), (Some(tag), Some(own)) if tag > own)
+}
+
 fn parse_releases(provider: &'static Provider, text: &str) -> Result<Vec<Entry>> {
     let releases = match provider.api {
         Api::Actions(_) => action_releases(provider, serde_json::from_str(text)?),
@@ -625,7 +646,7 @@ impl Installed {
 
     /// The newest stable release of each installed provider that lacks it, with
     /// the newest installed version, which it replaces.
-    pub fn updates(&self, online: &[Entry]) -> Vec<Update> {
+    pub fn updates(&self, online: &[Entry], kept: &[PathBuf]) -> Vec<Update> {
         let mut updates = Vec::new();
         for provider in catalog::providers() {
             let mut stable = online
@@ -635,7 +656,7 @@ impl Installed {
             let Some(latest) = stable.peek().copied().filter(|latest| !self.has(latest)) else {
                 continue;
             };
-            if let Some(old) = stable.find_map(|entry| self.folder_of(entry)) {
+            if let Some(old) = stable.find_map(|entry| self.folder_of(entry).filter(|folder| !kept.iter().any(|path| path == folder))) {
                 updates.push(Update { old: old.to_owned(), latest: latest.clone() });
             }
         }
@@ -815,7 +836,9 @@ pub fn users(launchers: &[Launcher], tool: &Path) -> Result<Vec<User>> {
             }
         } else {
             let games = games.into_iter().filter(|game| game.tool.as_ref().is_some_and(|name| names.contains(name)));
-            users.extend(games.map(|game| user(game.app_id, game.name, game.fixed_tool)));
+            // Bottles has no default runner to go back to.
+            let fixed = |game: &Game| game.fixed_tool || launcher.kind == Kind::Bottles;
+            users.extend(games.map(|game| user(game.app_id, game.name.clone(), fixed(&game))));
         }
     }
     Ok(users)
@@ -1328,6 +1351,9 @@ pub fn retire(launcher: &Launcher, path: &Path, users: &[User], waiting: &[(Laun
         // The last edit of a game counts: it can already choose another version, or only now choose this one.
         changes.retain(|known| *known != reset);
         if let Some(tool) = tool && names_for(owner, path)?.contains(tool) {
+            if owner.kind == Kind::Bottles {
+                return Err(format!("a game in {} waits for it", owner.name).into());
+            }
             changes.push(reset);
         }
     }
@@ -1572,6 +1598,8 @@ pub fn install(launcher: &Launcher, entry: &Entry, net: &Net, progress: Arc<Prog
     };
     progress.unverified.store(sha256.is_none(), Relaxed);
     let archive = download::fetch(url, sha256.as_deref(), net, &progress)?;
+    // A version is at least twice as large as its archive.
+    store::has_space(dir, archive.metadata()?.len() * 2)?;
     let file = url.split('?').next().unwrap_or(url);
     let folder = match proton_core::archive_extension(file) {
         Some(".zip") => unpack_zip(archive, dir, name, |folder| tinkergame::prepare(provider, folder)),
@@ -1652,7 +1680,7 @@ fn unpack_zip(
     })
 }
 
-fn untar(mut archive: impl Read, new: &Path) -> Result<()> {
+pub fn untar(mut archive: impl Read, new: &Path) -> Result<()> {
     tar::Archive::new(&mut archive).unpack(new).map_err(|e| with_cause(&e))?;
     // The decoder checks its checksum only at the end, which tar does not read to.
     io::copy(&mut archive, &mut io::sink())?;
@@ -1835,6 +1863,13 @@ mod tests {
             progress.clone(),
             0,
         ))
+    }
+
+    #[test]
+    fn only_a_higher_version_of_the_app_is_newer() {
+        assert!(is_newer("v0.10.0", "0.9.3") && is_newer("1.0.1", "1.0.0"));
+        assert!(!is_newer("v1.0.0", "1.0.0") && !is_newer("v0.9.0", "1.0.0"));
+        assert!(!is_newer("nightly", "1.0.0") && !is_newer("v2.0.0-rc1", "1.0.0"));
     }
 
     #[test]
@@ -2287,7 +2322,7 @@ mod tests {
         fs::write(heroic.path().join("GamesConfig/fox.json"), r#"{"fox": {"wineVersion": {"name": "linked", "bin": "/x/linked/proton", "type": "proton"}}}"#).unwrap();
         let both = [launcher.clone(), Launcher::new(Kind::Heroic, "Heroic", "heroic", heroic.path().to_owned())];
         let found = users(&both, &old).unwrap();
-        assert_eq!(found.iter().map(|user| (user.name.as_str(), user.fixed)).collect::<Vec<_>>(), [("App 100", false), ("Fox", true)]);
+        assert_eq!(found.iter().map(|user| (user.name.as_str(), user.fixed)).collect::<Vec<_>>(), [("App 100", false), ("Fox", false)]);
         assert_eq!(replace(&both, &launcher, &old, &new).unwrap(), [Change::Tool(100, Some("new".into()))]);
 
         let mut changes = replace(&all, &launcher, &old, &new).unwrap();

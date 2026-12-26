@@ -114,11 +114,12 @@ flowchart LR
 | **Community** | Shows which versions and launch options worked for other players of a Steam game, from the public ProtonDB reports. The reports are downloaded only when you ask, and counted on your computer. A button copies your setup for a report of your own. |
 | **OptiScaler** | Installs, updates and removes [OptiScaler](https://github.com/optiscaler/OptiScaler) in one game's folder. The game's own files are put back on removal. |
 | **Frame generation** | Picks, creates or turns off a [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) 2 profile for each game. |
-| **Other launchers' games** | Lists the games of Lutris, Heroic, Bottles, Faugus, Proton-Autogen and Epic Games, also without a network. Opens them in their launcher and opens their folders. Changes the runner in Lutris, Faugus and Proton-Autogen. For Lutris, also graphics, synchronization and Gamescope settings. |
+| **Other launchers' games** | Lists the games of Lutris, Heroic, Bottles, Faugus, Proton-Autogen and Epic Games, also without a network. Opens them in their launcher and opens their folders. Changes the runner in all of them except Epic Games; in Bottles, for the whole bottle. For Lutris, also graphics, synchronization and Gamescope settings. |
 | **Missing versions** | When a game asks for a GE-Proton version that is not installed, a button installs exactly that one. |
 | **TinkerGame and SteamTinkerLaunch** | Installed, updated and removed for native Steam, except on SteamOS. Settings from SteamTinkerLaunch can be copied to TinkerGame. |
-| **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. |
+| **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. The lock beside an installed version leaves it out of updates. |
 | **Automatic updates** | Off until you turn them on in Settings. While the app is open, it looks for new releases at the start and every hour, and updates the installed tools of the chosen launcher. |
+| **New version of the app** | At the start, the app asks GitHub for its newest release and shows a link when there is one. Turn off **Check for updates when the app starts** to stop this. |
 | **Niche and legacy tools** | Hidden in Settings until you turn on **Show niche tools** or **Show legacy tools**, as in ProtonPlus. |
 | **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
 | **Steam Games** | Changes the Proton version of one game or several, and edits launch options, with one-click MangoHud, GameMode, Gamescope and more. Also opens a game in Steam, and its folder, prefix or ProtonDB page. |
@@ -128,7 +129,7 @@ flowchart LR
 | **Game status** | Each game shows **Ready**, **Update available**, **Missing dependency** or **Conflict**, with the reason on hover. |
 | **Game won't start?** | Turns on the Proton log, shows it, explains known errors in it, and goes back to the last working version and options. **Copy** leaves out your name, addresses, Steam IDs and passwords. |
 | **Run a program** | Runs an installer or tool in a game's prefix. |
-| **Backup and cleanup** | Backs up or resets a game's prefix, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
+| **Backup and cleanup** | Backs up, restores or resets a game's prefix, lists the backups, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
 | **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
 | **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, GitHub token, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
 | **Your own tool sources** | Adds sources from a JSON file or an https address, set in Settings. See [Your own tool sources](#your-own-tool-sources). |
@@ -188,15 +189,19 @@ flowchart LR
 | B | Closes a dialog |
 | LB and RB | Previous or next page |
 
-The controls have Xbox names. Up and down reach only the rows on screen, so
-scroll first in a long list.
+The controls have Xbox names.
 
 ## Decky and Meta Package Manager
 
 **Decky.** A small plugin in `integrations/decky` finds and installs updates for
 native Steam in Gaming Mode. It needs [Decky Loader](https://decky.xyz) and
 Proton Manager itself: `proton-manager` in your `PATH` or `~/.local/bin`, or the
-AppImage, marked as executable, in `~/Applications`. Build it with Node.js:
+AppImage, marked as executable, in `~/Applications`. It looks for updates every
+six hours and shows a notification; it installs them only when you ask.
+
+Releases contain it as `Proton_Manager-<version>-decky.zip`. Turn on the
+developer mode in Decky's settings, then choose **Developer › Install Plugin from
+ZIP File**. To build it yourself with Node.js:
 
 ```sh
 cd integrations/decky
@@ -219,6 +224,7 @@ Write a JSON file, then enter its full path or an https address under
 
 ```json
 {
+  "version": 1,
   "tools": [
     {
       "id": "my-proton",
@@ -231,7 +237,7 @@ Write a JSON file, then enter its full path or an https address under
 }
 ```
 
-`category` is `Proton`, `Wine`, `DXVK` or `VKD3D`. `releases` is a release list
+`version` is the format of the list, and may be left out. `category` is `Proton`, `Wine`, `DXVK` or `VKD3D`. `releases` is a release list
 of GitHub, GitLab or Forgejo, or a JSON file in the same form. `format` is the
 name of the archive, and is not needed when each release has only one. `description`,
 `layout` (the folder name), `repository`, `filters` and `exclusions` are optional.

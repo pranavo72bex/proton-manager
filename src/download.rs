@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     optiscaler,
     proton::{Metered, Net, Progress, Result, agent, cache_dir, download_url},
+    store,
 };
 
 /// Failures in a row, without a new byte, that end a download.
@@ -129,6 +130,9 @@ fn attempt(file: &mut fs::File, tag: &Path, url: &str, net: &Net, progress: &Arc
     file.seek(SeekFrom::Start(have))?;
     let body = response.into_body();
     let total = body.content_length().map(|length| have + length);
+    if let (Some(total), Some(dir)) = (total, tag.parent()) {
+        store::has_space(dir, total - have).map_err(|e| Failure::Final(e.to_string()))?;
+    }
     progress.start(have, total.unwrap_or(0));
 
     let mut body = Metered::new(Chunks::new(body.into_reader(), progress.clone()), progress.clone(), net.limit_kb);

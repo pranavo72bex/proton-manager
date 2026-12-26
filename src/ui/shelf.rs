@@ -100,10 +100,12 @@ impl Manager {
         uniform_list(
             "shelves",
             lines.len(),
-            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                this.rows.drew(&range, lines.len());
                 range.map(|nth| Self::shelf_line(nth, &lines[nth], p, cx)).collect::<Vec<_>>()
             }),
         )
+        .map(|list| self.rows.track(list))
         .flex_1()
         .into_any_element()
     }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::ClipboardItem;
 
 use super::*;
-use crate::{cleanup, system::Check};
+use crate::system::Check;
 
 /// What nothing uses any more, with the size of each.
 #[derive(Default)]
@@ -147,6 +147,28 @@ impl Manager {
         self.tidy(move || cleanup::remove_leftover(&root, &prefix), done, cx);
     }
 
+    fn delete_backup(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !self.tidying && self.confirmed(&path, cx) {
+            self.tidy(move || Ok(std::fs::remove_file(path)?), |this, ()| this.say(t("backup_deleted").into()), cx);
+        }
+    }
+
+    fn backups_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let ready = !self.tidying;
+        card(p).children(self.backups.iter().enumerate().map(|(nth, backup)| {
+            let label = div()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().child(backup.name.clone()))
+                .child(div().text_size(px(11.)).text_color(p.muted).child(format!("{} · {}", backup.time, size_text(backup.size))));
+            let sure = self.confirming.as_ref() == Some(&backup.path);
+            let path = backup.path.clone();
+            let delete = pill(("delete-backup", nth), t(if sure { "delete_saves" } else { "delete" }), Look::Danger, ready, p)
+                .when(ready, |b| b.on_click(cx.listener(move |this, _, _, cx| this.delete_backup(path.clone(), cx))));
+            setting_row(label, delete, p)
+        }))
+    }
+
     pub(super) fn system_view(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let checks = self.system.checks.iter().enumerate();
         let part = |title: &'static str, words: &'static str| {
@@ -163,6 +185,7 @@ impl Manager {
                     .gap_5()
                     .child(part(t("system_check"), t("system_check_hint")).child(card(p).children(checks.map(|(nth, check)| check_row(nth, check, p)))))
                     .when(self.launcher.is_some(), |page| page.child(part(t("cleanup"), t("cleanup_hint")).child(self.cleanup_card(p, cx))))
+                    .when(!self.backups.is_empty(), |page| page.child(part(t("backups"), t("backups_hint")).child(self.backups_card(p, cx))))
                     .child(part(t("report"), t("report_hint")).child(self.report_card(p, cx))),
             ),
         )

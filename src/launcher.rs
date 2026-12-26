@@ -103,6 +103,8 @@ impl Launcher {
             Kind::Lutris => running("lutris"),
             Kind::Faugus => runs_script("faugus"),
             Kind::ProtonAutogen => runs_script("proton-autogen") || runs_script("proton_autogen"),
+            Kind::Heroic => running("heroic"),
+            Kind::Bottles => runs_script("bottles"),
             _ => false,
         }
     }
@@ -118,8 +120,9 @@ impl Launcher {
             Kind::Lutris => vec![store::takes_files(&games)],
             Kind::Faugus => vec![store::takes_files(&self.root)],
             Kind::ProtonAutogen => vec![store::takes_files(&self.root.join("games"))],
-            // Their files are only read.
-            Kind::Heroic | Kind::Bottles | Kind::WineZgui | Kind::Epic | Kind::EpicLinux | Kind::Custom => Vec::new(),
+            Kind::Heroic => vec![store::takes_files(&self.root.join("GamesConfig"))],
+            // Their files are only read; Bottles changes its own.
+            Kind::Bottles | Kind::WineZgui | Kind::Epic | Kind::EpicLinux | Kind::Custom => Vec::new(),
         };
         why(checks)
     }
@@ -160,7 +163,7 @@ fn why(checks: Vec<proton::Result<()>>) -> Vec<String> {
 }
 
 /// The tool folder of the native Steam, or of the Flatpak one when that is the only one.
-fn steam_tools() -> PathBuf {
+pub fn steam_tools() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
     let native = xdg("XDG_DATA_HOME", ".local/share").unwrap_or_default().join("Steam");
     let flatpak = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");

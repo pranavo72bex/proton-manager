@@ -6,6 +6,7 @@
 | 🐧 Fedora, openSUSE | [**Download .rpm**](@URL@/proton-manager-@VERSION@-1.x86_64.rpm) |
 | 🐧 Arch Linux, CachyOS, Manjaro | [**Download pacman package**](@URL@/proton-manager-@VERSION@-1-x86_64.pkg.tar.zst) |
 | 🐧 Any other Linux, Steam Deck | [**Download AppImage**](@URL@/Proton_Manager-@VERSION@-x86_64.AppImage) |
+| 🎮 Decky Loader, in addition to the app | [**Download plugin**](@URL@/Proton_Manager-@VERSION@-decky.zip) |
 
 <details>
 <summary><strong>Linux on ARM</strong></summary>
@@ -25,6 +26,7 @@
 - **.rpm:** `sudo dnf install ./proton-manager-*.rpm`, or on openSUSE `sudo zypper install --allow-unsigned-rpm ./proton-manager-*.rpm`
 - **pacman package:** `sudo pacman -U proton-manager-*.pkg.tar.zst`
 - **AppImage:** right-click the file, open **Properties › Permissions** and allow it to run as a program.
+- **Decky plugin:** turn on the developer mode in Decky's settings, then choose **Developer › Install Plugin from ZIP File**.
 
 Needs Ubuntu 22.04, Debian 12, or any system with glibc 2.35 or newer.
 

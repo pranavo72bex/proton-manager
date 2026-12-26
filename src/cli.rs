@@ -251,7 +251,7 @@ fn updates(launcher: &Launcher, only: Option<&'static Provider>, net: &Net) -> R
             Err(e) => eprintln!("{}: {e}", provider.title),
         }
     }
-    Ok(installed.updates(&online))
+    Ok(installed.updates(&online, &Settings::load().0.kept))
 }
 
 fn update(launcher: &Launcher, launchers: &[Launcher], only: Option<&'static Provider>, net: &Net) -> Result<()> {

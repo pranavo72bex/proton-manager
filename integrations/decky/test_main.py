@@ -43,7 +43,10 @@ class Backend(unittest.TestCase):
         async def run():
             plugin = main.Plugin()
             await plugin._main()
-            return await getattr(plugin, name)()
+            try:
+                return await getattr(plugin, name)()
+            finally:
+                await plugin._unload()
 
         return asyncio.run(run())
 
@@ -66,6 +69,47 @@ class Backend(unittest.TestCase):
         (self.home / "fail").touch()
         with self.assertRaisesRegex(RuntimeError, "^no network$"):
             self.call("update")
+
+    def test_tells_about_an_update_once(self):
+        self.add(".local/bin/proton-manager", 100)
+        (self.home / "fail").touch()
+        events, problems = [], []
+
+        async def emit(*event):
+            events.append(event)
+
+        decky.emit = emit
+        decky.logger = types.SimpleNamespace(warning=lambda *args: problems.append(args))
+
+        async def run():
+            plugin = main.Plugin()
+            checks = 0
+            outdated = plugin.outdated
+
+            async def counted():
+                nonlocal checks
+                checks += 1
+                return await outdated()
+
+            async def until(done):
+                async with asyncio.timeout(10):
+                    while not done():
+                        await asyncio.sleep(0.01)
+
+            plugin.outdated = counted
+            await plugin._main()
+            await until(lambda: problems)
+            (self.home / "fail").unlink()
+            await until(lambda: events)
+            seen = checks
+            await until(lambda: checks > seen + 2)
+            await plugin._unload()
+            await asyncio.wait([plugin.checks])
+            self.assertTrue(plugin.checks.cancelled())
+
+        with mock.patch.multiple(main, FIRST_CHECK=0, CHECK_EVERY=0.01):
+            asyncio.run(run())
+        self.assertEqual(events, [("updates", ["b"])])
 
 
 if __name__ == "__main__":

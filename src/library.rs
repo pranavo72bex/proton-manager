@@ -4,14 +4,18 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
-use serde_json::Value;
+use proton_core::{Category, is_component};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    launcher::{EPIC, EPIC_GAMES, Kind, Launcher},
+    cleanup,
+    launcher::{EPIC, EPIC_GAMES, Kind, Launcher, steam_tools},
     proton::{Files, Game, Result, folder_name, read_or_note},
+    store,
 };
 
 /// Larger files are not game settings.
@@ -26,7 +30,7 @@ pub fn number(key: &str) -> u32 {
 
 pub fn games(launcher: &Launcher, problems: &mut Vec<String>) -> Result<Vec<Game>> {
     let mut games = match launcher.kind {
-        Kind::Heroic => heroic(launcher, problems),
+        Kind::Heroic => heroic(launcher, problems).into_iter().map(|(_, game)| game).collect(),
         Kind::Bottles => bottles(launcher, problems),
         Kind::Faugus => faugus(launcher)?,
         Kind::ProtonAutogen => autogen(launcher, problems),
@@ -87,7 +91,8 @@ fn command(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
-fn heroic(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
+/// The games with the ID that Heroic gives each.
+fn heroic(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<(String, Game)> {
     let root = &launcher.root;
     let stores = [
         ("legendary", "legendaryConfig/legendary/installed.json", "app_name"),
@@ -142,7 +147,8 @@ fn heroic(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
                 true => Some("Linux"),
                 false => wine.and_then(|wine| text(&wine["name"])),
             };
-            games.push(Game { fixed_tool: true, ..game(&format!("{store}/{id}"), &name, tool, place, prefix, start) });
+            let game = Game { fixed_tool: native, ..game(&format!("{store}/{id}"), &name, tool, place, prefix, start) };
+            games.push((id.to_owned(), game));
         }
     }
     games
@@ -153,27 +159,108 @@ fn plain(id: &str) -> bool {
     !id.starts_with('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
+/// What Heroic stores about a version; the default one can also be outside its folders.
+fn heroic_wine(launcher: &Launcher, name: &str) -> Result<Value> {
+    let default = read_json(&launcher.root.join("config.json")).unwrap_or_default()["defaultSettings"]["wineVersion"].take();
+    if default["name"] == name {
+        return Ok(default);
+    }
+    let steam = steam_tools();
+    let protons = [launcher.dir(Category::Proton), Some(&steam)].into_iter().flatten().map(|dir| dir.join(name).join("proton"));
+    if let Some(bin) = protons.filter(|_| is_component(name)).find(|bin| bin.is_file()) {
+        return Ok(json!({"bin": bin, "name": name, "type": "proton"}));
+    }
+    let wine = launcher.dir(Category::Wine).filter(|_| is_component(name)).map(|dir| dir.join(name));
+    let wine = wine.filter(|wine| wine.join("bin/wine").is_file()).ok_or_else(|| format!("{name} is not installed in Heroic"))?;
+    // Heroic leaves a path empty when it does not exist.
+    let part = |path: &str| Some(wine.join(path)).filter(|path| path.exists()).unwrap_or_default();
+    Ok(json!({
+        "bin": wine.join("bin/wine"),
+        "name": name,
+        "type": "wine",
+        "lib": part("lib64"),
+        "lib32": part("lib"),
+        "wineserver": part("bin/wineserver"),
+    }))
+}
+
+fn set_heroic_tool(files: &mut Files, launcher: &Launcher, app_id: u32, tool: Option<&str>) -> Result<()> {
+    let (id, game) = heroic(launcher, &mut Vec::new()).into_iter().find(|(_, game)| game.app_id == app_id).ok_or(GONE)?;
+    if game.fixed_tool {
+        return Err("this game does not use Proton".into());
+    }
+    let wine = tool.map(|tool| heroic_wine(launcher, tool)).transpose()?;
+    let path = launcher.root.join(format!("GamesConfig/{id}.json"));
+    if !path.exists() {
+        if wine.is_none() {
+            return Ok(());
+        }
+        // Heroic treats a game without a file as if it had these settings.
+        store::save(&path, &json!({&id: {"disableUMU": false}, "version": "v0", "explicit": false}))?;
+    }
+    files.edit(&path, |bytes| {
+        let mut content: Value = serde_json::from_slice(bytes)?;
+        let settings = content.as_object_mut().ok_or("not a settings file")?.entry(id).or_insert_with(|| json!({}));
+        let settings = settings.as_object_mut().ok_or("not a settings file")?;
+        match wine {
+            Some(wine) => settings.insert("wineVersion".into(), wine),
+            None => settings.shift_remove("wineVersion"),
+        };
+        Ok(serde_json::to_vec_pretty(&content)?)
+    })
+}
+
+fn read_yaml(path: &Path) -> Result<Value> {
+    Ok(serde_norway::from_str(&read(path)?)?)
+}
+
+fn bottles_cli(launcher: &Launcher) -> Vec<String> {
+    match launcher.id {
+        "bottles-flatpak" => command(&["flatpak", "run", "--command=bottles-cli", "com.usebottles.bottles"]),
+        _ => command(&["bottles-cli"]),
+    }
+}
+
+/// Changes the runner of the whole bottle. Bottles does it, since it also has to update the prefix and its DLLs.
+fn set_runner(launcher: &Launcher, cli: &[String], app_id: u32, tool: Option<&str>) -> Result<()> {
+    let tool = tool.ok_or("Bottles has no default runner, choose a version")?;
+    let game = bottles(launcher, &mut Vec::new()).into_iter().find(|game| game.app_id == app_id).ok_or(GONE)?;
+    if game.tool.as_deref() == Some(tool) {
+        return Ok(());
+    }
+    // Bottles would stop them without asking.
+    if cleanup::in_use(&game.prefix) {
+        return Err("a program of this bottle is running".into());
+    }
+    let file = game.prefix.join("bottle.yml");
+    let name = text(&read_yaml(&file)?["Name"]).ok_or("the bottle has no name")?.to_owned();
+    let mut edit = Command::new(&cli[0]);
+    edit.args(&cli[1..]).arg("edit").arg(format!("--bottle={name}")).arg(format!("--runner={tool}"));
+    let out = edit.stdin(Stdio::null()).output().map_err(|e| format!("{}: {e}", cli[0]))?;
+    // It can fail without an exit code.
+    if read_yaml(&file)?["Runner"] != tool {
+        let why = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("Bottles did not change the runner: {}", why.trim().lines().last().unwrap_or_default()).into());
+    }
+    Ok(())
+}
+
 fn bottles(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
-    let yaml = |path: &Path| -> Result<Value> { Ok(serde_norway::from_str(&read(path)?)?) };
-    let data = read_or_note(&launcher.root.join("data.yml"), problems, yaml).unwrap_or_default();
+    let data = read_or_note(&launcher.root.join("data.yml"), problems, read_yaml).unwrap_or_default();
     let custom = Some(folder(&data["custom_bottles_path"])).filter(|path| path.is_dir());
     let dir = custom.unwrap_or_else(|| launcher.root.join("bottles"));
     let mut games = Vec::new();
     for bottle in fs::read_dir(dir).into_iter().flatten().flatten() {
         let prefix = bottle.path();
-        let Some(settings) = read_or_note(&prefix.join("bottle.yml"), problems, yaml) else { continue };
+        let Some(settings) = read_or_note(&prefix.join("bottle.yml"), problems, read_yaml) else { continue };
         let name = text(&settings["Name"]).map_or_else(|| folder_name(&prefix), str::to_owned);
         let programs: Vec<&Value> = settings["External_Programs"].as_object().into_iter().flat_map(|map| map.values()).collect();
         for program in &programs {
             let Some(title) = text(&program["name"]).filter(|_| program["removed"] != true) else { continue };
             // Bottles starts a program by its name, so two with the same name cannot be told apart.
             let start = if programs.iter().filter(|other| other["name"] == title).count() == 1 {
-                let program = [format!("--bottle={name}"), format!("--program={title}")];
-                let cli = match launcher.id {
-                    "bottles-flatpak" => command(&["flatpak", "run", "--command=bottles-cli", "com.usebottles.bottles", "run"]),
-                    _ => command(&["bottles-cli", "run"]),
-                };
-                [cli, program.to_vec()].concat()
+                let program = ["run".into(), format!("--bottle={name}"), format!("--program={title}")];
+                [bottles_cli(launcher), program.to_vec()].concat()
             } else {
                 Vec::new()
             };
@@ -186,11 +273,13 @@ fn bottles(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
             let title = format!("{title} ({name})");
             let folder = path.parent().map(Path::to_owned).unwrap_or_default();
             let tool = text(&settings["Runner"]);
-            games.push(Game { fixed_tool: true, ..game(&key, &title, tool, folder, prefix.clone(), start) });
+            games.push(game(&key, &title, tool, folder, prefix.clone(), start));
         }
     }
     games
 }
+
+const GONE: &str = "the game is no longer in the launcher";
 
 /// The runner that means "as set for every game" in Faugus.
 const FAUGUS_DEFAULT: &str = "Default";
@@ -323,17 +412,18 @@ fn profiles(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<(PathBuf, Va
         .collect()
 }
 
-/// Writes the tool of one Faugus or Proton-Autogen game.
+/// Changes the tool of one game.
 pub fn set_tool(files: &mut Files, launcher: &Launcher, app_id: u32, tool: Option<&str>) -> Result<()> {
-    let gone = "the game is no longer in the launcher";
     let (path, key, value) = match launcher.kind {
+        Kind::Heroic => return set_heroic_tool(files, launcher, app_id, tool),
+        Kind::Bottles => return set_runner(launcher, &bottles_cli(launcher), app_id, tool),
         Kind::Faugus => {
             (launcher.root.join("games.json"), "runner", tool.unwrap_or(FAUGUS_DEFAULT).to_owned())
         }
         Kind::ProtonAutogen => {
             let wanted = |(path, _): &(PathBuf, Value)| number(&folder_name(path)) == app_id;
-            let (path, _) = profiles(launcher, &mut Vec::new()).into_iter().find(wanted).ok_or(gone)?;
-            let dir = launcher.dir(proton_core::Category::Proton).ok_or("this launcher cannot use this tool")?;
+            let (path, _) = profiles(launcher, &mut Vec::new()).into_iter().find(wanted).ok_or(GONE)?;
+            let dir = launcher.dir(Category::Proton).ok_or("this launcher cannot use this tool")?;
             (path, "proton", tool.map(|tool| dir.join(tool).to_string_lossy().into_owned()).unwrap_or_default())
         }
         _ => return Err("this launcher sets the tool itself".into()),
@@ -342,7 +432,7 @@ pub fn set_tool(files: &mut Files, launcher: &Launcher, app_id: u32, tool: Optio
         let mut content: Value = serde_json::from_slice(bytes)?;
         let entry = match &mut content {
             Value::Array(games) => {
-                games.iter_mut().find(|game| text(&game["gameid"]).is_some_and(|id| number(id) == app_id)).ok_or(gone)?
+                games.iter_mut().find(|game| text(&game["gameid"]).is_some_and(|id| number(id) == app_id)).ok_or(GONE)?
             }
             profile => profile,
         };
@@ -464,7 +554,27 @@ mod tests {
             ("Side", Some("Wine-1"), "/g/Side", "/p/all"),
         ]);
         assert_eq!(games[1].start[1], "heroic://launch?appName=Fox&runner=legendary");
-        assert!(set_tool(&heroic, games[1].app_id, None).is_err());
+
+        write(root, "tools/proton/GE-2/proton", "");
+        write(root, "tools/wine/Wine-2/bin/wine", "");
+        fs::create_dir(root.join("tools/wine/Wine-2/lib")).unwrap();
+        for (game, tool) in [(0, Some("GE-2")), (1, None), (3, Some("Wine-2"))] {
+            set_tool(&heroic, games[game].app_id, tool).unwrap();
+        }
+        assert!(set_tool(&heroic, games[2].app_id, Some("GE-2")).is_err(), "it is made for Linux");
+        for tool in ["gone", "../proton/GE-2"] {
+            assert!(set_tool(&heroic, games[0].app_id, Some(tool)).is_err());
+        }
+        let tools: Vec<_> = super::games(&heroic, &mut Vec::new()).unwrap().into_iter().map(|game| game.tool.unwrap()).collect();
+        assert_eq!(tools, ["GE-2", "Wine-1", "Linux", "Wine-2"]);
+        let saved = |id: &str| read_json(&root.join(format!("GamesConfig/{id}.json"))).unwrap();
+        assert_eq!(saved("Fox"), json!({"Fox": {"winePrefix": "/p/fox"}}));
+        let bear = json!({"bin": root.join("tools/proton/GE-2/proton"), "name": "GE-2", "type": "proton"});
+        assert_eq!(saved("am.1"), json!({"am.1": {"disableUMU": false, "wineVersion": bear}, "version": "v0", "explicit": false}));
+        let side = &saved("s1")["s1"]["wineVersion"];
+        assert_eq!((&side["lib"], &side["lib32"]), (&json!(""), &json!(root.join("tools/wine/Wine-2/lib"))));
+        set_tool(&heroic, games[1].app_id, Some("Wine-1")).unwrap();
+        assert_eq!(saved("Fox")["Fox"]["wineVersion"], json!({"name": "Wine-1", "type": "wine"}));
     }
 
     #[test]
@@ -478,6 +588,16 @@ mod tests {
         assert_eq!(games[0].start, ["bottles-cli", "run", "--bottle=My Games", "--program=Fox"]);
         assert!(games[0].folder.ends_with("my-games/drive_c/Fox"));
         assert!(games[1].start.is_empty() && games[1].app_id != games[2].app_id);
+        set_tool(&bottles, games[0].app_id, Some("soda-9")).unwrap();
+        assert!(set_tool(&bottles, games[0].app_id, None).is_err(), "there is no default");
+        // Stands in for Bottles, which reports success for a runner that it does not have.
+        let fake = r#"test "$1 $2" = "edit --bottle=My Games" && test "$3" != --runner=gone && sed -i "s/^Runner:.*/Runner: ${3#--runner=}/" "$0"; exit 0"#;
+        let file = dir.path().join("bottles/my-games/bottle.yml");
+        let cli = command(&["sh", "-c", fake, file.to_str().unwrap()]);
+        set_runner(&bottles, &cli, games[0].app_id, Some("soda-10")).unwrap();
+        assert!(set_runner(&bottles, &cli, games[0].app_id, Some("gone")).is_err());
+        let games = super::games(&bottles, &mut Vec::new()).unwrap();
+        assert!(games.iter().all(|game| game.tool.as_deref() == Some("soda-10")));
     }
 
     #[test]

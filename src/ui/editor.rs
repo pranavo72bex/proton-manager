@@ -63,7 +63,7 @@ pub(super) struct Editor {
     fields: [Entity<InputState>; 5],
     /// The options that the game's Proton version never reads.
     unknown: Vec<&'static str>,
-    can_reset: bool,
+    can_replace: bool,
     log_scroll: gpui::UniformListScrollHandle,
     /// The user wanted to leave with unsaved changes, and is asked what to do with them.
     pub(super) leaving: bool,
@@ -184,7 +184,7 @@ impl Manager {
             renaming: None,
             fields,
             unknown: Vec::new(),
-            can_reset: false,
+            can_replace: false,
             log_scroll: gpui::UniformListScrollHandle::new(),
             leaving: false,
         });
@@ -428,7 +428,7 @@ impl Manager {
         };
         let app_id = editor.app_id;
         editor.working = help::working(&launcher, app_id);
-        editor.can_reset = self.games.iter().find(|game| game.app_id == app_id).is_some_and(|game| cleanup::can_reset(game, &self.games));
+        editor.can_replace = self.games.iter().find(|game| game.app_id == app_id).is_some_and(|game| cleanup::can_replace(game, &self.games));
         match history::snapshots(&launcher, app_id) {
             Ok(snapshots) => editor.snapshots = snapshots,
             Err(e) => self.fail("load_failed", e),
@@ -532,6 +532,12 @@ impl Manager {
     fn reset_prefix(&mut self, prefix: PathBuf, cx: &mut Context<Self>) {
         if !self.tidying && self.confirmed(&prefix, cx) {
             self.tidy(move || cleanup::reset(&prefix), |this, ()| this.say(t("prefix_was_reset").into()), cx);
+        }
+    }
+
+    fn restore_backup(&mut self, backup: PathBuf, prefix: PathBuf, cx: &mut Context<Self>) {
+        if !self.tidying && self.confirmed(&backup, cx) {
+            self.tidy(move || cleanup::restore(&backup, &prefix), |this, ()| this.say(t("backup_restored").into()), cx);
         }
     }
 
@@ -987,7 +993,7 @@ impl Manager {
             .collect();
 
         let there = cleanup::can_back_up(game);
-        let (save, reset) = (there && !self.tidying, there && editor.can_reset && !self.tidying);
+        let (save, reset) = (there && !self.tidying, there && editor.can_replace && !self.tidying);
         let sure = self.confirming.as_ref() == Some(&game.prefix);
         let (name, prefix, gone) = (game.name.clone(), game.prefix.clone(), game.prefix.clone());
         let word = if self.tidying { "…" } else { t("back_up") };
@@ -1000,6 +1006,20 @@ impl Manager {
                 pill("reset-prefix", t(if sure { "delete_saves" } else { "reset" }), Look::Danger, reset, p)
                     .when(reset, |b| b.on_click(cx.listener(move |this, _, _, cx| this.reset_prefix(gone.clone(), cx)))),
             );
+        let put_back = editor.can_replace && !self.tidying;
+        let backups: Vec<_> = self
+            .backups
+            .iter()
+            .filter(|backup| backup.is_of(game))
+            .enumerate()
+            .map(|(nth, backup)| {
+                let word = if self.confirming.as_ref() == Some(&backup.path) { "backup_replaces" } else { "backup_restore" };
+                let (path, prefix) = (backup.path.clone(), game.prefix.clone());
+                let button = pill(("restore-backup", nth), t(word), Look::Danger, put_back, p)
+                    .when(put_back, |b| b.on_click(cx.listener(move |this, _, _, cx| this.restore_backup(path.clone(), prefix.clone(), cx))));
+                setting_row(div().flex_1().min_w_0().child(backup.time.clone()).child(hint(size_text(backup.size), p)), button, p)
+            })
+            .collect();
         let runs = runner::drive(&game.prefix).is_some();
         let chosen = game.clone();
         let run = pill("run-program", t("run_choose"), Look::Plain, runs, p)
@@ -1010,6 +1030,7 @@ impl Manager {
             })
             .child(card(p).child(setting_row(div().flex_1().min_w_0().child(t("run_program")).child(hint(t("run_hint"), p)), run, p)))
             .child(card(p).child(setting_row(div().flex_1().min_w_0().child(t("prefix_label")).child(hint(t("saves_warning"), p)), buttons, p)))
+            .when(!backups.is_empty(), |page| page.child(card(p).child(div().px_4().py_3().child(t("backups"))).children(backups)))
     }
 
     pub(super) fn editor_overlay(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {

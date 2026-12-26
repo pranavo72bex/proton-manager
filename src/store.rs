@@ -1,6 +1,6 @@
 //! The small JSON files the app keeps for itself.
 
-use std::{fs, io, path::Path};
+use std::{fs, io, path::Path, process::Command};
 
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -67,6 +67,21 @@ pub fn takes_files(dir: &Path) -> Result<()> {
     }
 }
 
+/// Stops early when a folder, or the nearest one above that exists, has less room than this.
+pub fn has_space(dir: &Path, needed: u64) -> Result<()> {
+    let near = dir.ancestors().find(|dir| dir.exists()).ok_or("no folder")?;
+    let answer = Command::new("df").args(["--output=avail", "-B1", "--"]).arg(near).output();
+    // Some file systems do not tell; writing then shows whether there is room.
+    let free = answer.ok().and_then(|answer| String::from_utf8_lossy(&answer.stdout).lines().last()?.trim().parse::<u64>().ok());
+    match free {
+        Some(free) if free < needed => {
+            let mb = |bytes: u64| bytes.div_ceil(1_000_000);
+            Err(format!("not enough space in {}: {} MB free, about {} MB needed", near.display(), mb(free), mb(needed)).into())
+        }
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -102,6 +117,13 @@ mod tests {
             assert!(takes_files(&locked.join("not/there/yet")).is_err());
         }
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_full_disk_is_noticed_early() {
+        let dir = tempfile::tempdir().unwrap();
+        has_space(&dir.path().join("not/there/yet"), 0).unwrap();
+        assert!(has_space(dir.path(), u64::MAX).unwrap_err().to_string().contains("not enough space"));
     }
 
     #[test]

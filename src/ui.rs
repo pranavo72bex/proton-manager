@@ -8,7 +8,7 @@ use std::{
 
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, IntoElement, Keystroke, PathPromptOptions, PlatformInput,
-    Render, Rgba, SharedString, Stateful, Window, div, point, prelude::*, px, relative, svg, uniform_list,
+    Render, Rgba, SharedString, Stateful, Window, WindowBounds, div, point, prelude::*, px, relative, svg, uniform_list,
 };
 use gpui_component::{
     FocusTrapElement, TitleBar,
@@ -19,7 +19,7 @@ use gpui_component::{
 };
 
 use crate::{
-    catalog,
+    catalog, cleanup,
     compat::{self, AntiCheat},
     folders,
     gamepad::{Echo, Pads, Press},
@@ -61,6 +61,25 @@ struct Focus {
     /// What had the focus before the overlay opened.
     before: Option<FocusHandle>,
     in_overlay: bool,
+}
+
+/// The list on the page, which draws only the rows in view.
+#[derive(Default)]
+struct Rows {
+    focus: Option<FocusHandle>,
+    scroll: gpui::UniformListScrollHandle,
+    drawn: std::ops::Range<usize>,
+    count: usize,
+}
+
+impl Rows {
+    fn drew(&mut self, range: &std::ops::Range<usize>, count: usize) {
+        (self.drawn, self.count) = (range.clone(), count);
+    }
+
+    fn track(&self, list: gpui::UniformList) -> gpui::UniformList {
+        list.track_scroll(&self.scroll).when_some(self.focus.as_ref(), |list, focus| list.track_focus(focus))
+    }
 }
 
 /// The column of a game's Proton version.
@@ -285,6 +304,9 @@ pub struct Manager {
     /// Installed tools, updates and Steam's names for the tools, kept between frames.
     installed_tools: Vec<Entry>,
     updates: Vec<Update>,
+    /// A newer version of this app.
+    newer: Option<String>,
+    backups: Vec<cleanup::Backup>,
     tool_names: HashMap<PathBuf, String>,
     games: Vec<Game>,
     /// Edits that wait until their launcher closes.
@@ -329,6 +351,7 @@ pub struct Manager {
     /// The game whose panel is open.
     editor: Option<editor::Editor>,
     focus: Focus,
+    rows: Rows,
     /// Tells presses of a controller from the same presses that Steam sends as keys.
     echo: Echo<bool>,
     from_gamepad: bool,
@@ -339,6 +362,7 @@ pub struct Manager {
     counting: Option<Arc<Progress>>,
     scaler: Option<optiscaler::Release>,
     window_active: bool,
+    resized: bool,
     /// When a game was started from here; the controller belongs to it from then on.
     playing: Option<Instant>,
     system: System,
@@ -484,6 +508,15 @@ impl Manager {
         })
         .detach();
 
+        cx.observe_window_bounds(window, |this, window, _| {
+            // A maximized window keeps the size it had before.
+            if let WindowBounds::Windowed(bounds) = window.window_bounds() {
+                this.settings.window = Some((bounds.size.width.into(), bounds.size.height.into()));
+                this.resized = true;
+            }
+        })
+        .detach();
+
         // The sources of the user must be there before the page that was open last.
         let opened = catalog::open(&settings.catalog);
         let (view, place) = page_named(&settings.page);
@@ -506,6 +539,8 @@ impl Manager {
             installed: Installed::default(),
             installed_tools: Vec::new(),
             updates: Vec::new(),
+            newer: None,
+            backups: Vec::new(),
             tool_names: HashMap::new(),
             pending: Vec::new(),
             reopen_steam: None,
@@ -545,6 +580,7 @@ impl Manager {
                 before: None,
                 in_overlay: false,
             },
+            rows: Rows::default(),
             echo: Echo::default(),
             from_gamepad: false,
             scaling: None,
@@ -552,6 +588,7 @@ impl Manager {
             counting: None,
             scaler: None,
             window_active: true,
+            resized: false,
             playing: None,
             system: System::default(),
             tidying: false,
@@ -567,6 +604,9 @@ impl Manager {
         }
         if let Err(e) = opened {
             this.fail("catalog_failed", e);
+        }
+        if this.settings.check_updates_on_start {
+            this.check_app(cx);
         }
         Self::watch_gamepads(window, cx);
         cx.spawn(async move |this, cx| {
@@ -638,8 +678,7 @@ impl Manager {
                     Self::type_key(this, if press == Press::Enter { "enter" } else { "escape" }, window, cx);
                 }
             }
-            Press::Down => Self::type_key(this, "tab", window, cx),
-            Press::Up => Self::type_key(this, "shift-tab", window, cx),
+            Press::Down | Press::Up => Self::step(this, press == Press::Down, window, cx),
             Press::Right if in_overlay => Self::type_key(this, "tab", window, cx),
             Press::Left if in_overlay => Self::type_key(this, "shift-tab", window, cx),
             Press::Left | Press::Right => {
@@ -672,6 +711,27 @@ impl Manager {
                 let delta = gpui::ScrollDelta::Pixels(point(px(0.), px(-18. * down)));
                 window.dispatch_event(PlatformInput::Scroll(gpui::ScrollEvent { position, delta, ..Default::default() }), cx);
             }
+        }
+    }
+
+    /// Moves the focus, and first scrolls when the next row of a list is not drawn yet.
+    fn step(this: &Entity<Self>, down: bool, window: &mut Window, cx: &mut App) {
+        let key = if down { "tab" } else { "shift-tab" };
+        let list = this.read(cx).rows.focus.clone();
+        let in_list = |window: &Window, cx: &App| list.as_ref().is_some_and(|list| !list.is_focused(window) && list.contains_focused(window, cx));
+        let before = window.focused(cx).filter(|_| in_list(window, cx));
+        Self::type_key(this, key, window, cx);
+        let Some(before) = before.filter(|_| !in_list(window, cx)) else {
+            return;
+        };
+        let rows = &this.read(cx).rows;
+        let next = if down { Some(rows.drawn.end).filter(|next| *next < rows.count) } else { rows.drawn.start.checked_sub(1) };
+        if let Some(next) = next {
+            rows.scroll.scroll_to_item(next, gpui::ScrollStrategy::Nearest);
+            window.focus(&before, cx);
+            this.update(cx, |_, cx| cx.notify());
+            // The window draws the new rows before it handles the key.
+            Self::type_key(this, key, window, cx);
         }
     }
 
@@ -726,6 +786,7 @@ impl Manager {
             return;
         }
         self.shown_page = page;
+        self.rows = Rows { focus: Some(cx.focus_handle()), ..Rows::default() };
         let hint = t(if self.view == View::Games { "search_games" } else { "search" });
         self.search.update(cx, |search, cx| {
             search.set_value("", window, cx);
@@ -841,6 +902,9 @@ impl Manager {
 
     /// Cancels a running download and gives it a moment to remove its files; edits being written are finished.
     pub fn stop(&mut self) {
+        if self.resized {
+            self.save_settings();
+        }
         if let Some(download) = self.download.take() {
             download.progress.cancel();
             let end = Instant::now() + Duration::from_secs(3);
@@ -967,11 +1031,12 @@ impl Manager {
     /// Works out what the lists say, after either of them changed.
     fn sort_out(&mut self) {
         self.installed_tools = self.installed.tools(&self.online);
-        self.updates = self.installed.updates(&self.online);
+        self.updates = self.installed.updates(&self.online, &self.settings.kept);
     }
 
     /// Reads the games, as they will be once the waiting edits are saved.
     fn read_games(&mut self) {
+        self.backups = cleanup::backups();
         self.failed.remove("games");
         let Some(launcher) = self.launcher.clone().filter(Launcher::has_library) else {
             self.games = Vec::new();
@@ -1209,6 +1274,34 @@ impl Manager {
             run(&[launcher.steam_command(), &["-shutdown"]].concat());
             self.reopen_steam = Some(Instant::now());
         }
+        cx.notify();
+    }
+
+    fn check_app(&self, cx: &mut Context<Self>) {
+        let net = self.net();
+        let newer = cx.background_spawn(async move { proton::newer_app(&net) });
+        cx.spawn(async move |this, cx| {
+            let newer = newer.await.unwrap_or_else(|e| {
+                log::note(format!("new version of the app: {e}"));
+                None
+            });
+            this.update(cx, |this, cx| {
+                this.newer = newer;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Leaves a version out of updates, or takes it in again.
+    fn toggle_kept(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        match self.settings.kept.iter().position(|path| *path == folder) {
+            Some(at) => drop(self.settings.kept.remove(at)),
+            None => self.settings.kept.push(folder),
+        }
+        self.save_settings();
+        self.sort_out();
         cx.notify();
     }
 
@@ -1505,13 +1598,18 @@ impl Manager {
     /// The versions a game can use: the name shown, and the one its launcher stores.
     fn tool_choices(&self) -> Vec<(String, Option<String>)> {
         let mut options = vec![(self.no_tool_label().to_string(), None)];
+        let kind = self.launcher.as_ref().map(|launcher| launcher.kind);
+        if kind == Some(Kind::Bottles) {
+            options.clear();
+        }
         if self.is_steam() {
             for tool in self.installed_tools.iter().chain(&proton::system_tools()) {
                 options.push((tool.name.clone(), Some(proton::mapping_name(tool))));
             }
         } else {
-            let runners = self.launcher.as_ref().and_then(|launcher| launcher.dir(Category::Proton));
-            for path in self.installed.folders.iter().filter(|path| path.parent() == runners) {
+            let dir = |category| self.launcher.as_ref().and_then(|launcher| launcher.dir(category));
+            let runners = [dir(Category::Proton), dir(Category::Wine).filter(|_| kind == Some(Kind::Heroic))];
+            for path in self.installed.folders.iter().filter(|path| path.parent().is_some_and(|dir| runners.contains(&Some(dir)))) {
                 options.push((proton::folder_name(path), Some(proton::folder_name(path))));
             }
         }
@@ -2149,6 +2247,32 @@ impl Manager {
         })
     }
 
+    fn newer_banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let version = self.newer.as_ref()?;
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_h(px(37.))
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(p.separator)
+                .child(icon("icons/details.svg", 16., p.accent_text))
+                .child(div().flex_1().min_w_0().child(format!("{}: {version}", t("new_app_version"))))
+                .child(
+                    pill("app-release", t("release_notes"), Look::Plain, true, p)
+                        .on_click(|_, _, cx| cx.open_url("https://github.com/pranavo72bex/proton-manager/releases/latest")),
+                )
+                .child(icon_button("hide-newer", "icons/close.svg", t("hide_message"), p).on_click(cx.listener(|this, _, _, cx| {
+                    this.newer = None;
+                    cx.notify();
+                }))),
+        )
+    }
+
     fn banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let notice = self.notice.as_ref()?;
         let (path, colour) = if notice.error {
@@ -2211,6 +2335,14 @@ impl Manager {
         };
 
         let mut buttons = div().flex().items_center().justify_end().gap_2();
+        let kept = folder.as_ref().is_some_and(|path| self.settings.kept.contains(path));
+        if let Some(path) = folder.clone().filter(|_| matches!(tool.source, Source::Provider(_))) {
+            buttons = buttons.child(
+                icon_button(("keep", nth), "icons/lock.svg", t(if kept { "keep_stop" } else { "keep_version" }), p)
+                    .when(kept, |b| b.bg(p.chosen()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_kept(path.clone(), cx))),
+            );
+        }
         if let Some(path) = folder.clone() {
             buttons = buttons.child(
                 icon_button(("folder", nth), "icons/kind-archives.svg", t("open_folder"), p)
@@ -2301,6 +2433,7 @@ impl Manager {
                                             line.child(tag_label(t("preview"), p.muted, p))
                                         })
                                         .when(external, |line| line.child(tag_label(t("external"), p.muted, p)))
+                                        .when(kept, |line| line.child(tag_label(t("kept"), p.muted, p)))
                                         .when(broken, |line| line.child(tag_label(t("incomplete"), p.warning, p)))
                                         .when(
                                             matches!(tool.source, Source::Provider(provider) if provider.tag.is_some()),
@@ -2536,9 +2669,11 @@ impl Manager {
                 "versions",
                 tools.len(),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    this.rows.drew(&range, tools.len());
                     range.map(|nth| this.row(nth, &tools[nth], compact, p, cx)).collect::<Vec<_>>()
                 }),
             )
+            .map(|list| self.rows.track(list))
             .flex_1()
             .into_any_element()
         };
@@ -2646,9 +2781,11 @@ impl Manager {
                 "games",
                 games.len(),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    this.rows.drew(&range, games.len());
                     range.map(|nth| this.game_row(nth, &games[nth], compact, p, cx)).collect::<Vec<_>>()
                 }),
             )
+            .map(|list| self.rows.track(list))
             .flex_1()
             .into_any_element()
         };
@@ -3254,6 +3391,7 @@ impl Render for Manager {
                             .flex_col()
                             .children(self.pending_banner(p, cx))
                             .children(self.warnings_banner(p, cx))
+                            .children(self.newer_banner(p, cx))
                             .children(self.banner(p, cx))
                             .child(content),
                     ),
@@ -3486,7 +3624,7 @@ fn columns(
                 .child(div().flex_none().w(px(72.)).text_right().child(size))
         })
         .child(status.flex_none().w(px(110.)).truncate())
-        .child(div().flex_none().min_w(px(210.)).flex().justify_end().child(action))
+        .child(div().flex_none().min_w(px(240.)).flex().justify_end().child(action))
 }
 
 fn tag_label(word: &'static str, colour: Rgba, p: Palette) -> Div {

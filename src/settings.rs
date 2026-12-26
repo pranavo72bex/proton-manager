@@ -78,6 +78,15 @@ pub struct Settings {
     /// Close this app after it asked a launcher to start a game.
     #[serde(default)]
     pub close_after_start: bool,
+    /// Versions that updates leave alone.
+    #[serde(default)]
+    pub kept: Vec<PathBuf>,
+    /// Width and height of the window when it was closed.
+    #[serde(default)]
+    pub window: Option<(f32, f32)>,
+    /// What a newer version of this app wrote, kept for its return.
+    #[serde(flatten)]
+    pub unknown: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Settings {
@@ -101,6 +110,9 @@ impl Default for Settings {
             page: String::new(),
             badges: false,
             close_after_start: false,
+            kept: Vec::new(),
+            window: None,
+            unknown: serde_json::Map::new(),
         }
     }
 }
@@ -156,6 +168,14 @@ mod tests {
             let settings: Settings = serde_json::from_str(&format!(r#"{{"theme":"{name}"}}"#)).unwrap();
             assert_eq!(settings.theme, theme);
         }
+    }
+
+    #[test]
+    fn options_of_a_newer_version_stay() {
+        let settings: Settings = serde_json::from_str(r#"{"theme":"dark","later":{"a":[1]}}"#).unwrap();
+        let back = serde_json::to_value(&settings).unwrap();
+        assert_eq!(back["later"], serde_json::json!({"a": [1]}));
+        assert_eq!(back["theme"], "dark");
     }
 
     #[test]

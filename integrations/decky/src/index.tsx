@@ -1,4 +1,4 @@
-import { callable, definePlugin } from "@decky/api";
+import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { ButtonItem, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
 import { useEffect, useState } from "react";
 
@@ -64,13 +64,21 @@ function Content() {
   );
 }
 
-export default definePlugin(() => ({
-  name: "Proton Manager",
-  titleView: <div className={staticClasses.Title}>Proton Manager</div>,
-  content: <Content />,
-  icon: (
-    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M12 3v12m-5-5 5 5 5-5M4 21h16" />
-    </svg>
-  ),
-}));
+const notify = (versions: string[]) => {
+  toaster.toast({ title: "Proton updates available", body: versions.join(", ") });
+};
+
+export default definePlugin(() => {
+  addEventListener<[string[]]>("updates", notify);
+  return {
+    name: "Proton Manager",
+    titleView: <div className={staticClasses.Title}>Proton Manager</div>,
+    content: <Content />,
+    icon: (
+      <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 21h16" />
+      </svg>
+    ),
+    onDismount: () => removeEventListener<[string[]]>("updates", notify),
+  };
+});
