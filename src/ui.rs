@@ -232,6 +232,16 @@ struct Notice {
 }
 
 /// A download to run: the version, and the older folder it replaces.
+/// What a new version still needs before a game uses it.
+struct Offer {
+    launcher: Launcher,
+    /// The name Steam stores; none for a tool that is not a Proton build.
+    tool: Option<String>,
+    restart: bool,
+    /// A game runs, and the user was told that it closes with Steam.
+    warned: bool,
+}
+
 struct Job {
     launcher: Launcher,
     entry: Entry,
@@ -314,6 +324,7 @@ pub struct Manager {
     /// Start Steam again once the waiting edits are saved.
     /// When Steam was asked to close; it is started again after the save.
     reopen_steam: Option<Instant>,
+    offer: Option<Offer>,
     polling: bool,
     /// Edits that are being written now.
     saving: Vec<(Launcher, Change)>,
@@ -544,6 +555,7 @@ impl Manager {
             tool_names: HashMap::new(),
             pending: Vec::new(),
             reopen_steam: None,
+            offer: None,
             polling: false,
             saving: Vec::new(),
             writing: Arc::new(()),
@@ -1277,6 +1289,47 @@ impl Manager {
         cx.notify();
     }
 
+    /// Closes Steam and starts it again; asks once more when that would close a game.
+    fn restart_steam(&mut self, cx: &mut Context<Self>) {
+        let Some(offer) = &mut self.offer else {
+            return;
+        };
+        cx.notify();
+        if !offer.warned && launcher::game_running() {
+            offer.warned = true;
+            return;
+        }
+        offer.restart = false;
+        self.notice = None;
+        let steam = offer.launcher.clone();
+        if offer.tool.is_none() {
+            self.offer = None;
+        }
+        run(&[steam.steam_command(), &["-shutdown"]].concat());
+        cx.spawn(async move |this, cx| {
+            for _ in 0..60 {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let started = this.update(cx, |this, _| {
+                    // Edits can be saved only while Steam is closed.
+                    let closed = this.pending.is_empty() && this.saving.is_empty() && !steam.running();
+                    if closed {
+                        run(steam.steam_command());
+                    }
+                    closed
+                });
+                if started.unwrap_or(true) {
+                    return;
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.fail("restart_failed", "Steam");
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn check_app(&self, cx: &mut Context<Self>) {
         let net = self.net();
         let newer = cx.background_spawn(async move { proton::newer_app(&net) });
@@ -1488,6 +1541,7 @@ impl Manager {
                 // The user wants it again.
                 self.pending.retain(|(_, change)| !matches!(change, Change::Remove(path) if *path == folder));
                 let mut text = format!("{} {}", t("downloaded_to"), folder.display());
+                let fresh = replace.is_none();
                 if let Some(old) = replace.filter(|old| *old != folder) {
                     match proton::replace(&self.launchers, &launcher, &old, &folder) {
                         Ok(changes) => {
@@ -1503,8 +1557,16 @@ impl Manager {
                     text = format!("{text}. {}", t("unverified"));
                 }
                 // Edits that wait for Steam have their own banner, which asks to close it.
-                if launcher.kind == Kind::Steam && self.pending.is_empty() && launcher.running() {
+                let restart = launcher.kind == Kind::Steam && self.pending.is_empty() && launcher.running();
+                if restart {
                     text = format!("{text}. {}", t("restart_steam"));
+                }
+                if launcher.kind == Kind::Steam {
+                    // Only a Proton build has this script; other tools do not suit every game.
+                    let tool = (fresh && folder.join("proton").is_file()).then(|| proton::tool_name(&folder));
+                    if restart || tool.is_some() {
+                        self.offer = Some(Offer { launcher, tool, restart, warned: false });
+                    }
                 }
                 // An earlier failure in the queue stays readable.
                 if !self.notice.as_ref().is_some_and(|notice| notice.error) {
@@ -1951,6 +2013,9 @@ impl Manager {
                         .child(updates.to_string()),
                 ),
             })
+            .when(!collapsed && matches!(place, Place::From(Source::Provider(provider)) if provider.id == "proton-ge"), |row| {
+                row.child(div().flex_1()).child(tag_label(t("start_here"), p.accent_text, p))
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.view = View::Tools;
                 this.place = place;
@@ -2207,6 +2272,58 @@ impl Manager {
                     )
                 })
         })
+    }
+
+    /// The next step after an install: which games use the version, and a restart of Steam.
+    fn offer_banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let offer = self.offer.as_ref().filter(|offer| self.launcher.as_ref() == Some(&offer.launcher))?;
+        let text = match &offer.tool {
+            _ if offer.warned && offer.restart => t("restart_warning").to_string(),
+            Some(tool) => format!("{tool}: {}", t("use_question")),
+            None => t("restart_steam").to_string(),
+        };
+        let tool = offer.tool.clone();
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_h(px(44.))
+                .px_3()
+                .py_1()
+                .bg(p.chosen())
+                .border_b_1()
+                .border_color(p.separator)
+                .child(icon("icons/details.svg", 16., p.accent_text))
+                .child(div().flex_1().min_w_0().child(text))
+                .when_some(tool, |bar, tool| {
+                    bar.child(pill("offer-all", t("use_default"), Look::Main, true, p).on_click(cx.listener(move |this, _, _, cx| {
+                        this.offer = None;
+                        this.choose_tool(0, Some(tool.clone()), cx);
+                    })))
+                    .child(pill("offer-some", t("use_some"), Look::Plain, true, p).on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(offer) = &mut this.offer {
+                            offer.tool = None;
+                        }
+                        this.offer.take_if(|offer| !offer.restart);
+                        this.view = View::Games;
+                        this.picker = None;
+                        cx.notify();
+                    })))
+                })
+                .when(offer.restart, |bar| {
+                    let look = if offer.warned { Look::Danger } else { Look::Plain };
+                    bar.child(
+                        pill("offer-restart", t("restart_now"), look, true, p)
+                            .on_click(cx.listener(|this, _, _, cx| this.restart_steam(cx))),
+                    )
+                })
+                .child(icon_button("hide-offer", "icons/close.svg", t("hide_message"), p).on_click(cx.listener(|this, _, _, cx| {
+                    this.offer = None;
+                    cx.notify();
+                }))),
+        )
     }
 
     /// What this launcher keeps the app from reading or changing.
@@ -3391,6 +3508,7 @@ impl Render for Manager {
                             .flex_col()
                             .children(self.pending_banner(p, cx))
                             .children(self.warnings_banner(p, cx))
+                            .children(self.offer_banner(p, cx))
                             .children(self.newer_banner(p, cx))
                             .children(self.banner(p, cx))
                             .child(content),

@@ -93,8 +93,12 @@ flowchart LR
 4. **Pick a version and click Install.** For Valve's versions, Proton Manager
    sends the request to Steam. For GE-Proton and Proton-CachyOS, it downloads
    the archive itself.
-5. **Restart Steam** after installing GE-Proton or Proton-CachyOS, so Steam
-   sees the new version in each game's properties.
+   New to this? Start with **Proton-GE**, marked **Start here**.
+5. **Choose which games use it.** After an install, the app offers to make the
+   version the default or to choose games.
+6. **Restart Steam** after installing GE-Proton or Proton-CachyOS, so Steam
+   sees the new version in each game's properties. The app has a button for it,
+   and warns first if a game is running.
 
 ## What it does
 

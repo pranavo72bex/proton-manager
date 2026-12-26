@@ -7,12 +7,6 @@ would help people who do not know what Proton is. Most useful first.
 
 - **First start guide**: on the first start, explain Proton in one sentence, show the launchers found and
   the system check, then offer one button that installs a recommended version.
-- **Recommended version in the list**: mark one source as "Start here", so that a beginner need not choose
-  between Proton-GE, CachyOS and the others.
-- **Next step after an install**: installing a version does not make a game use it. Ask "Use it for all
-  games, some games, or not now?".
-- **Restart Steam button**: the app only says that Steam must be restarted. Offer a button that does it,
-  after a warning if a game is running.
 - **Simple view**: show only the recommended version, the games and "Fix a problem". Everything else, such
   as DXVK, launch options and Gamescope, stays behind "Show advanced".
 - **Fix button for known errors**: where the Proton log names a cause the app can solve, such as a broken

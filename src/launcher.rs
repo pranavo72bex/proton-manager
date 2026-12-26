@@ -424,6 +424,18 @@ fn is_script(command: &[u8], name: &str) -> bool {
     if script == "-m" { next().starts_with(name) } else { script.starts_with(name) }
 }
 
+/// True while Steam runs a game: it starts each one through its own `reaper`.
+pub fn game_running() -> bool {
+    fs::read_dir("/proc").is_ok_and(|entries| {
+        entries.flatten().any(|entry| fs::read(entry.path().join("cmdline")).is_ok_and(|line| is_game(&line)))
+    })
+}
+
+fn is_game(command: &[u8]) -> bool {
+    let mut parts = command.split(|byte| *byte == 0);
+    parts.next().is_some_and(|program| program.ends_with(b"/reaper")) && parts.next() == Some(b"SteamLaunch")
+}
+
 // shortcut: does not tell two running Steam installs apart, match the process root if that is ever reported.
 fn running(program: &str) -> bool {
     fs::read_dir("/proc").is_ok_and(|entries| {
@@ -511,6 +523,14 @@ mod tests {
         let names: Vec<_> = found.iter().map(|launcher| launcher.name).collect();
         assert_eq!(names, ["Epic Games", "Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]);
         assert!(found.iter().all(|launcher| launcher.has_library() && launcher.dirs().is_empty()));
+    }
+
+    #[test]
+    fn recognises_a_running_game() {
+        assert!(is_game(b"/home/a/.local/share/Steam/ubuntu12_32/reaper\0SteamLaunch\0AppId=620\0--\0"));
+        assert!(!is_game(b"/usr/bin/reaper\0song.rpp\0"));
+        assert!(!is_game(b"grep\0SteamLaunch\0"));
+        assert!(!is_game(b""));
     }
 
     #[test]
