@@ -231,7 +231,6 @@ struct Notice {
     text: String,
 }
 
-/// A download to run: the version, and the older folder it replaces.
 /// What a new version still needs before a game uses it.
 struct Offer {
     launcher: Launcher,
@@ -242,6 +241,7 @@ struct Offer {
     warned: bool,
 }
 
+/// A download to run: the version, and the older folder it replaces.
 struct Job {
     launcher: Launcher,
     entry: Entry,
