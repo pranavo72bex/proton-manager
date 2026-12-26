@@ -1,37 +1,72 @@
-# Feature gaps against ProtonPlus
+# Improvement loop
 
-## Ideas: easier for beginners
+No feature added to Proton-manager, and new ones wait. The goal now is to refine what is there: fewer
+bugs, less RAM, CPU and disk use, and a clearer window.
 
-The app already has a recommended setup for each game, a system check and "Game won't start?". These
-would help people who do not know what Proton is. Most useful first.
+## One round
 
-- **First start guide**: on the first start, explain Proton in one sentence, show the launchers found and
-  the system check, then offer one button that installs a recommended version.
-- **Simple view**: show only the recommended version, the games and "Fix a problem". Everything else, such
-  as DXVK, launch options and Gamescope, stays behind "Show advanced".
-- **Fix button for known errors**: where the Proton log names a cause the app can solve, such as a broken
-  prefix, offer the fix beside the explanation, with a backup first.
-- **Undo after a change**: a short "Undo" in the message after a change to a game, so that trying things
-  feels safe. The earlier setups are kept today, but only inside the game's page.
-- **Plain words**: explain prefix, DXVK, VKD3D, Wine and Gamescope on hover, in every language.
-- **No launcher found**: the message only says to install one. Add a button that opens Steam's page in
-  the software store.
-- **Errors with a next step**: every error says what to do, with a "Try again" or "Copy details" button.
-- **Short guide with pictures**: "Install, choose, play" in the README and linked from the app.
+1. **Pick** the top open item below. If the list is empty, look for new ones: use the app as a beginner
+   would, read one module closely, or measure.
+2. **Measure** before the change, in a release build. For a bug, write the failing test first.
+3. **Change** one thing, as small as possible. No new feature, setting or dependency.
+4. **Prove** it:
+   - `cargo test --workspace --locked`
+   - `cd core && cargo kani` after a change in `core/`
+   - `cargo run` and a look at the window after a change on screen
+5. **Measure** again. Undo an optimization that gains nothing you can measure.
+6. **Record** it: remove the item, add what you noticed on the way, and update the table if a number moved.
 
-## Ideas: quality of life
+Then start the next round. Order: lost data and wrong results, then major UX, then RAM, CPU and disk, then
+minor UI. Stop and ask before a change that removes something users have or alters a saved file.
 
-Not in the app today, checked in the code. Most useful first.
+## Kani
 
-- **Drag and drop**: drop a tool archive on the window to install it. The app cannot install a local archive
-  today, and the archive does not say which kind of tool it holds.
+Kani checks every input up to a size, where a test checks a few. It suits small, pure rules: numbers, bytes
+and short text. It cannot check the window, files or network, and is too slow for code that builds a
+`String`; use a test over every short text there, as `core/src/lib.rs` does.
 
-## Ideas: future-proofing
+- A rule worth a proof moves to `core/`, without its file or network code. `core/` keeps no dependencies.
+- A proof states what must always hold, such as "never panics" or "the result stays inside the folder".
+- When Kani finds a failing input, fix the code and keep that input as a normal test.
 
-- **Built-in sources**: their addresses are compiled in, so a renamed or moved project needs a new release
-  of the app. Let the tool catalog replace a built-in source.
-- **Community reports**: they come from one GitHub repository. Allow another address if it stops.
-- **GPUI**: pinned to an exact pre-release (`=0.3.12`). Plan regular upgrades, so that fixes for Wayland
-  and new drivers are not missed.
+## Measurements
 
-Not planned, to stay a helper: game stores other than Epic, accounts, playtime and cover-art browsing.
+| What | How | Now |
+|------|-----|-----|
+| Program size | `stat -c %s target/release/proton-manager` | not measured |
+| RAM, window idle for 1 minute | `VmRSS` in `/proc/<pid>/status` | not measured |
+| CPU, window idle for 1 minute | `pidstat -p <pid> 60 1` | not measured |
+| CPU, same with a controller connected | `pidstat -p <pid> 60 1` | not measured |
+| Command line start | `time proton-manager list` | not measured |
+| Cache on disk | `du -sh ~/.cache/proton-manager` | not measured |
+
+## Open
+
+First: fill the table, so that later rounds have numbers to compare with.
+
+**Correctness**
+- Proof: `date` in `src/community.rs` never panics and orders archives by date.
+- Proof: launch options that `usable` in `src/community.rs` accepts hold no character that starts another
+  shell command.
+- Proof: no controller event makes `Pad::read` in `src/gamepad.rs` panic.
+
+**UX**
+- Go through first start, install, choosing a version for a game, and a failed download without a network.
+  Add each place where the next step is unclear.
+
+**RAM, CPU and disk**
+- `Cargo.toml` has no `[profile.release]`: try `lto`, `codegen-units = 1` and `strip`, and compare the size
+  and build time.
+- A connected controller is polled every 16 ms while the window is active (`src/ui.rs`): try waiting for
+  its events instead.
+- OptiScaler downloads its 70 MB again for each game (`src/optiscaler.rs`): keep one copy in the cache, which
+  **Clear release cache** also removes.
+- A changed catalog stays in memory until the app closes (`src/catalog.rs`): measure if it matters.
+
+**UI**
+- Check each page at the smallest window size, in the longest language, and in the light, dark and OLED
+  themes. Add what is cut off or hard to read.
+
+## Not planned
+
+To stay a helper: game stores other than Epic, accounts, playtime and cover-art browsing.

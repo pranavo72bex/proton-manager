@@ -88,23 +88,45 @@ flowchart LR
 2. **Install Proton Manager** from the
    [Releases page](https://github.com/pranavo72bex/proton-manager/releases/latest): `.deb`, `.rpm`,
    pacman package or AppImage. Or [build it](#build).
-3. **Open Proton Manager.** It shows the versions it can install and the ones
-   you already have.
-4. **Pick a version and click Install.** For Valve's versions, Proton Manager
-   sends the request to Steam. For GE-Proton and Proton-CachyOS, it downloads
-   the archive itself.
-   New to this? Start with **Proton-GE**, marked **Start here**.
-5. **Choose which games use it.** After an install, the app offers to make the
-   version the default or to choose games.
-6. **Restart Steam** after installing GE-Proton or Proton-CachyOS, so Steam
-   sees the new version in each game's properties. The app has a button for it,
-   and warns first if a game is running.
+3. **Open Proton Manager** and follow [the next steps](#install-choose-play).
+
+## Install, choose, play
+
+1. **Install.** Click **Install** beside the recommended version. For Valve's versions, Steam does the
+   download; the others are downloaded by the app itself. You can also drop a `.tar.gz`, `.tar.xz`,
+   `.tar.zst` or `.zip` file of Proton, Wine, DXVK or VKD3D on the window.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="The list of versions with an Install button beside each" src="docs/screenshot.png">
+</picture>
+
+2. **Choose.** After an install, the app offers to make the version the default or to choose games. To change
+   one game later, open **Steam Games** and click its version. **Undo** in the message brings the earlier
+   setup back.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/picker-dark.png">
+  <img alt="A dialog over the games list to choose a Proton version for Portal 2" src="docs/picker.png">
+</picture>
+
+3. **Play.** Restart Steam once, so that it sees the new version. The app has a button for it, and warns first
+   if a game is running. Then start the game as usual.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/games-dark.png">
+  <img alt="Steam Games: seven games with their app ID and the Proton version each one uses" src="docs/games.png">
+</picture>
+
+If a game does not start, click **Fix a problem** beside it. The app shows only what most people need;
+**Show advanced** at the side adds all versions, DXVK, launch options, Gamescope and more.
 
 ## What it does
 
 | Feature | What happens |
 | --- | --- |
 | **Valve's Proton** | Experimental, Hotfix and 3.7 to 11.0. Shown when installed in any Steam library. Installed and removed through Steam itself. |
+| **First steps and simple view** | The first start explains Proton, shows your launchers and the system check, and installs a recommended version. A new setup shows only the recommended version, your games and **Fix a problem** until you turn on **Show advanced**. |
 | **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles, WineZGUI and Faugus (native, Flatpak), Proton-Autogen, and the Epic Games Launcher (Linux preview, or in a Wine prefix). Pick one in the sidebar, which lists only launchers that are installed. |
 | **Proton** | GE-Proton, Proton-CachyOS and more, for every launcher except WineZGUI. |
 | **Wine** | Vanilla, Staging, Proton and Staging-TkG builds, for Lutris, Heroic, Bottles and WineZGUI. |
@@ -115,7 +137,7 @@ flowchart LR
 | **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, and a preview of the final command. |
 | **Screen** | Gamescope or ScopeBuddy with resolution, upscaling, FPS limit, VRR and HDR, and MangoHud with preset, graph and FPS limit, for one Steam game or several. |
 | **Profiles** | Saves a game's Proton version and launch options under a name, to use for other games. Imports and exports them as JSON. |
-| **Community** | Shows which versions and launch options worked for other players of a Steam game, from the public ProtonDB reports. The reports are downloaded only when you ask, and counted on your computer. A button copies your setup for a report of your own. |
+| **Community** | Shows which versions and launch options worked for other players of a Steam game, from the public ProtonDB reports. The reports are downloaded only when you ask, and counted on your computer. A button copies your setup for a report of your own. If the usual source stops, set another one in Settings. |
 | **OptiScaler** | Installs, updates and removes [OptiScaler](https://github.com/optiscaler/OptiScaler) in one game's folder. The game's own files are put back on removal. |
 | **Frame generation** | Picks, creates or turns off a [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) 2 profile for each game. |
 | **Other launchers' games** | Lists the games of Lutris, Heroic, Bottles, Faugus, Proton-Autogen and Epic Games, also without a network. Opens them in their launcher and opens their folders. Changes the runner in all of them except Epic Games; in Bottles, for the whole bottle. For Lutris, also graphics, synchronization and Gamescope settings. |
@@ -131,7 +153,7 @@ flowchart LR
 | **Recommended setup** | One button picks an installed GE-Proton or Proton-CachyOS and only the options your graphics cards need, which is usually none. Options for tools that are not installed are greyed out, and those for another graphics card are hidden. |
 | **Compatibility badges** | ProtonDB rating and anti-cheat status for each Steam game. Off until you turn them on in Settings, because the app IDs of your games are sent to ProtonDB. |
 | **Game status** | Each game shows **Ready**, **Update available**, **Missing dependency** or **Conflict**, with the reason on hover. |
-| **Game won't start?** | Turns on the Proton log, shows it, explains known errors in it, and goes back to the last working version and options. **Copy** leaves out your name, addresses, Steam IDs and passwords. |
+| **Game won't start?** | Turns on the Proton log, shows it, explains known errors in it, offers a fix where the app has one (with a backup first), and goes back to the last working version and options. **Copy** leaves out your name, addresses, Steam IDs and passwords. |
 | **Run a program** | Runs an installer or tool in a game's prefix. |
 | **Backup and cleanup** | Backs up, restores or resets a game's prefix, lists the backups, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
 | **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
@@ -228,7 +250,7 @@ Write a JSON file, then enter its full path or an https address under
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "tools": [
     {
       "id": "my-proton",
@@ -245,6 +267,16 @@ Write a JSON file, then enter its full path or an https address under
 of GitHub, GitLab or Forgejo, or a JSON file in the same form. `format` is the
 name of the archive, and is not needed when each release has only one. `description`,
 `layout` (the folder name), `repository`, `filters` and `exclusions` are optional.
+
+When a project moves, an entry can take the place of its built-in source. Write
+the built-in id under `replaces` in place of `id` and `category`; what you leave out stays
+as it was:
+
+```json
+{ "replaces": "proton-ge", "releases": "https://api.github.com/repos/NEW-OWNER/proton-ge-custom/releases" }
+```
+
+The ids are in [core/src/lib.rs](core/src/lib.rs).
 
 ## Build
 

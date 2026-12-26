@@ -191,6 +191,22 @@ impl Manager {
         )
     }
 
+    /// Copies what a problem report needs, without private details.
+    pub(super) fn copy_report(&mut self, cx: &mut Context<Self>) {
+        let (launchers, checks) = (self.launchers.clone(), self.system.checks.clone());
+        let report = cx.background_spawn(async move { help::report(&launchers, &checks) });
+        cx.spawn(async move |this, cx| {
+            let report = report.await;
+            this.update(cx, |this, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(report));
+                this.say(t("report_copied").into());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn report_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let ready = !self.tidying;
         let show = pill("show-report", t("show_report"), Look::Plain, ready, p).when(ready, |b| {

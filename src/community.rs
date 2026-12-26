@@ -20,8 +20,8 @@ use crate::{
     proton::{self, Net, Progress, Result, agent},
 };
 
-const LIST: &str = "https://api.github.com/repos/bdefore/protondb-data/contents/reports";
-const DOWNLOAD: &str = "https://github.com/bdefore/protondb-data/raw/master/reports";
+/// Where the archives are, unless the user states another place.
+pub const PROJECT: &str = "https://github.com/bdefore/protondb-data";
 /// Older reports are about versions of Proton that nobody uses now.
 const YEARS: u64 = 3;
 /// How many launch options and versions of a game are kept.
@@ -45,6 +45,9 @@ pub struct Reports {
 pub struct Community {
     /// The name of the archive, which has its date.
     pub source: String,
+    /// The place it came from; empty for the usual one.
+    #[serde(default)]
+    from: String,
     games: HashMap<u32, Reports>,
 }
 
@@ -71,6 +74,11 @@ impl Community {
         self.games.get(&app_id)
     }
 
+    /// The archive this was made from, when it came from this place.
+    pub fn archive_of(&self, from: &str) -> Option<String> {
+        (self.from == from).then(|| self.source.clone())
+    }
+
     /// The date in the archive's name, such as "sep 1 2026".
     pub fn date(&self) -> String {
         let date = self.source.trim_start_matches("reports_").trim_end_matches(".tar.gz").replace('_', " ");
@@ -87,22 +95,48 @@ pub fn saved() -> Option<Community> {
     serde_json::from_reader(std::io::BufReader::new(file)).ok()
 }
 
-/// Downloads the newest archive, unless `old` was made from it, and counts its reports.
-pub fn fetch(old: Option<&str>, net: &Net, progress: &Arc<Progress>) -> Result<Option<Community>> {
-    let list: Value = agent(net).get(LIST).call()?.into_body().read_json()?;
-    let names = list.as_array().into_iter().flatten().filter_map(|file| file["name"].as_str());
-    let name = names.filter_map(|name| Some((date(name)?, name))).max().ok_or("ProtonDB has no archive of reports")?.1;
-    if old == Some(name) {
-        return Ok(None);
+/// Where to look for archives.
+#[derive(Debug, PartialEq)]
+enum Place<'a> {
+    /// A GitHub project with a `reports` folder, as `owner/name`.
+    Project(&'a str),
+    Archive(&'a str),
+}
+
+fn place(from: &str) -> Result<Place<'_>> {
+    let from = if from.is_empty() { PROJECT } else { from.trim_end_matches('/') };
+    if from.starts_with("https://") && from.ends_with(".tar.gz") {
+        return Ok(Place::Archive(from));
     }
-    let file = download::fetch(&format!("{DOWNLOAD}/{name}"), None, net, progress)?;
+    from.strip_prefix("https://github.com/")
+        .filter(|project| project.split('/').count() == 2 && project.split('/').all(proton_core::is_component))
+        .map(Place::Project)
+        .ok_or_else(|| format!("{from}: not a GitHub project or an https address of a .tar.gz file").into())
+}
+
+/// Downloads the newest archive at `from`, unless `old` was made from it, and counts its reports.
+pub fn fetch(from: &str, old: Option<&str>, net: &Net, progress: &Arc<Progress>) -> Result<Option<Community>> {
+    let (url, name) = match place(from)? {
+        // Its content can change under the same name, so it is always read again.
+        Place::Archive(url) => (url.to_string(), url.rsplit('/').next().unwrap_or(url).to_string()),
+        Place::Project(project) => {
+            let list: Value = agent(net).get(format!("https://api.github.com/repos/{project}/contents/reports")).call()?.into_body().read_json()?;
+            let names = list.as_array().into_iter().flatten().filter_map(|file| file["name"].as_str());
+            let name = names.filter_map(|name| Some((date(name)?, name))).max().ok_or("ProtonDB has no archive of reports")?.1;
+            if old == Some(name) {
+                return Ok(None);
+            }
+            (format!("https://github.com/{project}/raw/HEAD/reports/{name}"), name.to_string())
+        }
+    };
+    let file = download::fetch(&url, None, net, progress)?;
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::BufReader::new(file)));
     let since = compat::now().saturating_sub(YEARS * 365 * 24 * 60 * 60);
     for entry in archive.entries()? {
         let entry = entry?;
         if entry.path()?.extension().is_some_and(|kind| kind == "json") {
             let games = count(entry.take(LARGEST), since)?;
-            let all = Community { source: name.into(), games };
+            let all = Community { source: name, from: from.into(), games };
             let path = proton::cache_dir().ok_or("no home folder")?.join("community.json");
             compat::write(&path, &serde_json::to_vec(&all)?)?;
             return Ok(Some(all));
@@ -225,7 +259,19 @@ mod tests {
         let names = ["reports_dec1_2025.tar.gz", "reports_sep1_2026.tar.gz", "reports_aug31_2026.tar.gz", "README.md", "reports_x_y.tar.gz"];
         let newest = names.iter().filter_map(|name| Some((date(name)?, name))).max().unwrap().1;
         assert_eq!(*newest, "reports_sep1_2026.tar.gz");
-        assert_eq!(Community { source: (*newest).into(), games: Default::default() }.date(), "sep 1 2026");
+        assert_eq!(Community { source: (*newest).into(), ..Default::default() }.date(), "sep 1 2026");
+    }
+
+    #[test]
+    fn knows_the_places_of_archives() {
+        assert_eq!(place("").unwrap(), Place::Project("bdefore/protondb-data"));
+        assert_eq!(place("https://github.com/someone/copy/").unwrap(), Place::Project("someone/copy"));
+        assert_eq!(place("https://example.com/r.tar.gz").unwrap(), Place::Archive("https://example.com/r.tar.gz"));
+        for wrong in ["http://example.com/r.tar.gz", "https://github.com/someone", "https://github.com/a/..", "https://example.com/r"] {
+            assert!(place(wrong).is_err(), "{wrong}");
+        }
+        let all = Community { source: "x".into(), from: "a".into(), ..Default::default() };
+        assert_eq!((all.archive_of("a").as_deref(), all.archive_of("")), (Some("x"), None));
     }
 
     #[test]

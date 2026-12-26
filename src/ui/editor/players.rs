@@ -208,10 +208,11 @@ impl Manager {
             return;
         }
         let (net, progress) = (self.net(), Arc::<Progress>::default());
-        let old = self.community.as_ref().map(|all| all.source.clone());
+        let from = self.settings.reports.clone();
+        let old = self.community.as_ref().and_then(|all| all.archive_of(&from));
         self.counting = Some(progress.clone());
         self.notice = None;
-        let work = cx.background_spawn(async move { community::fetch(old.as_deref(), &net, &progress) });
+        let work = cx.background_spawn(async move { community::fetch(&from, old.as_deref(), &net, &progress) });
         self.redraw_while(|this| this.counting.is_some(), cx);
         cx.spawn(async move |this, cx| {
             let result = work.await;

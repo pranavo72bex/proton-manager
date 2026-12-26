@@ -214,6 +214,10 @@ pub fn cache_dir() -> Option<PathBuf> {
 }
 
 fn cache_path(dir: &Path, provider: &Provider) -> PathBuf {
+    if catalog::is_added(provider) && !provider.id.starts_with("custom-") {
+        // The list of another address must not pass for this one.
+        return dir.join(format!("{}-{}.json", provider.id, crate::library::number(provider.api.endpoint())));
+    }
     dir.join(format!("{}.json", provider.id))
 }
 
@@ -1617,6 +1621,66 @@ pub fn install(launcher: &Launcher, entry: &Entry, net: &Net, progress: Arc<Prog
     Ok(folder)
 }
 
+/// The kind of tool in a folder; its name says too little.
+fn kind_of(folder: &Path) -> Option<Category> {
+    let has = |names: &[&str]| names.iter().any(|name| folder.join(name).exists());
+    // Proton holds a Wine too, so it is asked first.
+    if has(&["proton", "compatibilitytool.vdf", "toolmanifest.vdf"]) {
+        Some(Category::Proton)
+    } else if has(&["bin/wine", "bin/wine64"]) {
+        Some(Category::Wine)
+    } else if has(&["x64/d3d11.dll"]) {
+        Some(Category::Dxvk)
+    } else if has(&["x64/d3d12.dll"]) {
+        Some(Category::Vkd3d)
+    } else {
+        None
+    }
+}
+
+/// Installs an archive that the user has. A version that is there already stays as it is.
+pub fn install_file(launcher: &Launcher, archive: &Path) -> Result<PathBuf> {
+    let file = folder_name(archive);
+    let tools = *launcher.dirs().first().ok_or("this launcher takes no tools")?;
+    fs::create_dir_all(tools)?;
+    store::has_space(tools, fs::metadata(archive)?.len() * 4)?;
+    sweep_staging(tools);
+    let staging = tempfile::Builder::new().prefix(&format!("{STAGING}{}-", std::process::id())).tempdir_in(tools)?;
+    let data = fs::File::open(archive)?;
+    let new = staging.path();
+    let stem = if let Some(stem) = file.strip_suffix(".zip") {
+        zip::ZipArchive::new(data)?.extract(new)?;
+        stem
+    } else {
+        untar(decoder(&file, io::BufReader::new(data))?, new)?;
+        file.strip_suffix(proton_core::archive_extension(&file).unwrap_or(".tar")).unwrap_or(&file)
+    };
+    let (folder, name) = match only_folder(new)?.filter(|folder| kind_of(new).is_none() && kind_of(folder).is_some()) {
+        Some(folder) => (folder.clone(), folder_name(&folder)),
+        None => (new.to_owned(), stem.to_owned()),
+    };
+    let category = kind_of(&folder).ok_or("no Proton, Wine, DXVK or VKD3D was found in it")?;
+    let dir = launcher.dir(category).ok_or_else(|| format!("{} does not take {}", launcher.name, category.name()))?;
+    if !proton_core::is_component(&name) {
+        return Err(format!("not a version name: {name}").into());
+    }
+    let destination = dir.join(&name);
+    if destination.symlink_metadata().is_ok() {
+        return Err(format!("{name} is installed already").into());
+    }
+    fs::create_dir_all(dir)?;
+    // shortcut: a launcher whose tool folders lie on two file systems gets an error here, copy instead if someone has that.
+    fs::rename(&folder, &destination)?;
+    if folder == new {
+        // The temporary folder is private to the user; an installed one is like the others.
+        fs::set_permissions(&destination, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    }
+    if let Err(e) = crate::folders::add(&destination) {
+        crate::log::note(format!("{name}: {e}"));
+    }
+    Ok(destination)
+}
+
 fn decoder<'a>(file: &str, reader: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
     Ok(match proton_core::archive_extension(file) {
         Some(".tar.xz") => Box::new(lzma_rust2::XzReader::new(reader, true)),
@@ -1863,6 +1927,35 @@ mod tests {
             progress.clone(),
             0,
         ))
+    }
+
+    #[test]
+    fn a_dropped_archive_is_installed_by_what_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let steam = steam(&dir.path().join("steam"));
+        let file = dir.path().join("download.tar.gz");
+        fs::write(&file, archive("My-Proton")).unwrap();
+        let category = |names: &[&str]| {
+            let folder = tempfile::tempdir().unwrap();
+            for name in names {
+                fs::create_dir_all(folder.path().join(name)).unwrap();
+            }
+            kind_of(folder.path())
+        };
+        assert_eq!(category(&["proton", "bin/wine"]), Some(Category::Proton));
+        assert_eq!(category(&["bin/wine"]), Some(Category::Wine));
+        assert_eq!(category(&["x64/d3d11.dll"]), Some(Category::Dxvk));
+        assert_eq!(category(&["x64/d3d12.dll"]), Some(Category::Vkd3d));
+        assert_eq!(category(&["readme"]), None);
+
+        let place = tools_dir(&steam.root).join("My-Proton");
+        assert_eq!(install_file(&steam, &file).unwrap(), place);
+        fs::write(place.join("proton"), "mine").unwrap();
+        assert!(install_file(&steam, &file).unwrap_err().to_string().contains("already"));
+        assert_eq!(fs::read_to_string(place.join("proton")).unwrap(), "mine");
+        fs::write(&file, "no archive").unwrap();
+        assert!(install_file(&steam, &file).is_err());
+        assert_eq!(fs::read_dir(tools_dir(&steam.root)).unwrap().count(), 1, "nothing is left behind");
     }
 
     #[test]

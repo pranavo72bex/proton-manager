@@ -69,6 +69,15 @@ pub struct Settings {
     /// A JSON file, or its https address, that adds tool sources.
     #[serde(default)]
     pub catalog: String,
+    /// Where the reports of ProtonDB's players come from; empty for the usual project.
+    #[serde(default)]
+    pub reports: String,
+    /// Show every version, setting and page. A new user starts with the few that are needed.
+    #[serde(default = "yes")]
+    pub advanced: bool,
+    /// The guide for the first start was shown.
+    #[serde(default = "yes")]
+    pub welcomed: bool,
     /// The page shown last.
     #[serde(default)]
     pub page: String,
@@ -107,6 +116,10 @@ impl Default for Settings {
             launcher: String::new(),
             custom_folders: Vec::new(),
             catalog: String::new(),
+            reports: String::new(),
+            // Files from before these two settings belong to people who know the app, so there both are on.
+            advanced: false,
+            welcomed: false,
             page: String::new(),
             badges: false,
             close_after_start: false,
@@ -147,6 +160,8 @@ mod tests {
         assert!(!settings.show_niche);
         assert!(!settings.show_legacy);
         assert!(settings.check_updates_on_start);
+        assert!(settings.advanced && settings.welcomed, "the user knows the app already");
+        assert!(!Settings::default().advanced && !Settings::default().welcomed);
         assert_eq!(settings.github_token, "");
         assert_eq!(settings.proxy, "");
         assert_eq!(settings.github_mirror, "");

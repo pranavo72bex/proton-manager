@@ -54,7 +54,7 @@ impl AssetSource for Assets {
         Ok(icons!(path,
             "close" "details" "kind-apps" "kind-archives" "launcher-bottles" "launcher-epic" "launcher-faugus" "launcher-heroic"
             "launcher-lutris" "launcher-protonautogen" "launcher-steam" "launcher-winezgui" "lock" "place-all" "place-finished"
-            "place-games" "place-settings" "refresh" "search" "sidebar-close" "sidebar-open"
+            "place-games" "place-settings" "plus" "refresh" "search" "sidebar-close" "sidebar-open"
             "window-close" "window-maximize" "window-minimize" "window-restore"
         )
         .map(Cow::Borrowed))
@@ -78,7 +78,7 @@ fn main() {
         gpui_component::init(cx);
         let (width, height) = settings::Settings::load().0.window.unwrap_or((1060., 680.));
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(size(px(width.max(720.)), px(height.max(480.))), cx)),
+            window_bounds: Some(WindowBounds::centered(None, size(px(width.max(720.)), px(height.max(480.))), cx)),
             window_min_size: Some(size(px(720.), px(480.))),
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some("proton-manager".into()),
@@ -97,10 +97,13 @@ fn main() {
             .detach();
             cx.new(|cx| Root::new(manager, window, cx))
         });
-        if let Err(e) = opened {
-            eprintln!("proton-manager: the window could not be opened: {e}");
-            std::process::exit(1);
-        }
-        cx.activate(true);
+        cx.spawn(async move |cx| {
+            if let Err(e) = opened.await {
+                eprintln!("proton-manager: the window could not be opened: {e}");
+                std::process::exit(1);
+            }
+            cx.update(|cx| cx.activate(true));
+        })
+        .detach();
     });
 }

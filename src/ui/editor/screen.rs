@@ -83,6 +83,7 @@ impl Manager {
         let programs = chips().justify_end().children(programs.map(|(word, program)| {
             let on = scope == program;
             let (ready, note) = program.map_or((true, None), |program| self.readiness(program, on));
+            let note = note.or_else(|| (word == "Gamescope").then(|| t("what_gamescope").into()));
             pill(word, word, look(on), ready, p)
                 .when_some(note, |b, note| b.tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx)))
                 .when(ready, |b| press(b, cx, Box::new(move |text| overlay::set_scope(text, program))))

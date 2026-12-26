@@ -217,6 +217,7 @@ fn sort_games(games: &mut [Game], by_tool: bool, label: impl Fn(&str) -> String)
 /// A list that opens over the page.
 #[derive(Clone, Copy, PartialEq)]
 enum List {
+    Welcome,
     Languages,
     Downloads,
 }
@@ -226,9 +227,47 @@ fn with_keys(word: &'static str, key: &str) -> SharedString {
     format!("{} ({}+{key})", t(word), t("ctrl_key")).into()
 }
 
+/// The short guide with pictures.
+const GUIDE: &str = "https://github.com/pranavo72bex/proton-manager#install-choose-play";
+
+#[derive(Default)]
 struct Notice {
     error: bool,
     text: String,
+    /// What the user can do about an error.
+    next: Option<&'static str>,
+    retry: Option<Retry>,
+    /// The changes that bring back what was there before.
+    undo: Vec<(Launcher, Change)>,
+}
+
+enum Retry {
+    Lists,
+    Download(Box<Job>),
+}
+
+/// What to do about an error that `fail` shows.
+fn next_step(what: &str) -> &'static str {
+    match what {
+        "badges_failed" | "catalog_failed" | "community_failed" | "download_failed" | "load_failed" | "saved_list" => t("next_online"),
+        "file_failed" => t("next_file"),
+        "add_folder_failed" | "folder_is_known" => t("next_folder"),
+        "games_lose_tool" => t("next_choose"),
+        "lsfg_failed" | "optiscaler_failed" | "restart_failed" | "run_failed" | "setup_failed" => t("next_check"),
+        _ => t("next_files"),
+    }
+}
+
+/// The change that brings back what `change` replaces.
+fn undo_of(change: &Change, games: &[Game], default_tool: Option<&String>) -> Option<Change> {
+    let game = |id: u32| games.iter().find(|game| game.app_id == id);
+    match change {
+        Change::Tool(0, _) => Some(Change::Tool(0, default_tool.cloned())),
+        Change::Tool(id, _) => Some(Change::Tool(*id, game(*id)?.tool.clone())),
+        Change::LaunchOptions(id, _) => Some(Change::LaunchOptions(*id, game(*id)?.launch_options.clone())),
+        Change::Setting(id, section, key, _) => Some(Change::Setting(*id, section, key, game(*id)?.settings[*section][*key].clone())),
+        Change::Remove(_) => None,
+    }
 }
 
 /// What a new version still needs before a game uses it.
@@ -331,6 +370,8 @@ pub struct Manager {
     /// Held by the thread that writes them, so that closing the window can wait for it.
     writing: Arc<()>,
     saved_text: Option<String>,
+    /// What brings back the state before the edits that `saved_text` is about.
+    saved_undo: Vec<(Launcher, Change)>,
     /// The user was told that closing loses the waiting edits.
     close_warned: bool,
     /// An uninstall that needs a second click, because games use the version.
@@ -353,6 +394,7 @@ pub struct Manager {
     mirror: Entity<InputState>,
     limit: Entity<InputState>,
     catalog: Entity<InputState>,
+    reports: Entity<InputState>,
     launch_input: Entity<InputState>,
     default_tool: Option<String>,
     /// Downloads waiting to run after the current one.
@@ -450,6 +492,19 @@ impl Manager {
             }
         })
         .detach();
+        let reports = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(crate::community::PROJECT)
+                .default_value(settings.reports.clone())
+        });
+        cx.subscribe(&reports, |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.settings.reports = this.reports.read(cx).value().trim().to_string();
+                this.save_settings();
+                cx.notify();
+            }
+        })
+        .detach();
         let limit_text = if settings.download_limit_kb == 0 {
             String::new()
         } else {
@@ -534,6 +589,7 @@ impl Manager {
         let mut this = Self {
             view,
             place,
+            list: (!settings.welcomed).then_some(List::Welcome),
             settings,
             online: Vec::new(),
             shelves: Vec::new(),
@@ -560,6 +616,7 @@ impl Manager {
             saving: Vec::new(),
             writing: Arc::new(()),
             saved_text: None,
+            saved_undo: Vec::new(),
             close_warned: false,
             confirming: None,
             games: Vec::new(),
@@ -568,7 +625,6 @@ impl Manager {
             download: None,
             removing: None,
             picker: None,
-            list: None,
             shown_page: None,
             failed: HashSet::new(),
             game_filter: GameFilter::All,
@@ -579,6 +635,7 @@ impl Manager {
             mirror,
             limit,
             catalog,
+            reports,
             launch_input,
             default_tool: None,
             queue: VecDeque::new(),
@@ -776,7 +833,23 @@ impl Manager {
 
     fn close_list(&mut self, cx: &mut Context<Self>) {
         self.picker = None;
-        self.list = None;
+        if self.list.take() == Some(List::Welcome) && !self.settings.welcomed {
+            self.settings.welcomed = true;
+            self.save_settings();
+        }
+        cx.notify();
+    }
+
+    fn set_advanced(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.advanced = on;
+        // Its row leaves the sidebar.
+        if !on && matches!(self.place, Place::From(_)) {
+            self.place = Place::Overview;
+        }
+        if !on && self.game_filter == GameFilter::Options {
+            self.game_filter = GameFilter::All;
+        }
+        self.save_settings();
         cx.notify();
     }
 
@@ -933,11 +1006,12 @@ impl Manager {
     fn fail(&mut self, what: &'static str, why: impl std::fmt::Display) {
         let text = format!("{}: {why}", t(what));
         log::note(&text);
-        self.notice = Some(Notice { error: true, text });
+        let retry = matches!(what, "catalog_failed" | "load_failed" | "saved_list").then_some(Retry::Lists);
+        self.notice = Some(Notice { error: true, text, next: Some(next_step(what)), retry, ..Default::default() });
     }
 
     fn say(&mut self, text: String) {
-        self.notice = Some(Notice { error: false, text });
+        self.notice = Some(Notice { text, ..Default::default() });
     }
 
     fn read_installed(&mut self, cx: &mut Context<Self>) {
@@ -950,7 +1024,7 @@ impl Manager {
             Some(Ok(installed)) => installed,
             Some(Err(e)) => {
                 self.failed.insert("installed");
-                return self.fail("load_failed", e);
+                return self.fail("read_failed", e);
             }
             None => Installed::default(),
         };
@@ -1061,7 +1135,7 @@ impl Manager {
             Ok((games, problems)) => (self.games, self.unread) = (games, problems),
             Err(e) => {
                 self.failed.insert("games");
-                self.fail("load_failed", e);
+                self.fail("read_failed", e);
             }
         }
         for (_, change) in self.saving.iter().chain(&self.pending).filter(|(owner, _)| *owner == launcher) {
@@ -1157,6 +1231,15 @@ impl Manager {
             self.fail("save_failed", why);
             return cx.notify();
         }
+        if done.is_some() {
+            // Only the games of the shown launcher are known, and a removed version cannot come back.
+            let undo = changes.iter().map(|(launcher, change)| {
+                let known = Some(launcher) == self.launcher.as_ref();
+                let undo = undo_of(change, &self.games, self.default_tool.as_ref()).filter(|_| known)?;
+                Some((launcher.clone(), undo))
+            });
+            self.saved_undo = undo.collect::<Option<_>>().unwrap_or_default();
+        }
         for (launcher, change) in changes {
             self.pending.retain(|(owner, old)| *owner != launcher || !old.same_target(&change));
             self.pending.push((launcher, change));
@@ -1227,11 +1310,13 @@ impl Manager {
                     Err(e) => {
                         this.saved_text = None;
                         // The log has it already.
-                        this.notice = Some(Notice { error: true, text: format!("{}: {e}", t("save_failed")) });
+                        let text = format!("{}: {e}", t("save_failed"));
+                        this.notice = Some(Notice { error: true, text, next: Some(next_step("save_failed")), ..Default::default() });
                     }
                     Ok(()) if this.pending.is_empty() && this.saving.is_empty() => {
                         if let Some(text) = this.saved_text.take() {
-                            this.say(text);
+                            let undo = std::mem::take(&mut this.saved_undo);
+                            this.notice = Some(Notice { text, undo, ..Default::default() });
                         }
                     }
                     Ok(()) => {}
@@ -1249,7 +1334,7 @@ impl Manager {
             return true;
         }
         self.close_warned = true;
-        self.notice = Some(Notice { error: true, text: t("close_waiting").into() });
+        self.notice = Some(Notice { error: true, text: t("close_waiting").into(), ..Default::default() });
         cx.notify();
         false
     }
@@ -1368,7 +1453,10 @@ impl Manager {
         cx.spawn(async move |this, cx| {
             let loaded = loaded.await;
             this.update(cx, |this, cx| {
-                let known = |source: Source| !matches!(source, Source::Provider(provider) if catalog::provider(provider.id).is_none());
+                let known = |source: Source| match source {
+                    Source::Provider(old) => catalog::provider(old.id).is_some_and(|new| std::ptr::eq(new, old)),
+                    _ => true,
+                };
                 match loaded {
                     Ok(changed) => {
                         if changed {
@@ -1398,9 +1486,6 @@ impl Manager {
         self.read_installed(cx);
         self.read_games();
         self.read_badges(cx);
-        if self.launcher.is_none() {
-            self.notice = Some(Notice { error: true, text: t("no_steam").into() });
-        }
         self.load_catalog(false, cx);
         let net = self.net();
         for feed in proton::feeds() {
@@ -1533,7 +1618,7 @@ impl Manager {
         let Some(download) = self.download.take_if(|d| d.worker.is_finished()) else {
             return self.download.is_some();
         };
-        let Job { launcher, replace, .. } = download.job;
+        let Job { launcher, entry, replace } = download.job;
         let result = download.worker.join().unwrap_or_else(|_| Err("internal error".into()));
         let mut summary = None;
         match result {
@@ -1556,17 +1641,8 @@ impl Manager {
                 if download.progress.is_unverified() {
                     text = format!("{text}. {}", t("unverified"));
                 }
-                // Edits that wait for Steam have their own banner, which asks to close it.
-                let restart = launcher.kind == Kind::Steam && self.pending.is_empty() && launcher.running();
-                if restart {
+                if self.offer_next(launcher, &folder, fresh) {
                     text = format!("{text}. {}", t("restart_steam"));
-                }
-                if launcher.kind == Kind::Steam {
-                    // Only a Proton build has this script; other tools do not suit every game.
-                    let tool = (fresh && folder.join("proton").is_file()).then(|| proton::tool_name(&folder));
-                    if restart || tool.is_some() {
-                        self.offer = Some(Offer { launcher, tool, restart, warned: false });
-                    }
                 }
                 // An earlier failure in the queue stays readable.
                 if !self.notice.as_ref().is_some_and(|notice| notice.error) {
@@ -1578,6 +1654,9 @@ impl Manager {
             Err(why) => {
                 summary = Some(format!("{}: {why}", t("download_failed")));
                 self.fail("download_failed", why);
+                if let Some(notice) = &mut self.notice {
+                    notice.retry = Some(Retry::Download(Box::new(Job { launcher, entry, replace })));
+                }
             }
         }
         self.read_installed(cx);
@@ -1586,6 +1665,60 @@ impl Manager {
             run(&["notify-send", "Proton Manager", &text]);
         }
         false
+    }
+
+    /// Offers what a new version still needs, and says whether Steam must start again.
+    fn offer_next(&mut self, launcher: Launcher, folder: &Path, fresh: bool) -> bool {
+        if launcher.kind != Kind::Steam {
+            return false;
+        }
+        // Edits that wait for Steam have their own banner, which asks to close it.
+        let restart = self.pending.is_empty() && launcher.running();
+        // Only a Proton build has this script; other tools do not suit every game.
+        let tool = (fresh && folder.join("proton").is_file()).then(|| proton::tool_name(folder));
+        if restart || tool.is_some() {
+            self.offer = Some(Offer { launcher, tool, restart, warned: false });
+        }
+        restart
+    }
+
+    /// Installs the archives that were dropped on the window, one after another.
+    fn install_files(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(launcher) = self.launcher.clone().filter(|_| !self.tidying) else {
+            return;
+        };
+        self.tidying = true;
+        self.say(format!("{}…", t("unpacking")));
+        cx.spawn(async move |this, cx| {
+            let (mut done, mut problem) = (Vec::new(), None);
+            for file in files {
+                let launcher = launcher.clone();
+                let job = async move { (proton::install_file(&launcher, &file).map_err(|e| e.to_string()), file) };
+                match cx.background_spawn(job).await {
+                    (Ok(folder), _) => done.push(folder),
+                    (Err(e), file) => problem = Some(format!("{}: {e}", file.file_name().unwrap_or_default().display())),
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.tidying = false;
+                if let Some(folder) = done.last() {
+                    let names: Vec<_> = done.iter().map(|folder| folder.display().to_string()).collect();
+                    let mut text = format!("{} {}", t("installed_to"), names.join(", "));
+                    if this.offer_next(launcher, folder, true) {
+                        text = format!("{text}. {}", t("restart_steam"));
+                    }
+                    this.say(text);
+                    this.read_installed(cx);
+                }
+                if let Some(problem) = problem {
+                    this.fail("file_failed", problem);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// How many games use an installed version; the default for all games counts as one.
@@ -1860,7 +1993,17 @@ impl Manager {
         }
     }
 
+    /// The version for people who do not want to choose.
+    fn recommended(&self) -> Option<&Entry> {
+        let stable = || self.online.iter().filter(|tool| !tool.preview && self.supports(tool.source) && self.source_visible(tool.source));
+        let best = system::best_build(stable().map(|tool| tool.name.as_str()));
+        stable().find(|tool| Some(tool.name.as_str()) == best).or_else(|| stable().next())
+    }
+
     fn available(&self) -> Vec<Entry> {
+        if !self.settings.advanced {
+            return self.recommended().cloned().into_iter().collect();
+        }
         proton::valve()
             .into_iter()
             .chain(
@@ -1945,7 +2088,9 @@ impl Manager {
             Place::From(Source::Provider(provider)) => self.failed.contains(provider.api.endpoint()),
             Place::From(_) => false,
         };
-        let (words, button) = if self.loading > 0 && self.place != Place::Installed {
+        let (words, button) = if self.launcher.is_none() {
+            (t("no_steam"), Some(steam_button(p, cx)))
+        } else if self.loading > 0 && self.place != Place::Installed {
             ("…", None)
         } else if !self.search.read(cx).value().trim().is_empty() {
             (t("empty_search"), Some(self.clear_search_button(p, cx)))
@@ -1964,7 +2109,9 @@ impl Manager {
     }
 
     fn no_games(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (words, button) = if !self.search.read(cx).value().trim().is_empty() {
+        let (words, button) = if self.launcher.is_none() {
+            (t("no_steam"), steam_button(p, cx))
+        } else if !self.search.read(cx).value().trim().is_empty() {
             (t("empty_search"), self.clear_search_button(p, cx))
         } else if self.failed.contains("games") {
             (t("empty_failed"), self.try_again_button(p, cx))
@@ -2075,7 +2222,13 @@ impl Manager {
         for category in Category::ALL {
             let group: Vec<_> = sources.iter().filter(|source| kind(source) == category).collect();
             if !self.settings.sidebar_collapsed && !group.is_empty() && group.len() < sources.len() {
-                rows.push(section(category.name(), p).into_any_element());
+                let why = match category {
+                    Category::Proton => t("what_proton"),
+                    Category::Wine => t("what_wine"),
+                    Category::Dxvk => t("what_dxvk"),
+                    Category::Vkd3d => t("what_vkd3d"),
+                };
+                rows.push(section(category.name(), p).id(category.name()).tooltip(tip(why)).into_any_element());
             }
             rows.extend(group.into_iter().map(|source| self.place_row(Place::From(*source), p, cx).into_any_element()));
         }
@@ -2125,7 +2278,13 @@ impl Manager {
                         bar.child(self.view_row(View::Games, "icons/place-games.svg", self.games_label(), None, p, cx))
                     })
                     .child(div().h(px(1.)).mx_2().my(px(6.)).bg(p.separator))
-                    .children(self.source_rows(p, cx)),
+                    .map(|bar| match self.settings.advanced {
+                        true => bar.children(self.source_rows(p, cx)),
+                        false => bar.child(
+                            sidebar_row("show-advanced", Mark::Off, Image::Icon("icons/plus.svg"), t("show_advanced"), None, collapsed, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.set_advanced(true, cx))),
+                        ),
+                    }),
             )
             .child(div().h(px(1.)).mx_2().my(px(6.)).bg(p.separator))
             .child(self.view_row(View::System, "icons/details.svg", t("system"), None, p, cx))
@@ -2199,7 +2358,7 @@ impl Manager {
                                 this.open_picker(BULK_APP, name, cx);
                             })),
                         )
-                        .when(self.is_steam() || self.is_lutris(), |bar| {
+                        .when(self.settings.advanced && (self.is_steam() || self.is_lutris()), |bar| {
                             bar.child(
                                 pill("modify-options", t("launch_options"), Look::Plain, true, p)
                                     .h(px(34.))
@@ -2208,7 +2367,7 @@ impl Manager {
                         })
                     })
                     .when(self.view == View::Tools, |bar| {
-                        bar.child(
+                        bar.when(self.settings.advanced, |bar| bar.child(
                             pill(
                                 "toggle-preview",
                                 t("preview"),
@@ -2222,7 +2381,7 @@ impl Manager {
                                 this.save_settings();
                                 cx.notify();
                             })),
-                        )
+                        ))
                         .when(!self.updates.is_empty(), |bar| {
                             bar.child(
                                 pill("update-all", t("update_all"), Look::Main, true, p)
@@ -2409,7 +2568,41 @@ impl Manager {
                 .border_b_1()
                 .border_color(p.separator)
                 .child(icon(path, 16., colour))
-                .child(div().flex_1().min_w_0().child(notice.text.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(notice.text.clone())
+                        .children(notice.next.map(|next| div().text_size(px(12.)).text_color(p.muted).child(next))),
+                )
+                .when(!notice.undo.is_empty(), |bar| {
+                    bar.child(pill("undo", t("undo"), Look::Plain, true, p).on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(notice) = this.notice.take() {
+                            this.change_all(notice.undo, Some(t("undone").into()), cx);
+                        }
+                    })))
+                })
+                .when(notice.retry.is_some(), |bar| {
+                    bar.child(pill("try-notice-again", t("try_again"), Look::Main, true, p).on_click(cx.listener(|this, _, _, cx| {
+                        match this.notice.take().and_then(|notice| notice.retry) {
+                            Some(Retry::Download(job)) => {
+                                if !this.queue.iter().any(|other| other.is(Some(&job.launcher), &job.entry)) {
+                                    this.queue.push_back(*job);
+                                }
+                                this.start_next(cx);
+                            }
+                            Some(Retry::Lists) => this.refresh(true, cx),
+                            None => {}
+                        }
+                        cx.notify();
+                    })))
+                })
+                .when(notice.next.is_some(), |bar| {
+                    bar.child(
+                        pill("copy-details", t("copy_details"), Look::Plain, true, p)
+                            .on_click(cx.listener(|this, _, _, cx| this.copy_report(cx))),
+                    )
+                })
                 .child(
                     div()
                         .id("hide-notice")
@@ -2597,7 +2790,8 @@ impl Manager {
 
     /// Wide enough for the buttons of a game in every language, so the header lines up with the rows.
     fn game_actions_width(&self) -> gpui::Pixels {
-        px(if self.is_steam() || self.is_lutris() { 230. } else { 330. })
+        // "Fix a problem" is longer than "Modify".
+        px(if self.is_steam() || self.is_lutris() { 230. } else { 330. } + if self.settings.advanced { 0. } else { 60. })
     }
 
     fn game_row(&self, nth: usize, game: &Game, compact: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -2696,7 +2890,7 @@ impl Manager {
                                             .child(self.status_badge(&game, p))
                                             .children(self.badges(&game, p))
                                             .children(under_name.map(|version| div().flex_none().max_w_full().child(version)))
-                                            .children(game.launch_options.clone().map(|options| {
+                                            .children(game.launch_options.clone().filter(|_| self.settings.advanced).map(|options| {
                                                 div().min_w_0().truncate().text_size(px(11.)).text_color(p.muted).child(options)
                                             })),
                                     ),
@@ -2724,7 +2918,7 @@ impl Manager {
                                 )
                             })
                             .when(editable, |row| {
-                                row.child(pill(("edit", nth), t("modify"), Look::Plain, true, p).on_click(
+                                row.child(pill(("edit", nth), t(if self.settings.advanced { "modify" } else { "fix_problem" }), Look::Plain, true, p).on_click(
                                     cx.listener(move |this, _, window, cx| this.open_editor(&edit_game, window, cx)),
                                 ))
                             })
@@ -2800,7 +2994,7 @@ impl Manager {
     /// The filters, and what is ticked.
     fn games_bar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let mut filters = vec![(GameFilter::All, "filter_all"), (GameFilter::Custom, "filter_custom")];
-        if self.is_steam() || self.is_lutris() {
+        if self.settings.advanced && (self.is_steam() || self.is_lutris()) {
             filters.push((GameFilter::Options, "launch_options"));
         }
         filters.push((GameFilter::Missing, "filter_missing"));
@@ -2994,6 +3188,14 @@ impl Manager {
                             .child(
                                 card(p)
                                     .child(setting_row(
+                                        hint(t("show_advanced"), t("show_advanced_hint")),
+                                        Switch::new("advanced")
+                                            .checked(self.settings.advanced)
+                                            .on_click(cx.listener(|this, value: &bool, _, cx| this.set_advanced(*value, cx))),
+                                        p,
+                                    ))
+                                    .when(self.settings.advanced, |card| {
+                                        card.child(setting_row(
                                         t("show_previews"),
                                         Switch::new("show-previews")
                                             .checked(self.settings.show_previews)
@@ -3026,6 +3228,7 @@ impl Manager {
                                             })),
                                         p,
                                     ))
+                                    })
                                     .child(setting_row(
                                         t("auto_update"),
                                         Switch::new("auto-update")
@@ -3149,6 +3352,13 @@ impl Manager {
                                             .child(tool_input(&self.catalog, p)),
                                         p,
                                     ))
+                                    .when(self.settings.advanced, |card| {
+                                        card.child(setting_row(
+                                        hint(t("reports_place"), t("reports_place_hint")),
+                                        tool_input(&self.reports, p),
+                                        p,
+                                    ))
+                                    })
                                     .child(setting_row(
                                         hint(t("download_limit"), t("download_limit_hint")),
                                         tool_input(&self.limit, p),
@@ -3202,6 +3412,18 @@ impl Manager {
                                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Proton Manager"))
                                             .child(div().text_size(px(12.)).text_color(p.muted).child(t("about_text"))),
                                         div().flex_none().text_size(px(12.)).text_color(p.muted).child(format!("v{}", env!("CARGO_PKG_VERSION"))),
+                                        p,
+                                    ))
+                                    .child(setting_row(
+                                        t("first_steps"),
+                                        div()
+                                            .flex()
+                                            .gap_2()
+                                            .child(pill("welcome", t("welcome_again"), Look::Plain, true, p).on_click(cx.listener(|this, _, _, cx| {
+                                                this.list = Some(List::Welcome);
+                                                cx.notify();
+                                            })))
+                                            .child(pill("guide", t("guide"), Look::Plain, true, p).on_click(|_, _, cx| cx.open_url(GUIDE))),
                                         p,
                                     ))
                                     .child(setting_row(
@@ -3370,8 +3592,46 @@ impl Manager {
             .collect()
     }
 
+    /// The guide for the first start.
+    fn welcome_rows(&self, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let text = |words: String| div().text_size(px(12.)).text_color(p.muted).child(words);
+        let label = |title: &'static str, words: String| div().flex().flex_col().gap_1().child(t(title)).child(text(words));
+        let names: Vec<_> = self.launchers.iter().map(|launcher| launcher.name).collect();
+        let problems = self.system.checks.iter().filter(|check| !check.ok).count();
+        let checked = if problems == 0 { t("check_ok").to_string() } else { format!("{}: {problems}", t("check_fix")) };
+        let system = pill("welcome-system", t("details"), Look::Plain, true, p).on_click(cx.listener(|this, _, _, cx| {
+            this.close_list(cx);
+            this.view = View::System;
+        }));
+        let version = self.recommended().map(|tool| {
+            let have = self.installed.has(tool);
+            let ready = !have && !self.is_busy(tool);
+            let word = if have { "installed" } else { "install" };
+            let entry = tool.clone();
+            let install = pill("welcome-install", t(word), Look::Main, ready, p).when(ready, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| {
+                    this.close_list(cx);
+                    this.install(entry.clone(), None, cx);
+                }))
+            });
+            setting_row(label("recommended_version", tool.name.clone()), install, p)
+        });
+        let launchers = if names.is_empty() {
+            setting_row(text(t("no_steam").into()), steam_button(p, cx), p)
+        } else {
+            setting_row(label("launchers", names.join(", ")), div(), p)
+        };
+        let guide = pill("welcome-guide", t("guide"), Look::Plain, true, p).on_click(|_, _, cx| cx.open_url(GUIDE));
+        let mut rows = vec![div().px_4().py_3().child(t("welcome_text")).into_any_element(), launchers.into_any_element()];
+        rows.push(setting_row(label("system", checked), system, p).into_any_element());
+        rows.extend(version.map(IntoElement::into_any_element));
+        rows.push(setting_row(text(t("guide_hint").into()), guide, p).into_any_element());
+        rows
+    }
+
     fn list_overlay(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         Some(match self.list? {
+            List::Welcome => self.panel(t("welcome"), String::new(), self.welcome_rows(p, cx), p, cx),
             List::Languages => self.panel(t("settings_language"), String::new(), self.language_rows(p, cx), p, cx),
             List::Downloads => self.panel(t("downloads"), String::new(), self.download_rows(p, cx), p, cx),
         })
@@ -3477,6 +3737,7 @@ impl Render for Manager {
             .bg(p.background)
             .text_color(p.text)
             .text_size(px(13.))
+            .on_drop(cx.listener(|this, files: &gpui::ExternalPaths, _, cx| this.install_files(files.paths().to_vec(), cx)))
             .child(
                 TitleBar::new().on_close_window(cx.listener(|this, _, window, cx| {
                     if this.may_close(cx) {
@@ -3634,6 +3895,15 @@ fn section(word: &'static str, p: Palette) -> Div {
     div().px_2().pt_2().pb_1().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(p.muted).child(word)
 }
 
+/// A word that says on hover what it means.
+fn explained(id: &'static str, word: &'static str, why: &'static str) -> Stateful<Div> {
+    div().id(id).tooltip(tip(why)).child(word)
+}
+
+fn tip(words: &'static str) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
+    move |window, cx| Tooltip::new(words).build(window, cx)
+}
+
 fn icon_button(id: impl Into<gpui::ElementId>, path: &'static str, word: impl Into<SharedString>, p: Palette) -> Stateful<Div> {
     let word = word.into();
     div()
@@ -3649,6 +3919,21 @@ fn icon_button(id: impl Into<gpui::ElementId>, path: &'static str, word: impl In
         .hover(move |s| s.bg(p.hover))
         .tooltip(move |window, cx| Tooltip::new(word.clone()).build(window, cx))
         .child(icon(path, 16., p.muted))
+}
+
+/// Opens Steam's page in the software store, or in the browser when no store takes such links.
+fn steam_button(p: Palette, cx: &mut Context<Manager>) -> Stateful<Div> {
+    pill("get-steam", t("get_steam"), Look::Main, true, p).on_click(cx.listener(|_, _, _, cx| {
+        let store = cx.background_spawn(async {
+            let answer = std::process::Command::new("xdg-mime").args(["query", "default", "x-scheme-handler/appstream"]).output();
+            answer.is_ok_and(|answer| !answer.stdout.trim_ascii().is_empty())
+        });
+        cx.spawn(async move |_, cx| {
+            let page = if store.await { "appstream://com.valvesoftware.Steam" } else { "https://flathub.org/apps/com.valvesoftware.Steam" };
+            cx.update(|cx| cx.open_url(page));
+        })
+        .detach();
+    }))
 }
 
 fn empty_state(words: &'static str, button: Option<Stateful<Div>>, p: Palette) -> impl IntoElement {
@@ -3875,6 +4160,23 @@ mod tests {
             assert_eq!(page_named(&page_name(view, place)), (view, place));
         }
         assert_eq!(page_named("source:gone"), (View::Tools, Place::Overview));
+    }
+
+    #[test]
+    fn undo_brings_back_the_old_setup() {
+        let game = Game {
+            app_id: 7,
+            tool: Some("GE-Proton9-1".into()),
+            settings: serde_json::json!({"wine": {"dxvk": true}}),
+            ..Default::default()
+        };
+        let undo = |change| undo_of(&change, std::slice::from_ref(&game), Some(&"Default".to_string()));
+        assert!(matches!(undo(Change::Tool(7, None)), Some(Change::Tool(7, Some(tool))) if tool == "GE-Proton9-1"));
+        assert!(matches!(undo(Change::Tool(0, None)), Some(Change::Tool(0, Some(tool))) if tool == "Default"));
+        assert!(matches!(undo(Change::LaunchOptions(7, Some("x".into()))), Some(Change::LaunchOptions(7, None))));
+        let setting = undo(Change::Setting(7, "wine", "dxvk", serde_json::Value::Null));
+        assert!(matches!(setting, Some(Change::Setting(7, "wine", "dxvk", value)) if value == true));
+        assert!(undo(Change::Tool(8, None)).is_none() && undo(Change::Remove("x".into())).is_none());
     }
 
     #[test]

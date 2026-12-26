@@ -244,6 +244,9 @@ impl Manager {
             .ok();
         })
         .detach();
+        if !self.settings.advanced {
+            self.open_page(Page::Help, window, cx);
+        }
         cx.notify();
     }
 
@@ -431,7 +434,7 @@ impl Manager {
         editor.can_replace = self.games.iter().find(|game| game.app_id == app_id).is_some_and(|game| cleanup::can_replace(game, &self.games));
         match history::snapshots(&launcher, app_id) {
             Ok(snapshots) => editor.snapshots = snapshots,
-            Err(e) => self.fail("load_failed", e),
+            Err(e) => self.fail("read_failed", e),
         }
         if launcher.kind != Kind::Steam {
             return;
@@ -447,7 +450,7 @@ impl Manager {
                 };
                 match read {
                     Ok(log) => editor.log = Some(log),
-                    Err(e) => this.fail("load_failed", e),
+                    Err(e) => this.fail("read_failed", e),
                 }
                 cx.notify();
             })
@@ -878,7 +881,13 @@ impl Manager {
         };
         let switches = SWITCHES.iter().enumerate().map(|(nth, (name, section, key))| {
             let values = vec![("setting_default", Value::Null), ("setting_on", true.into()), ("setting_off", false.into())];
-            setting_row(*name, choices(nth, section, key, values, cx), p)
+            let word = match *name {
+                "DXVK" => explained(name, name, t("what_dxvk")).into_any_element(),
+                "VKD3D" => explained(name, name, t("what_vkd3d")).into_any_element(),
+                "Gamescope" => explained(name, name, t("what_gamescope")).into_any_element(),
+                _ => name.into_any_element(),
+            };
+            setting_row(word, choices(nth, section, key, values, cx), p)
         });
         let switches: Vec<_> = switches.collect();
         let modes = [("setting_default", Value::Null)].into_iter().chain(WINDOW_MODES.map(|(word, flag)| (word, flag.into())));
@@ -918,7 +927,30 @@ impl Manager {
                         .flex_col()
                         .gap_2()
                         .when(causes.is_empty(), |list| list.child(hint(t("log_unknown"), p)))
-                        .children(causes.iter().map(|(key, library)| div().text_size(px(13.)).child(t(key).replace("{}", library))))
+                        .children(causes.iter().map(|(key, library)| {
+                            let fix = match *key {
+                                "log_prefix" => {
+                                    let ready = cleanup::can_back_up(game) && editor.can_replace && !self.tidying;
+                                    let (name, prefix) = (game.name.clone(), game.prefix.clone());
+                                    Some(pill("fix-prefix", t("fix_prefix"), Look::Main, ready, p).when(ready, |b| {
+                                        b.on_click(cx.listener(move |this, _, _, cx| {
+                                            let (name, prefix) = (name.clone(), prefix.clone());
+                                            // The reset runs only once the backup is whole.
+                                            let job = move || cleanup::back_up(&name, &prefix).and_then(|kept| cleanup::reset(&prefix).map(|()| kept));
+                                            this.tidy(job, |this, kept| this.say(format!("{}: {}", t("prefix_fixed"), kept.display())), cx);
+                                        }))
+                                    }))
+                                }
+                                "log_vulkan" => Some(pill("fix-vulkan", t("system"), Look::Main, true, p).on_click(cx.listener(|this, _, _, cx| {
+                                    this.editor = None;
+                                    this.view = View::System;
+                                    cx.notify();
+                                }))),
+                                _ => None,
+                            };
+                            let words = div().flex_1().min_w_0().child(t(key).replace("{}", library));
+                            div().flex().items_center().gap_2().text_size(px(13.)).child(words).children(fix)
+                        }))
                         .child({
                             let list = uniform_list("log", shown.len(), move |range, _, _| {
                                 range.map(|nth| div().h(px(16.)).whitespace_nowrap().child(shown[nth].clone())).collect::<Vec<_>>()
@@ -1029,7 +1061,7 @@ impl Manager {
                 page.child(card(p).child(div().px_4().py_3().child(t("snapshots"))).children(earlier))
             })
             .child(card(p).child(setting_row(div().flex_1().min_w_0().child(t("run_program")).child(hint(t("run_hint"), p)), run, p)))
-            .child(card(p).child(setting_row(div().flex_1().min_w_0().child(t("prefix_label")).child(hint(t("saves_warning"), p)), buttons, p)))
+            .child(card(p).child(setting_row(div().flex_1().min_w_0().child(explained("why-prefix", t("prefix_label"), t("what_prefix"))).child(hint(t("saves_warning"), p)), buttons, p)))
             .when(!backups.is_empty(), |page| page.child(card(p).child(div().px_4().py_3().child(t("backups"))).children(backups)))
     }
 
@@ -1148,7 +1180,7 @@ impl Manager {
                             true => panel.child(hint(t("replaces_options"), p)),
                             false => panel,
                         })
-                        .child(tabs)
+                        .when(self.settings.advanced, |panel| panel.child(tabs))
                         .when(editor.page == Page::Options, |panel| {
                             panel.child(
                                 Input::new(&editor.search)
@@ -1172,8 +1204,11 @@ impl Manager {
                                 )
                             })))
                         })
-                        .child(Input::new(&self.launch_input).h(px(34.)).rounded(px(8.)).bg(p.field))
-                        .child(hint(format!("{}: {}", t("command_preview"), options::preview(&draft, &name)), p))
+                        .when(self.settings.advanced, |panel| {
+                            panel
+                                .child(Input::new(&self.launch_input).h(px(34.)).rounded(px(8.)).bg(p.field))
+                                .child(hint(format!("{}: {}", t("command_preview"), options::preview(&draft, &name)), p))
+                        })
                         .children(self.notice.as_ref().map(|notice| {
                             let colour = if notice.error { p.warning } else { p.success };
                             div().text_size(px(12.)).text_color(colour).child(notice.text.clone())
