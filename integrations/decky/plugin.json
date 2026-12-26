@@ -1,0 +1,10 @@
+{
+  "name": "Proton Manager",
+  "author": "pranavo72bex",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["proton", "updates"],
+    "description": "Finds and installs updates for Proton Manager's compatibility tools in Gaming Mode."
+  }
+}

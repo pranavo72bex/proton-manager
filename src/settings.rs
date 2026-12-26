@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::{proton::Result, store};
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -40,6 +42,12 @@ pub struct Settings {
     /// Check for newer releases when the app starts.
     #[serde(default = "yes")]
     pub check_updates_on_start: bool,
+    /// Install newer releases of the installed tools without asking.
+    #[serde(default)]
+    pub auto_update: bool,
+    /// Show only the icons of the side panel.
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
     /// Optional GitHub token, for a higher API limit.
     #[serde(default)]
     pub github_token: String,
@@ -55,6 +63,18 @@ pub struct Settings {
     /// The launcher shown last.
     #[serde(default)]
     pub launcher: String,
+    /// Tool folders that the user added.
+    #[serde(default)]
+    pub custom_folders: Vec<PathBuf>,
+    /// The page shown last.
+    #[serde(default)]
+    pub page: String,
+    /// Show ProtonDB ratings and anti-cheat status; this sends app IDs to ProtonDB.
+    #[serde(default)]
+    pub badges: bool,
+    /// Close this app after it asked a launcher to start a game.
+    #[serde(default)]
+    pub close_after_start: bool,
 }
 
 impl Default for Settings {
@@ -66,40 +86,33 @@ impl Default for Settings {
             show_niche: false,
             show_legacy: false,
             check_updates_on_start: true,
+            auto_update: false,
+            sidebar_collapsed: false,
             github_token: String::new(),
             proxy: String::new(),
             github_mirror: String::new(),
             download_limit_kb: 0,
             launcher: String::new(),
+            custom_folders: Vec::new(),
+            page: String::new(),
+            badges: false,
+            close_after_start: false,
         }
     }
 }
 
 impl Settings {
     fn path() -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::home_dir().map(|home| home.join(".config")))?;
-        Some(base.join("proton-manager/settings.json"))
+        Some(crate::launcher::xdg("XDG_CONFIG_HOME", ".config")?.join("proton-manager/settings.json"))
     }
 
-    pub fn load() -> Self {
-        Self::path()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+    /// The settings, and what is wrong with the file when they are only the defaults.
+    pub fn load() -> (Self, Option<String>) {
+        Self::path().map(|path| store::load(&path)).unwrap_or_default()
     }
 
-    pub fn save(&self) {
-        let Some(path) = Self::path() else {
-            return;
-        };
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, text);
-        }
+    pub fn save(&self) -> Result<()> {
+        store::save(&Self::path().ok_or("no home folder")?, self)
     }
 }
 

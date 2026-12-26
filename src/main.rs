@@ -1,12 +1,30 @@
 #[cfg(not(target_os = "linux"))]
 compile_error!("Proton Manager runs on Linux only");
 
+mod download;
+mod cleanup;
 mod cli;
+mod compat;
+mod folders;
+mod gamepad;
+mod help;
+mod history;
 mod i18n;
 mod launcher;
+mod library;
+mod lsfg;
+mod lutris;
+mod options;
+mod optiscaler;
 mod proton;
+mod runner;
 mod settings;
+mod shortcuts;
+mod status;
+mod store;
+mod system;
 mod theme;
+mod tinkergame;
 mod ui;
 
 use std::borrow::Cow;
@@ -30,8 +48,9 @@ macro_rules! icons {
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(icons!(path,
-            "close" "details" "kind-apps" "kind-archives" "place-all" "place-finished"
-            "place-games" "place-settings" "search"
+            "close" "details" "kind-apps" "kind-archives" "launcher-bottles" "launcher-faugus" "launcher-heroic"
+            "launcher-lutris" "launcher-protonautogen" "launcher-steam" "launcher-winezgui" "place-all" "place-finished"
+            "place-games" "place-settings" "refresh" "search" "sidebar-close" "sidebar-open"
             "window-close" "window-maximize" "window-minimize" "window-restore"
         )
         .map(Cow::Borrowed))
@@ -55,7 +74,7 @@ fn main() {
         gpui_component::init(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(1060.), px(680.)), cx)),
-            window_min_size: Some(size(px(720.), px(400.))),
+            window_min_size: Some(size(px(720.), px(480.))),
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some("proton-manager".into()),
             ..TitleBar::window_options()
@@ -63,6 +82,8 @@ fn main() {
         let opened = cx.open_window(options, |window, cx| {
             window.set_window_title("Proton Manager");
             let manager = cx.new(|cx| ui::Manager::new(window, cx));
+            let asked = manager.clone();
+            window.on_window_should_close(cx, move |_, cx| asked.update(cx, |manager, cx| manager.may_close(cx)));
             let closing = manager.clone();
             cx.on_window_closed(move |cx, _| {
                 closing.update(cx, |manager, _| manager.stop());

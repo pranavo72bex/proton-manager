@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write # for the signature
 
 jobs:
   build-appimage:
@@ -20,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfuse2
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
 
       - name: Test
         run: cargo test --workspace --locked
@@ -29,14 +30,22 @@ jobs:
         run: cargo build --release --locked
 
       - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage
           ./linuxdeploy-x86_64.AppImage --appdir AppDir \
             --executable target/release/proton-manager \
             --desktop-file assets/proton-manager.desktop \
-            --icon-file assets/logo.png --icon-filename proton-manager \
-            --output appimage
+            --icon-file assets/logo.png --icon-filename proton-manager
+          cp assets/logo.png AppDir/.DirIcon
+          # Packs with DwarFS and a runtime that also starts without FUSE.
+          wget -q -O appimagetool https://github.com/pkgforge-dev/appimagetool/releases/download/0.7.1/appimagetool-full-x86_64-linux
+          echo "072f5650fd6bc480f33598cddb1ac96a4676f41bb3f38cdef88d381ab1916d10  appimagetool" | sha256sum --check
+          chmod +x appimagetool
+          ./appimagetool AppDir --name "Proton_Manager-$(git rev-parse --short HEAD)-x86_64.AppImage"
+          ./Proton_Manager-*.AppImage --version
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
@@ -44,9 +53,27 @@ jobs:
           name: ProtonManager-AppImage
           path: Proton_Manager-*.AppImage
 
+      - name: Install cosign
+        if: github.event_name == 'push'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign checksums
+        if: github.event_name == 'push'
+        env:
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: |
+          sha256sum -- Proton_Manager-*.AppImage > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+
       - name: Create Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: Proton_Manager-*.AppImage
+          files: |
+            Proton_Manager-*.AppImage
+            SHA256SUMS
+            SHA256SUMS.sigstore.json

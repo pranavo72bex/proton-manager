@@ -178,5 +178,10 @@ impl Palette {
         theme.popover = self.sidebar.into();
         theme.tokens.popover = theme.popover.into();
         theme.popover_foreground = self.text.into();
+        // Switches: on is the accent, off a grey that shows on every card.
+        theme.primary = self.bar.into();
+        theme.tokens.primary = theme.primary.into();
+        theme.switch = Rgba { a: 0.5, ..self.muted }.into();
+        theme.tokens.switch = theme.switch.into();
     }
 }

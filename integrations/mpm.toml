@@ -1,0 +1,33 @@
+# Meta Package Manager (https://mpm.run) support. Add this to mpm's own config.toml.
+# The package ID is the tool ID of `proton-manager tools`. Removing is left out:
+# a tool can have several versions, and `proton-manager uninstall` takes one folder.
+[mpm.overrides.proton-manager]
+name = "Proton Manager"
+platforms = ["linux"]
+homepage_url = "https://github.com/pranavo72bex/proton-manager"
+cli_names = ["proton-manager"]
+version_regexes = ['proton-manager (?P<version>\S+)']
+
+[mpm.overrides.proton-manager.operations.installed]
+args = ["list", "--json"]
+format = "json"
+fields = { package_id = "tool", installed_version = "folder" }
+
+[mpm.overrides.proton-manager.operations.outdated]
+args = ["outdated", "--json"]
+format = "json"
+fields = { package_id = "tool", installed_version = "installed", latest_version = "latest" }
+
+[mpm.overrides.proton-manager.operations.search]
+args = ["search", "{query}", "--json"]
+format = "json"
+fields = { package_id = "id", name = "name" }
+
+[mpm.overrides.proton-manager.operations.install]
+args = ["install", "{package_id}"]
+
+[mpm.overrides.proton-manager.operations.upgrade_one]
+args = ["update", "{package_id}"]
+
+[mpm.overrides.proton-manager.operations.upgrade_all]
+args = ["update"]

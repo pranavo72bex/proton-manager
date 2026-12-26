@@ -57,6 +57,9 @@ impl Computer {
         let computer = Self { home, port };
         let settings = format!(r#"{{"proxy":"http://127.0.0.1:{port}"}}"#);
         computer.write(".config/proton-manager/settings.json", &settings);
+        for program in ["steam", "lutris", "heroic", "bottles"] {
+            computer.write(&format!("bin/{program}"), "");
+        }
         computer
     }
 
@@ -91,6 +94,8 @@ impl Computer {
         let output = Command::new(env!("CARGO_BIN_EXE_proton-manager"))
             .args(args)
             .env("HOME", self.home.path())
+            .env("PATH", self.path("bin"))
+            .env("XDG_DATA_DIRS", self.path("share"))
             .env_remove("XDG_DATA_HOME")
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("XDG_CACHE_HOME")
@@ -296,4 +301,38 @@ fn without_a_list_or_a_connection_it_reports_an_error() {
     let computer = Computer::new(Vec::new());
     assert!(computer.run(&["install", "proton-ge"]).unwrap_err().contains("proton-manager:"));
     assert!(computer.run(&["list"]).unwrap_err().contains("no launcher was found"));
+}
+
+#[test]
+fn commands_for_other_programs_print_json() {
+    let computer = Computer::new(Vec::new());
+    computer.releases(
+        "proton-ge",
+        &[("GE-Proton11-19", "GE-Proton11-19.tar.gz"), ("GE-Proton10-20", "GE-Proton10-20.tar.gz")],
+    );
+    computer.write(".local/share/Steam/config/config.vdf", CONFIG);
+    let old = ".local/share/Steam/compatibilitytools.d/GE-Proton10-20";
+    computer.write(&format!("{old}/compatibilitytool.vdf"), &tool_vdf("GE-Proton10-20"));
+    let json = |args: &[&str]| -> serde_json::Value {
+        serde_json::from_str(&computer.run(&[args, &["--json"]].concat()).unwrap()).unwrap()
+    };
+
+    let folder = computer.path(old);
+    assert_eq!(json(&["list"]), serde_json::json!([{ "tool": "proton-ge", "folder": "GE-Proton10-20", "path": folder }]));
+    let releases = json(&["list", "proton-ge"]);
+    assert_eq!(releases[0]["folder"], "GE-Proton11-19");
+    assert_eq!(releases[0]["url"], format!("http://127.0.0.1:{}/GE-Proton11-19.tar.gz", computer.port));
+    let update = serde_json::json!([{ "tool": "proton-ge", "installed": "GE-Proton10-20", "latest": "GE-Proton11-19" }]);
+    assert_eq!(json(&["outdated"]), update);
+    let found = json(&["search", "LUXTORPEDA"]);
+    assert_eq!((found[0]["id"].as_str(), found.as_array().unwrap().len()), (Some("luxtorpeda"), 1));
+    assert_eq!(json(&["search", "no such tool"]), serde_json::json!([]));
+
+    let cache = computer.path(".cache/proton-manager");
+    assert_eq!(json(&["cache"])["path"], cache.to_str().unwrap());
+    assert!(json(&["cache"])["size"].as_u64().unwrap() > 0);
+    computer.run(&["cache", "clear"]).unwrap();
+    assert!(!cache.join("proton-ge.json").exists());
+    assert!(folder.is_dir(), "clearing the cache must keep installed versions");
+    assert!(computer.run(&["uninstall", "x", "--json"]).is_err());
 }

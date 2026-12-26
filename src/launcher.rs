@@ -1,13 +1,18 @@
 //! The game launchers on this computer, and the folder each keeps its tools in.
 
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 use proton_core::Category;
 
-use crate::proton::{Entry, Source};
+use crate::{
+    proton::{Entry, Source},
+    tinkergame,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -17,6 +22,9 @@ pub enum Kind {
     Bottles,
     WineZgui,
     Faugus,
+    ProtonAutogen,
+    /// A tool folder that the user added.
+    Custom,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,7 +41,9 @@ impl Launcher {
     pub fn new(kind: Kind, name: &'static str, id: &'static str, root: PathBuf) -> Self {
         use Category::*;
         let dirs = match kind {
-            Kind::Steam | Kind::Faugus => vec![(Proton, root.join("compatibilitytools.d"))],
+            Kind::Steam => vec![(Proton, root.join("compatibilitytools.d"))],
+            // They use the tools of Steam, also when Steam itself is absent.
+            Kind::Faugus | Kind::ProtonAutogen => vec![(Proton, steam_tools())],
             Kind::Lutris => lutris_dirs(&root, &fs::read_to_string(lutris_config(&root)).unwrap_or_default()),
             Kind::Heroic => vec![(Proton, root.join("tools/proton")), (Wine, root.join("tools/wine"))],
             Kind::Bottles => vec![
@@ -42,6 +52,7 @@ impl Launcher {
                 (Dxvk, root.join("dxvk")),
             ],
             Kind::WineZgui => vec![(Wine, root.join("Runners"))],
+            Kind::Custom => vec![(Proton, root.clone()), (Wine, root.clone()), (Dxvk, root.clone())],
         };
         Self { kind, name, id, root, dirs }
     }
@@ -61,6 +72,8 @@ impl Launcher {
     pub fn supports(&self, source: Source) -> bool {
         match source {
             Source::Valve => self.kind == Kind::Steam,
+            // They are scripts that need the programs of the system.
+            Source::Provider(provider) if tinkergame::is_script(provider) => self.id == "steam" && !tinkergame::on_steamos(),
             Source::Provider(provider) => self.dir(provider.category).is_some(),
             Source::Other => true,
         }
@@ -77,6 +90,31 @@ impl Launcher {
         }
     }
 
+    /// True while this launcher runs and may write over edits to its files.
+    pub fn running(&self) -> bool {
+        match self.kind {
+            Kind::Steam => running("steam"),
+            Kind::Lutris => running("lutris"),
+            Kind::Faugus => runs_script("faugus"),
+            Kind::ProtonAutogen => runs_script("proton-autogen") || runs_script("proton_autogen"),
+            _ => false,
+        }
+    }
+
+    /// Whether the games of this launcher can be listed.
+    pub fn has_library(&self) -> bool {
+        !matches!(self.kind, Kind::WineZgui | Kind::Custom)
+    }
+
+    /// The name without its packaging, and the packaging.
+    pub fn packaging(&self) -> (&'static str, Option<&'static str>) {
+        match self.name.strip_suffix(')').and_then(|name| name.split_once(" (")) {
+            _ if self.kind == Kind::Custom => (self.name, None),
+            Some((name, packaging)) => (name, Some(packaging)),
+            None => (self.name, Some("Native")),
+        }
+    }
+
     /// The command that starts this Steam.
     pub fn steam_command(&self) -> &'static [&'static str] {
         match self.id {
@@ -87,8 +125,17 @@ impl Launcher {
     }
 }
 
+/// The tool folder of the native Steam, or of the Flatpak one when that is the only one.
+fn steam_tools() -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_default();
+    let native = xdg("XDG_DATA_HOME", ".local/share").unwrap_or_default().join("Steam");
+    let flatpak = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
+    let steam = if !native.is_dir() && flatpak.is_dir() { flatpak } else { native };
+    steam.join("compatibilitytools.d")
+}
+
 /// Lutris reads its old config folder while that exists, and its data folder otherwise.
-fn lutris_config(root: &Path) -> PathBuf {
+pub fn lutris_config(root: &Path) -> PathBuf {
     let old = if root.ends_with(".var/app/net.lutris.Lutris/data/lutris") {
         root.parent().and_then(Path::parent).map(|app| app.join("config/lutris"))
     } else {
@@ -125,15 +172,37 @@ fn lutris_dirs(root: &Path, config: &str) -> Vec<(Category, PathBuf)> {
     dirs
 }
 
-fn xdg(variable: &str, default: &str) -> Option<PathBuf> {
+pub fn xdg(variable: &str, default: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::home_dir().map(|home| home.join(default)))
 }
 
-/// Every launcher that has its files on this computer, Steam first.
-pub fn launchers() -> Vec<Launcher> {
+/// Every launcher installed on this computer, Steam first.
+/// The launchers that are installed, then the folders that the user added.
+pub fn launchers(custom: &[PathBuf]) -> Vec<Launcher> {
+    let mut all = installed_launchers();
+    all.extend(custom.iter().map(|root| {
+        let name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy();
+        Launcher::new(Kind::Custom, keep(&name), keep(&format!("folder:{}", root.display())), root.clone())
+    }));
+    all
+}
+
+/// Names of launchers are `'static`; each one is kept once.
+fn keep(text: &str) -> &'static str {
+    static KEPT: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    let mut kept = KEPT.lock().expect("names lock");
+    if let Some(known) = kept.get(text) {
+        return known;
+    }
+    let new = Box::leak(text.to_owned().into_boxed_str());
+    kept.insert(new);
+    new
+}
+
+fn installed_launchers() -> Vec<Launcher> {
     let (Some(home), Some(data), Some(config)) = (
         std::env::home_dir(),
         xdg("XDG_DATA_HOME", ".local/share"),
@@ -141,15 +210,35 @@ pub fn launchers() -> Vec<Launcher> {
     ) else {
         return Vec::new();
     };
-    find(&home, &data, &config)
+    let commands: Vec<PathBuf> = std::env::var_os("PATH").iter().flat_map(std::env::split_paths).collect();
+    let menus: Vec<String> = std::env::var("XDG_DATA_DIRS")
+        .unwrap_or_else(|_| "/usr/local/share:/usr/share".into())
+        .split(':')
+        .map(PathBuf::from)
+        .chain([data.clone()])
+        // Flatpak apps are launchers of their own.
+        .filter(|dir| !dir.components().any(|part| part.as_os_str() == "flatpak"))
+        .flat_map(|dir| fs::read_dir(dir.join("applications")).into_iter().flatten().flatten())
+        .filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".desktop")?.to_lowercase()))
+        .collect();
+    let flatpaks = [PathBuf::from("/var/lib/flatpak/app"), data.join("flatpak/app")];
+    find(&home, &data, &config, |program| {
+        if program.contains('.') {
+            return flatpaks.iter().any(|dir| dir.join(program).is_dir());
+        }
+        // An absolute program replaces the folder in `join`. An AppImage has only a menu entry.
+        commands.iter().any(|dir| dir.join(program).is_file()) || menus.iter().any(|menu| menu.ends_with(program))
+    })
 }
 
-fn find(home: &Path, data: &Path, config: &Path) -> Vec<Launcher> {
+/// A removed launcher leaves its files behind, so `installed` looks for its program or Flatpak ID.
+fn find(home: &Path, data: &Path, config: &Path, installed: impl Fn(&str) -> bool) -> Vec<Launcher> {
     let app = |path: &str| home.join(".var/app").join(path);
     let candidates = [
         (
             Kind::Steam,
             "Steam",
+            "steam",
             "steam",
             vec![
                 home.join(".steam/root"),
@@ -162,57 +251,109 @@ fn find(home: &Path, data: &Path, config: &Path) -> Vec<Launcher> {
             Kind::Steam,
             "Steam (Flatpak)",
             "steam-flatpak",
+            "com.valvesoftware.Steam",
             vec![
                 app("com.valvesoftware.Steam/data/Steam"),
                 app("com.valvesoftware.Steam/.local/share/Steam"),
             ],
         ),
-        (Kind::Steam, "Steam (Snap)", "steam-snap", vec![home.join("snap/steam/common/.steam/root")]),
-        (Kind::Lutris, "Lutris", "lutris", vec![data.join("lutris")]),
-        (Kind::Lutris, "Lutris (Flatpak)", "lutris-flatpak", vec![app("net.lutris.Lutris/data/lutris")]),
-        (Kind::Heroic, "Heroic", "heroic", vec![config.join("heroic")]),
+        (Kind::Steam, "Steam (Snap)", "steam-snap", "/snap/bin/steam", vec![home.join("snap/steam/common/.steam/root")]),
+        (Kind::Lutris, "Lutris", "lutris", "lutris", vec![data.join("lutris")]),
+        (Kind::Lutris, "Lutris (Flatpak)", "lutris-flatpak", "net.lutris.Lutris", vec![app("net.lutris.Lutris/data/lutris")]),
+        (Kind::Heroic, "Heroic", "heroic", "heroic", vec![config.join("heroic")]),
         (
             Kind::Heroic,
             "Heroic (Flatpak)",
             "heroic-flatpak",
+            "com.heroicgameslauncher.hgl",
             vec![app("com.heroicgameslauncher.hgl/config/heroic")],
         ),
-        (Kind::Bottles, "Bottles", "bottles", vec![data.join("bottles")]),
+        (Kind::Bottles, "Bottles", "bottles", "bottles", vec![data.join("bottles")]),
         (
             Kind::Bottles,
             "Bottles (Flatpak)",
             "bottles-flatpak",
+            "com.usebottles.bottles",
             vec![app("com.usebottles.bottles/data/bottles")],
         ),
-        (Kind::WineZgui, "WineZGUI", "winezgui", vec![data.join("winezgui")]),
+        (Kind::WineZgui, "WineZGUI", "winezgui", "winezgui", vec![data.join("winezgui")]),
         (
             Kind::WineZgui,
             "WineZGUI (Flatpak)",
             "winezgui-flatpak",
+            "io.github.fastrizwaan.WineZGUI",
             vec![app("io.github.fastrizwaan.WineZGUI/data/winezgui")],
         ),
+        (
+            Kind::Faugus,
+            "Faugus",
+            "faugus",
+            "faugus-launcher",
+            // Its first versions kept everything in the config folder.
+            vec![data.join("faugus-launcher"), config.join("faugus-launcher")],
+        ),
+        (
+            Kind::Faugus,
+            "Faugus (Flatpak)",
+            "faugus-flatpak",
+            "io.github.Faugus.faugus-launcher",
+            vec![
+                app("io.github.Faugus.faugus-launcher/data/faugus-launcher"),
+                app("io.github.Faugus.faugus-launcher/config/faugus-launcher"),
+            ],
+        ),
+        (
+            Kind::ProtonAutogen,
+            "Proton-Autogen",
+            "proton-autogen",
+            "proton-autogen",
+            vec![home.join(".config/proton-autogen")],
+        ),
     ];
-    let mut found: Vec<Launcher> = candidates
+    let mut seen = Vec::new();
+    candidates
         .into_iter()
-        .filter_map(|(kind, name, id, roots)| {
+        .filter(|(_, _, _, program, _)| installed(program))
+        .filter_map(|(kind, name, id, _, roots)| {
             let root = roots.into_iter().find(|root| root.is_dir())?;
             Some(Launcher::new(kind, name, id, fs::canonicalize(&root).unwrap_or(root)))
         })
-        .collect();
-    // Faugus uses the tools of the native Steam, also when Steam itself is absent.
-    if config.join("faugus-launcher").is_dir() || data.join("faugus-launcher").is_dir() {
-        found.push(Launcher::new(Kind::Faugus, "Faugus", "faugus", data.join("Steam")));
-    }
-    found
+        // A link can make two installs of a launcher share one folder.
+        .filter(|launcher| {
+            let place = (launcher.kind, launcher.root.clone());
+            let new = !seen.contains(&place);
+            if new {
+                seen.push(place);
+            }
+            new
+        })
+        .collect()
 }
 
-/// True while any Steam client runs. It rewrites its config files when it closes.
+/// True while a program, or a Python script or module, with such a name runs.
+fn runs_script(name: &str) -> bool {
+    fs::read_dir("/proc").is_ok_and(|entries| {
+        entries.flatten().any(|entry| fs::read(entry.path().join("cmdline")).is_ok_and(|line| is_script(&line, name)))
+    })
+}
+
+fn is_script(command: &[u8], name: &str) -> bool {
+    let mut parts = command.split(|byte| *byte == 0).map(String::from_utf8_lossy);
+    let mut next = || parts.next().map(|part| part.rsplit('/').next().unwrap_or_default().to_owned()).unwrap_or_default();
+    let program = next();
+    if !program.starts_with("python") && !matches!(program.as_str(), "sh" | "bash" | "env") {
+        return program.starts_with(name);
+    }
+    let script = next();
+    if script == "-m" { next().starts_with(name) } else { script.starts_with(name) }
+}
+
 // shortcut: does not tell two running Steam installs apart, match the process root if that is ever reported.
-pub fn steam_running() -> bool {
+fn running(program: &str) -> bool {
     fs::read_dir("/proc").is_ok_and(|entries| {
         entries.flatten().any(|entry| {
             entry.file_name().to_string_lossy().starts_with(|c: char| c.is_ascii_digit())
-                && fs::read_to_string(entry.path().join("comm")).is_ok_and(|name| name.trim() == "steam")
+                && fs::read_to_string(entry.path().join("comm")).is_ok_and(|name| name.trim() == program)
         })
     })
 }
@@ -222,25 +363,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_added_folder_lists_only_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("wine-10/bin")).unwrap();
+        fs::write(dir.path().join("wine-10/bin/wine"), "").unwrap();
+        fs::create_dir(dir.path().join("Documents")).unwrap();
+        let folder = launchers(&[dir.path().to_owned()]).pop().unwrap();
+        assert_eq!((folder.kind, folder.packaging().1, folder.has_library()), (Kind::Custom, None, false));
+        assert_eq!(crate::proton::Installed::read(&folder).unwrap().folders, [dir.path().join("wine-10")]);
+        assert!(crate::proton::uninstall(&folder, &dir.path().join("Documents")).is_err());
+        assert!(dir.path().join("Documents").exists());
+        crate::proton::uninstall(&folder, &dir.path().join("wine-10")).unwrap();
+        assert!(!dir.path().join("wine-10").exists());
+    }
+
+    #[test]
+    fn names_the_packaging() {
+        let steam = |name| Launcher::new(Kind::Steam, name, "steam", "/none".into()).packaging();
+        assert_eq!(steam("Steam (Flatpak)"), ("Steam", Some("Flatpak")));
+        assert_eq!(steam("Steam"), ("Steam", Some("Native")));
+    }
+
+    #[test]
     fn finds_launchers_and_their_tool_folders() {
         let home = tempfile::tempdir().unwrap();
         let (data, config) = (home.path().join(".local/share"), home.path().join(".config"));
-        assert!(find(home.path(), &data, &config).is_empty());
+        assert!(find(home.path(), &data, &config, |_| true).is_empty());
         for dir in [
             ".local/share/Steam",
             ".var/app/com.valvesoftware.Steam/data/Steam",
             ".local/share/bottles",
             ".config/heroic",
+            ".var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher",
+            ".config/proton-autogen",
         ] {
             fs::create_dir_all(home.path().join(dir)).unwrap();
         }
-        let found = find(home.path(), &data, &config);
+        let found = find(home.path(), &data, &config, |_| true);
         let ids: Vec<_> = found.iter().map(|launcher| launcher.id).collect();
-        assert_eq!(ids, ["steam", "steam-flatpak", "heroic", "bottles"]);
+        assert_eq!(ids, ["steam", "steam-flatpak", "heroic", "bottles", "faugus-flatpak", "proton-autogen"]);
         assert!(found[0].dir(Category::Proton).unwrap().ends_with("Steam/compatibilitytools.d"));
         assert_eq!(found[0].dir(Category::Dxvk), None);
         assert_eq!(found[2].dirs().len(), 2);
         assert_eq!(found[3].dirs().len(), 2, "Proton and Wine share one folder");
+        assert!(found[4].dir(Category::Proton).unwrap().ends_with("compatibilitytools.d"));
+        let found = find(home.path(), &data, &config, |program| program == "steam");
+        assert_eq!(found.len(), 1, "files of removed launchers do not count");
+
+        let flatpak = home.path().join(".var/app/com.valvesoftware.Steam/data/Steam");
+        fs::remove_dir(&flatpak).unwrap();
+        std::os::unix::fs::symlink(data.join("Steam"), &flatpak).unwrap();
+        let steams = find(home.path(), &data, &config, |_| true).into_iter().filter(|launcher| launcher.kind == Kind::Steam);
+        assert_eq!(steams.map(|launcher| launcher.id).collect::<Vec<_>>(), ["steam"], "one entry per folder");
+    }
+
+    #[test]
+    fn recognises_a_running_script() {
+        assert!(is_script(b"/usr/bin/python3\0-m\0faugus.launcher\0", "faugus"));
+        assert!(is_script(b"python3.13\0/usr/bin/faugus-launcher\0", "faugus"));
+        assert!(!is_script(b"proton-manager\0--launcher\0faugus\0", "faugus"));
+        assert!(!is_script(b"vim\0faugus.py\0", "faugus"));
     }
 
     #[test]

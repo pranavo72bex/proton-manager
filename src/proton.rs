@@ -1,10 +1,10 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     io::Read,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
@@ -14,8 +14,11 @@ use proton_core::{escape_vdf, quoted, unescape_vdf, Api, Asset, Category, Provid
 use serde::Deserialize;
 
 use crate::{
+    download, folders,
     launcher::{Kind, Launcher},
+    library, lutris,
     settings::Settings,
+    shortcuts, store, tinkergame,
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -78,6 +81,10 @@ pub struct Entry {
     pub folder: String,
     pub size: Option<u64>,
     pub origin: Origin,
+    /// Checksum of the archive, when the host states it.
+    pub sha256: Option<String>,
+    /// A release file with checksums, and the name of the archive in it.
+    pub sums: Option<(String, String)>,
     /// True for a preview (prerelease) build.
     pub preview: bool,
 }
@@ -91,6 +98,8 @@ pub fn valve() -> Vec<Entry> {
             folder: name.into(),
             size: None,
             origin: Origin::Steam(id),
+            sha256: None,
+            sums: None,
             preview: false,
         })
         .collect()
@@ -143,6 +152,8 @@ struct WireAsset {
     size: u64,
     #[serde(default, alias = "direct_asset_url", deserialize_with = "empty_if_null")]
     browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 /// Network options from Settings.
@@ -183,7 +194,7 @@ pub fn download_url(url: &str, mirror: Option<&str>) -> String {
     format!("{}/{url}", mirror.trim_end_matches('/'))
 }
 
-fn agent(net: &Net) -> ureq::Agent {
+pub fn agent(net: &Net) -> ureq::Agent {
     let mut config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
@@ -195,27 +206,41 @@ fn agent(net: &Net) -> ureq::Agent {
     config.build().into()
 }
 
-fn cache_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|home| home.join(".cache")))?;
-    Some(base.join("proton-manager"))
+pub fn cache_dir() -> Option<PathBuf> {
+    Some(crate::launcher::xdg("XDG_CACHE_HOME", ".cache")?.join("proton-manager"))
 }
 
 fn cache_path(dir: &Path, provider: &Provider) -> PathBuf {
     dir.join(format!("{}.json", provider.id))
 }
 
-fn save_cache(dir: &Path, provider: &Provider, text: &str) -> io::Result<()> {
+fn save_cache(dir: &Path, provider: &Provider, list: &Answer) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    fs::write(cache_path(dir, provider), text)
+    let path = cache_path(dir, provider);
+    let tag = path.with_extension("etag");
+    // A tag must never stand beside the list of another answer.
+    match fs::remove_file(&tag) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => fs::write(path, &list.text)?,
+    }
+    list.etag.as_ref().map_or(Ok(()), |etag| fs::write(tag, etag))
 }
 
 fn load_cache(dir: &Path, provider: &Provider) -> Option<String> {
     fs::read_to_string(cache_path(dir, provider)).ok()
 }
 
-/// Removes cached release lists from the cache folder.
+/// The bytes in a folder; what cannot be read counts as nothing.
+pub fn size_of(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.metadata().ok().map(|meta| if meta.is_dir() { size_of(&entry.path()) } else { meta.len() }))
+        .sum()
+}
+
+/// Removes cached release lists and unfinished downloads from the cache folder.
 pub fn clear_cache() -> Result<()> {
     let Some(dir) = cache_dir() else {
         return Ok(());
@@ -237,20 +262,112 @@ pub fn clear_cache() -> Result<()> {
     }
 }
 
-fn fetch_releases(provider: &'static Provider, net: &Net) -> Result<String> {
+/// `None` when the list is still the one with this tag.
+fn fetch_releases(provider: &'static Provider, net: &Net, etag: Option<&str>) -> Result<Option<Answer>> {
+    let query = match provider.api {
+        Api::Actions(_) => "per_page=30&status=success&branch=master",
+        _ => "per_page=100&page=1",
+    };
+    ask(provider, &format!("{}?{query}", provider.api.endpoint()), net, etag)
+}
+
+/// One release by its tag, for those too old for the release list.
+pub fn release(provider: &'static Provider, tag: &str, net: &Net) -> Result<Entry> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+');
+    if !proton_core::is_component(tag) || !tag.chars().all(plain) {
+        return Err(format!("not a version name: {tag}").into());
+    }
+    let list = provider.api.endpoint();
+    let url = match provider.api {
+        Api::GitHub(_) | Api::Forgejo(_) => format!("{list}/tags/{tag}"),
+        Api::GitLab(_) => format!("{list}/{tag}"),
+        Api::Actions(_) => return Err(format!("no version {tag}").into()),
+    };
+    let answer = ask(provider, &url, net, None).map_err(|e| format!("no version {tag} ({e})"))?;
+    let text = answer.ok_or("the server sent no answer")?.text;
+    let entry = parse_releases(provider, &format!("[{text}]"))?.pop();
+    entry.ok_or_else(|| format!("{tag} has no archive for this computer").into())
+}
+
+struct Answer {
+    text: String,
+    etag: Option<String>,
+}
+
+fn ask(provider: &Provider, url: &str, net: &Net, etag: Option<&str>) -> Result<Option<Answer>> {
     let mut request = agent(net)
-        .get(format!("{}?per_page=100&page=1", provider.api.endpoint()))
+        .get(url)
         .header("Accept", "application/vnd.github.v3+json");
-    let github = matches!(provider.api, Api::GitHub(_));
+    let github = matches!(provider.api, Api::GitHub(_) | Api::Actions(_));
     if let Some(token) = net.token.as_deref().map(str::trim).filter(|value| github && !value.is_empty()) {
         request = request.header("Authorization", &format!("Bearer {token}"));
     }
-    Ok(request.call()?.body_mut().read_to_string()?)
+    if let Some(etag) = etag {
+        request = request.header("If-None-Match", etag);
+    }
+    let mut response = match request.call() {
+        Err(ureq::Error::StatusCode(403 | 429)) if github => return Err(crate::i18n::t("github_limit").into()),
+        response => response?,
+    };
+    if response.status() == 304 {
+        return Ok(None);
+    }
+    let etag = response.headers().get("etag").and_then(|tag| tag.to_str().ok()).map(str::to_owned);
+    Ok(Some(Answer { text: response.body_mut().read_to_string()?, etag }))
 }
 
 fn parse_releases(provider: &'static Provider, text: &str) -> Result<Vec<Entry>> {
-    let releases: Vec<Release> = serde_json::from_str(text)?;
+    let releases = match provider.api {
+        Api::Actions(_) => action_releases(provider, serde_json::from_str(text)?),
+        _ => serde_json::from_str(text)?,
+    };
     Ok(tools(provider, releases))
+}
+
+#[derive(Deserialize)]
+struct Runs {
+    workflow_runs: Vec<Run>,
+}
+
+#[derive(Deserialize)]
+struct Run {
+    id: u64,
+    run_number: u64,
+    head_sha: String,
+    head_branch: Option<String>,
+    event: String,
+    conclusion: Option<String>,
+}
+
+/// The newest builds of a workflow, as releases. GitHub gives artifacts only to
+/// signed-in users, so nightly.link serves them. GitHub deletes them after a while.
+fn action_releases(provider: &'static Provider, runs: Runs) -> Vec<Release> {
+    runs.workflow_runs
+        .into_iter()
+        // A pull request from a fork can also come from a branch called master.
+        .filter(|run| {
+            matches!(run.event.as_str(), "push" | "schedule" | "workflow_dispatch")
+                && run.head_branch.as_deref() == Some("master")
+                && run.conclusion.as_deref() == Some("success")
+        })
+        .take(5)
+        .map(|run| {
+            let name = format!("{}.zip", provider.variants[0].format.replace("$sha", &run.head_sha));
+            let project = provider.repository.replace("https://github.com/", "https://nightly.link/");
+            Release {
+                tag_name: run.run_number.to_string(),
+                body: String::new(),
+                prerelease: false,
+                draft: false,
+                assets: WireAssets::Files(vec![WireAsset {
+                    browser_download_url: format!("{project}/actions/runs/{}/{name}", run.id),
+                    name,
+                    size: 0,
+                    digest: None,
+                }]),
+            }
+        })
+        .collect()
 }
 
 /// How long a release list is used without asking the host again.
@@ -262,9 +379,23 @@ pub fn feeds() -> Vec<&'static Provider> {
     PROVIDERS.iter().filter(|provider| seen.insert(provider.api.endpoint())).collect()
 }
 
+/// The release lists on this computer, however old, without asking the network.
+pub fn cached_releases() -> Vec<Entry> {
+    let Some(dir) = cache_dir() else { return Vec::new() };
+    PROVIDERS
+        .iter()
+        .filter_map(|provider| {
+            let feed = feeds().into_iter().find(|feed| feed.api.endpoint() == provider.api.endpoint())?;
+            parse_releases(provider, &load_cache(&dir, feed)?).ok()
+        })
+        .flatten()
+        .collect()
+}
+
 /// Reads a release list, for every provider that shares it. A recent list comes
-/// from the cache unless `fresh`; a network error also falls back to the cache.
-pub fn releases(feed: &'static Provider, net: &Net, fresh: bool) -> Result<Vec<Entry>> {
+/// from the cache unless `fresh`. When a new list cannot be loaded, the saved one
+/// comes with the reason.
+pub fn releases(feed: &'static Provider, net: &Net, fresh: bool) -> Result<(Vec<Entry>, Option<String>)> {
     let parse = |text: &str| -> Result<Vec<Entry>> {
         let mut entries = Vec::new();
         for provider in PROVIDERS.iter().filter(|p| p.api.endpoint() == feed.api.endpoint()) {
@@ -280,20 +411,31 @@ pub fn releases(feed: &'static Provider, net: &Net, fresh: bool) -> Result<Vec<E
         .is_some_and(|age| age < CACHE_TIME);
     if recent && !fresh
         && let Some(entries) = cached().and_then(|text| parse(&text).ok()) {
-            return Ok(entries);
+            return Ok((entries, None));
         }
-    match fetch_releases(feed, net) {
-        Ok(text) => {
-            let entries = parse(&text)?;
+    let saved = cached().and_then(|text| parse(&text).ok());
+    let path = dir.as_ref().map(|dir| cache_path(dir, feed));
+    let etag = path.as_ref().filter(|_| saved.is_some()).and_then(|path| fs::read_to_string(path.with_extension("etag")).ok());
+    let loaded = fetch_releases(feed, net, etag.as_deref()).and_then(|answer| match answer {
+        Some(list) => {
+            let entries = parse(&list.text)?;
             if let Some(dir) = &dir {
-                let _ = save_cache(dir, feed, &text);
+                let _ = save_cache(dir, feed, &list);
             }
-            Ok(entries)
+            Ok(Some(entries))
         }
-        Err(e) => match cached() {
-            Some(text) => parse(&text).map_err(|_| e),
-            None => Err(e),
-        },
+        None => {
+            // The saved list counts as new again.
+            let file = path.as_ref().map(|path| fs::File::options().append(true).open(path));
+            let _ = file.map(|file| file.and_then(|file| file.set_modified(std::time::SystemTime::now())));
+            Ok(None)
+        }
+    });
+    match (loaded, saved) {
+        (Ok(Some(entries)), _) | (Ok(None), Some(entries)) => Ok((entries, None)),
+        (Ok(None), None) => Err("the server sent no list".into()),
+        (Err(e), Some(entries)) => Ok((entries, Some(e.to_string()))),
+        (Err(e), None) => Err(e),
     }
 }
 
@@ -306,7 +448,21 @@ fn tools(provider: &'static Provider, releases: Vec<Release>) -> Vec<Entry> {
                 return None;
             }
             let (WireAssets::Files(files) | WireAssets::GitLab { links: files }) = release.assets;
-            let assets: Vec<Asset> = files
+            let sums: HashMap<String, String> = files
+                .iter()
+                .filter_map(|file| Some((file.browser_download_url.clone(), file.digest.as_deref()?.strip_prefix("sha256:")?.to_owned())))
+                .collect();
+            let sums_file = |archive: &str| {
+                let fits = |file: &&WireAsset| {
+                    let name = file.name.to_lowercase();
+                    let own = name.strip_prefix(&archive.to_lowercase()).is_some_and(|rest| matches!(rest, ".sha256" | ".sha256sum"));
+                    own || matches!(name.as_str(), "sha256sums" | "sha256sums.txt" | "sha256sum.txt")
+                };
+                files.iter().find(fits).map(|file| (file.browser_download_url.clone(), archive.to_owned()))
+            };
+            let sums_files: HashMap<String, (String, String)> =
+                files.iter().filter_map(|file| Some((file.browser_download_url.clone(), sums_file(&file.name)?))).collect();
+            let mut assets: Vec<Asset> = files
                 .into_iter()
                 .filter(|asset| {
                     !asset.name.is_empty()
@@ -319,6 +475,9 @@ fn tools(provider: &'static Provider, releases: Vec<Release>) -> Vec<Entry> {
                     size: asset.size,
                 })
                 .collect();
+            if let Some(url) = tinkergame::source_url(provider, &release.tag_name) {
+                assets = vec![Asset { name: format!("{}.zip", provider.id), url, size: 0 }];
+            }
             let tool = proton_core::compose(
                 provider,
                 &release.tag_name,
@@ -339,9 +498,13 @@ fn tools(provider: &'static Provider, releases: Vec<Release>) -> Vec<Entry> {
                 folder: tool.folder,
                 // GitLab does not state sizes.
                 size: Some(tool.size).filter(|size| *size > 0),
+                sha256: sums.get(&tool.url).cloned(),
+                sums: sums_files.get(&tool.url).cloned(),
                 origin: Origin::Url(tool.url),
-                // Wine builds do not flag release candidates.
-                preview: release.prerelease || release.tag_name.contains("-rc"),
+                // Wine builds do not flag release candidates, and workflows flag nothing.
+                preview: release.prerelease
+                    || release.tag_name.contains("-rc")
+                    || (matches!(provider.api, Api::Actions(_)) && provider.category != Category::Proton),
             })
         })
         .collect()
@@ -353,12 +516,15 @@ impl Entry {
         let Origin::Url(url) = &self.origin else {
             return None;
         };
+        if let Some(run) = url.strip_prefix("https://nightly.link/") {
+            return Some(format!("https://github.com/{}", run.rsplit_once('/')?.0));
+        }
         let (project, file) = url.split_once("/releases/download/")?;
         Some(format!("{project}/releases/tag/{}", file.rsplit_once('/')?.0))
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Installed {
     pub folders: Vec<PathBuf>,
     apps: HashSet<u32>,
@@ -374,7 +540,9 @@ impl Installed {
                     for entry in entries {
                         let path = entry?.path();
                         // Follows symlinks: some launchers link a tool folder in.
-                        if path.is_dir() && !folder_name(&path).starts_with(STAGING) {
+                        // An added folder can hold anything, and what is listed can be removed.
+                        let tool = launcher.kind != Kind::Custom || folders::is_whole(&path).is_some();
+                        if tool && path.is_dir() && !folder_name(&path).starts_with(STAGING) {
                             folders.push(path);
                         }
                     }
@@ -439,6 +607,8 @@ impl Installed {
                     folder,
                     size: None,
                     origin: Origin::Folder(path.clone()),
+                    sha256: None,
+                    sums: None,
                     preview: known.is_some_and(|entry| entry.preview),
                 }
             }))
@@ -491,8 +661,8 @@ fn fully_installed(manifest: &str) -> bool {
         .is_some_and(|flags| flags & 4 != 0)
 }
 
-/// An installed Steam game and the Proton tool it is set to use.
-#[derive(Clone, Debug, PartialEq)]
+/// An installed game and the Proton tool it is set to use.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Game {
     pub app_id: u32,
     pub name: String,
@@ -504,13 +674,26 @@ pub struct Game {
     pub folder: PathBuf,
     /// The Windows drive Proton keeps for the game.
     pub prefix: PathBuf,
+    /// The program of a non-Steam game.
+    pub program: Option<PathBuf>,
+    /// The settings file of a Lutris game.
+    pub settings: serde_json::Value,
+    /// The command that starts the game, when its launcher has no address for it.
+    pub start: Vec<String>,
+    /// Only the launcher itself can change the tool.
+    pub fixed_tool: bool,
 }
 
-fn libraries(root: &Path) -> Vec<PathBuf> {
-    let list = fs::read_to_string(root.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
-    std::iter::once(root.to_path_buf())
-        .chain(vdf_values(&list, "path").map(PathBuf::from))
-        .collect()
+pub fn libraries(root: &Path) -> Vec<PathBuf> {
+    let mut all = vec![root.to_path_buf()];
+    // Steam keeps two copies of the list, and either can be missing or old.
+    for file in ["steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"] {
+        let list = fs::read_to_string(root.join(file)).unwrap_or_default();
+        all.extend(vdf_values(&list, "path").map(PathBuf::from));
+    }
+    let mut seen = HashSet::new();
+    all.retain(|library| seen.insert(fs::canonicalize(library).unwrap_or_else(|_| library.clone())));
+    all
 }
 
 /// The name Steam stores for a tool in its compatibility mapping.
@@ -553,14 +736,101 @@ pub fn system_tools() -> Vec<Entry> {
             folder: folder_name(&path),
             size: None,
             origin: Origin::Folder(path),
+            sha256: None,
+            sums: None,
             preview: false,
         })
         .collect()
 }
 
+/// The games of any launcher that has a readable library.
+pub fn library(launcher: &Launcher) -> Result<Vec<Game>> {
+    match launcher.kind {
+        Kind::Steam => Ok(games(&launcher.root)?),
+        Kind::Lutris => lutris::games(&launcher.root),
+        _ => library::games(launcher),
+    }
+}
+
+/// A game that would lose its tool with a folder.
+#[derive(Clone, Debug)]
+pub struct User {
+    pub launcher: Launcher,
+    /// 0 is the default for all games of Steam.
+    pub app_id: u32,
+    /// Empty for the default.
+    pub name: String,
+    /// Only the launcher itself can give this game another tool.
+    pub fixed: bool,
+}
+
+/// The games of every launcher that would lose their tool with this folder.
+pub fn users(launchers: &[Launcher], tool: &Path) -> Result<Vec<User>> {
+    let mut users = Vec::new();
+    for launcher in launchers.iter().filter(|launcher| launcher.has_library()) {
+        let names = names_for(launcher, tool)?;
+        if names.is_empty() {
+            continue;
+        }
+        let games = library(launcher).map_err(|e| format!("{}: {e}", launcher.name))?;
+        let user = |app_id, name, fixed| User { launcher: launcher.clone(), app_id, name, fixed };
+        if launcher.kind == Kind::Steam {
+            // Steam also remembers the tool of games that are not installed now.
+            for (id, _) in compat_tools(&steam_config(&launcher.root)?).into_iter().filter(|(_, name)| names.contains(name)) {
+                let title = games.iter().find(|game| game.app_id == id).map(|game| game.name.clone());
+                users.push(user(id, title.unwrap_or_else(|| if id == 0 { String::new() } else { format!("App {id}") }), false));
+            }
+        } else {
+            let games = games.into_iter().filter(|game| game.tool.as_ref().is_some_and(|name| names.contains(name)));
+            users.extend(games.map(|game| user(game.app_id, game.name, game.fixed_tool)));
+        }
+    }
+    Ok(users)
+}
+
+/// What a launcher calls this tool folder; nothing when it cannot run games with it.
+fn names_for(launcher: &Launcher, tool: &Path) -> Result<HashSet<String>> {
+    let real = |path: &Path| fs::canonicalize(path).ok();
+    let place = |path: &Path| Some((real(path.parent()?)?, path.file_name()?.to_owned()));
+    // Without a link, only the link itself is lost.
+    let target = if tool.is_symlink() { None } else { real(tool) };
+    let name = |path: &Path| if launcher.kind == Kind::Steam { tool_name(path) } else { folder_name(path) };
+    let mut names = HashSet::new();
+    let mut own_copy = false;
+    for dir in launcher.dirs() {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{}: {e}", dir.display()).into()),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if (place(&path).is_some() && place(&path) == place(tool)) || (target.is_some() && real(&path) == target) {
+                names.insert(name(&path));
+            } else if path.file_name() == tool.file_name() {
+                own_copy = true;
+            }
+        }
+    }
+    let listed = launcher.dirs().iter().any(|dir| tool.parent() == Some(*dir));
+    // Lutris and Heroic also run the tools in Steam's folder, by name.
+    if names.is_empty() && !own_copy && (listed || !matches!(launcher.kind, Kind::Steam | Kind::Bottles)) {
+        names.insert(name(tool));
+    }
+    Ok(names)
+}
+
+/// Steam's settings; empty before Steam wrote them.
+fn steam_config(root: &Path) -> io::Result<String> {
+    match fs::read_to_string(root.join("config/config.vdf")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        text => text,
+    }
+}
+
 /// Every installed Steam game, from every library, with its current tool.
 pub fn games(root: &Path) -> io::Result<Vec<Game>> {
-    let mapped = compat_tools(&fs::read_to_string(root.join("config/config.vdf")).unwrap_or_default());
+    let mapped = compat_tools(&steam_config(root)?);
     let local = localconfig(root)
         .and_then(|path| fs::read_to_string(path).ok())
         .unwrap_or_default();
@@ -607,7 +877,18 @@ pub fn games(root: &Path) -> io::Result<Vec<Game>> {
                 launch_options,
                 folder: directory.join("common").join(folder),
                 prefix: directory.join(format!("compatdata/{app_id}")),
+                program: None,
+                settings: serde_json::Value::Null,
+                start: Vec::new(),
+                fixed_tool: false,
             });
+        }
+    }
+    // A broken shortcuts file must not hide the other games.
+    let shortcuts = shortcuts_file(root).and_then(|path| fs::read(path).ok());
+    for game in shortcuts.and_then(|bytes| shortcuts::games(&bytes, root).ok()).into_iter().flatten() {
+        if seen.insert(game.app_id) {
+            games.push(Game { tool: mapped.get(&game.app_id).cloned(), ..game });
         }
     }
     games.sort_by_key(|game| game.name.to_lowercase());
@@ -775,6 +1056,10 @@ fn localconfig(root: &Path) -> Option<PathBuf> {
         .max_by_key(|path| path.metadata().and_then(|meta| meta.modified()).ok())
 }
 
+fn shortcuts_file(root: &Path) -> Option<PathBuf> {
+    Some(localconfig(root)?.with_file_name("shortcuts.vdf"))
+}
+
 /// The launch options of a game in a localconfig.vdf text.
 pub fn launch_options_text(text: &str, app_id: u32) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
@@ -871,25 +1156,58 @@ fn join(lines: &[String], ends_with_newline: bool) -> String {
     result
 }
 
-/// Writes a game's launch options in the Steam profile's localconfig.vdf.
-fn set_launch_options(root: &Path, app_id: u32, value: Option<&str>) -> Result<()> {
+/// Writes a game's launch options in the Steam profile.
+fn set_launch_options(files: &mut Files, root: &Path, app_id: u32, value: Option<&str>) -> Result<()> {
+    if shortcuts::is_shortcut(app_id) {
+        let path = shortcuts_file(root).ok_or("Steam's profile configuration is unavailable")?;
+        return files.edit(&path, |bytes| shortcuts::set_launch_options(bytes, app_id, value));
+    }
     let path = localconfig(root).ok_or("Steam's profile configuration is unavailable")?;
-    rewrite(&path, |text| set_launch_options_text(text, app_id, value))
+    files.edit_text(&path, |text| set_launch_options_text(text, app_id, value))
 }
 
-/// Changes a Steam config file in one step, so a crash cannot leave half a file.
-/// The first change keeps a backup beside it.
-fn rewrite(path: &Path, change: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+/// The files that a batch of edits changes, so that each is read and written once.
+#[derive(Default)]
+pub struct Files(BTreeMap<PathBuf, Vec<u8>>);
+
+impl Files {
+    /// A failed edit leaves the content as it was.
+    pub fn edit(&mut self, path: &Path, change: impl FnOnce(&[u8]) -> Result<Vec<u8>>) -> Result<()> {
+        let path = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let new = match self.0.get(&path) {
+            Some(bytes) => change(bytes)?,
+            None => change(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)?,
+        };
+        self.0.insert(path, new);
+        Ok(())
+    }
+
+    pub fn edit_text(&mut self, path: &Path, change: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+        self.edit(path, |bytes| Ok(change(std::str::from_utf8(bytes)?)?.into_bytes()))
+    }
+
+    /// Writes nothing when one of the files cannot be written.
+    pub fn save(self) -> Result<()> {
+        for path in self.0.keys() {
+            store::writable(path)?;
+        }
+        self.0.iter().try_for_each(|(path, bytes)| save(path, bytes))
+    }
+}
+
+/// Changes a launcher's config file in one step, so a crash cannot leave half a
+/// file. The first change keeps a backup beside it.
+pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
     let path = fs::canonicalize(path)?;
-    let text = fs::read_to_string(&path)?;
-    let updated = change(&text)?;
-    if updated != text {
-        let backup = path.with_extension("vdf.proton-manager.bak");
-        if !backup.exists() {
+    if fs::read(&path)? != bytes {
+        store::writable(&path)?;
+        let mut backup = path.clone().into_os_string();
+        backup.push(".proton-manager.bak");
+        if !Path::new(&backup).exists() {
             fs::copy(&path, &backup)?;
         }
         let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("no folder")?)?;
-        io::Write::write_all(&mut file, updated.as_bytes())?;
+        io::Write::write_all(&mut file, bytes)?;
         file.as_file().set_permissions(fs::metadata(&path)?.permissions())?;
         file.as_file().sync_all()?;
         file.persist(&path)?;
@@ -897,13 +1215,15 @@ fn rewrite(path: &Path, change: impl FnOnce(&str) -> Result<String>) -> Result<(
     Ok(())
 }
 
-/// One edit to Steam's config. Steam overwrites the files when it closes, so
+/// One edit to a launcher's files. Steam overwrites them when it closes, so
 /// edits wait until it is not running.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     /// A game's tool; app 0 is the default for every game.
     Tool(u32, Option<String>),
     LaunchOptions(u32, Option<String>),
+    /// A key of a Lutris game's settings file; null removes it.
+    Setting(u32, &'static str, &'static str, serde_json::Value),
     /// Removes a replaced version, once no game uses it.
     Remove(PathBuf),
 }
@@ -913,70 +1233,83 @@ impl Change {
     pub fn same_target(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Tool(a, _), Self::Tool(b, _)) | (Self::LaunchOptions(a, _), Self::LaunchOptions(b, _)) => a == b,
+            (Self::Setting(a, section, key, _), Self::Setting(b, other_section, other_key, _)) => {
+                (a, section, key) == (b, other_section, other_key)
+            }
             _ => false,
         }
     }
 
-    fn apply(&self, launcher: &Launcher) -> Result<()> {
+    fn apply(&self, launcher: &Launcher, files: &mut Files) -> Result<()> {
         let root = &launcher.root;
         match self {
-            Self::Tool(app_id, tool) => set_game_tool(root, *app_id, tool.as_deref()),
-            Self::LaunchOptions(app_id, value) => set_launch_options(root, *app_id, value.as_deref()),
-            Self::Remove(path) if games_using(root, path).is_empty() => uninstall(launcher, path),
+            Self::Tool(app_id, tool) if launcher.kind == Kind::Lutris => {
+                lutris::set(files, launcher, *app_id, &[("wine", "version", serde_json::json!(tool))])
+            }
+            Self::LaunchOptions(app_id, value) if launcher.kind == Kind::Lutris => {
+                lutris::set(files, launcher, *app_id, &lutris::launch_option_edits(value.as_deref()))
+            }
+            Self::Setting(app_id, section, key, value) => lutris::set(files, launcher, *app_id, &[(section, key, value.clone())]),
+            Self::Tool(app_id, tool) if launcher.kind != Kind::Steam => library::set_tool(files, launcher, *app_id, tool.as_deref()),
+            Self::Tool(app_id, tool) => set_game_tool(files, root, *app_id, tool.as_deref()),
+            Self::LaunchOptions(app_id, value) => set_launch_options(files, root, *app_id, value.as_deref()),
             Self::Remove(_) => Ok(()),
         }
     }
 }
 
-/// Applies every change, removals last, and reports the first failure.
-pub fn apply(changes: Vec<(Launcher, Change)>) -> Result<()> {
-    let (removals, edits): (Vec<_>, Vec<_>) =
-        changes.into_iter().partition(|(_, change)| matches!(change, Change::Remove(_)));
+/// True when another version has the same name for Steam, so its games keep a tool.
+fn has_twin(path: &Path) -> bool {
+    let name = tool_name(path);
+    let beside = path.parent().and_then(|dir| fs::read_dir(dir).ok());
+    beside.into_iter().flatten().flatten().any(|entry| {
+        let other = entry.path();
+        other != path && !entry.file_name().to_string_lossy().starts_with('.') && other.is_dir() && tool_name(&other) == name
+    })
+}
+
+/// Applies every change, and reports the first failure. Versions are removed last, and only
+/// when all edits worked and no game of these launchers uses them.
+pub fn apply(changes: Vec<(Launcher, Change)>, launchers: &[Launcher]) -> Result<()> {
+    let mut files = Files::default();
     let mut result = Ok(());
-    for (launcher, change) in edits.into_iter().chain(removals) {
-        result = result.and(change.apply(&launcher));
+    for (launcher, change) in &changes {
+        result = result.and(change.apply(launcher, &mut files));
+    }
+    result = result.and(files.save());
+    for (launcher, change) in &changes {
+        if let (Ok(()), Change::Remove(path)) = (&result, change) {
+            result = remove_unused(launcher, path, launchers);
+        }
     }
     result
 }
 
+fn remove_unused(launcher: &Launcher, path: &Path, launchers: &[Launcher]) -> Result<()> {
+    let twin = has_twin(path);
+    let user = users(launchers, path)?.into_iter().find(|user| !(twin && user.launcher.kind == Kind::Steam));
+    match user {
+        Some(user) => {
+            let game = if user.name.is_empty() { "the default" } else { &user.name };
+            Err(format!("{} was kept: {game} uses it in {}", folder_name(path), user.launcher.name).into())
+        }
+        None => uninstall(launcher, path),
+    }
+}
+
 /// What an update still has to do: move the games to the new version, then remove
-/// the old one. Only Steam says which games use a version, so other launchers keep it.
-pub fn replace(launcher: &Launcher, old: &Path, new: &Path) -> Vec<Change> {
+/// the old one. Only the games of Steam move; the old version stays while another launcher uses it.
+pub fn replace(launchers: &[Launcher], launcher: &Launcher, old: &Path, new: &Path) -> Result<Vec<Change>> {
     if launcher.kind != Kind::Steam {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let name = tool_name(new);
-    let mut changes: Vec<Change> = games_using(&launcher.root, old)
-        .into_iter()
-        .map(|id| Change::Tool(id, Some(name.clone())))
-        .collect();
-    changes.push(Change::Remove(old.to_owned()));
-    changes
-}
-
-/// True when a launch option is part of the command.
-pub fn has_option(options: &str, option: &str) -> bool {
-    format!(" {options} ").contains(&format!(" {option} "))
-}
-
-/// Adds a launch option, or removes it: variables first, then wrappers, then the game.
-pub fn toggle_option(options: &str, option: &str) -> String {
-    let options = options.trim();
-    if has_option(options, option) {
-        let left = format!(" {options} ").replacen(&format!(" {option} "), " ", 1);
-        let left = left.trim();
-        return if left == "%command%" { String::new() } else { left.to_owned() };
+    let (own, others): (Vec<_>, Vec<_>) = users(launchers, old)?.into_iter().partition(|user| user.launcher == *launcher);
+    let mut changes: Vec<Change> = own.into_iter().map(|user| Change::Tool(user.app_id, Some(name.clone()))).collect();
+    if others.is_empty() {
+        changes.push(Change::Remove(old.to_owned()));
     }
-    // Without `%command%`, Steam passes the whole text to the game as arguments.
-    let options = match options.contains("%command%") {
-        true => options.to_owned(),
-        false => format!("%command% {options}").trim().to_owned(),
-    };
-    let variable = option.split(' ').next().is_some_and(|word| word.contains('='));
-    match variable {
-        true => format!("{option} {options}"),
-        false => options.replacen("%command%", &format!("{option} %command%"), 1),
-    }
+    Ok(changes)
 }
 
 /// The default compatibility tool in Steam's config.vdf (AppID 0), if one is set.
@@ -985,16 +1318,30 @@ pub fn default_tool(root: &Path) -> Option<String> {
     compat_tools(&text).get(&0).cloned()
 }
 
-/// The games, and app 0 for the default, that use a tool.
-pub fn games_using(root: &Path, tool: &Path) -> Vec<u32> {
-    let tool = tool_name(tool);
-    let text = fs::read_to_string(root.join("config/config.vdf")).unwrap_or_default();
-    compat_tools(&text).into_iter().filter(|(_, name)| *name == tool).map(|(id, _)| id).collect()
+/// The release a game names while it is not installed, when its download address is known.
+pub fn missing_version(launcher: &Launcher, installed: &Installed, tool: &str) -> Option<Entry> {
+    let provider = proton_core::provider("proton-ge")?;
+    let (major, minor) = tool.strip_prefix("GE-Proton")?.split_once('-')?;
+    let number = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    if !number(major) || !number(minor) || !launcher.supports(Source::Provider(provider)) {
+        return None;
+    }
+    let entry = Entry {
+        source: Source::Provider(provider),
+        name: tool.into(),
+        folder: tool.into(),
+        size: None,
+        origin: Origin::Url(format!("{}/releases/download/{tool}/{tool}.tar.gz", provider.repository)),
+        sha256: None,
+        sums: None,
+        preview: false,
+    };
+    (!installed.has(&entry) && !system_tools().iter().any(|system| system.folder == tool)).then_some(entry)
 }
 
 /// Writes a game's tool in Steam's config.vdf.
-fn set_game_tool(root: &Path, app_id: u32, tool: Option<&str>) -> Result<()> {
-    rewrite(&root.join("config/config.vdf"), |text| set_compat_tool(text, app_id, tool))
+fn set_game_tool(files: &mut Files, root: &Path, app_id: u32, tool: Option<&str>) -> Result<()> {
+    files.edit_text(&root.join("config/config.vdf"), |text| set_compat_tool(text, app_id, tool))
 }
 
 /// Removes a tool, which must be directly in one of the launcher's tool folders.
@@ -1003,6 +1350,18 @@ pub fn uninstall(launcher: &Launcher, path: &Path) -> Result<()> {
     if !inside || path.file_name().is_none() {
         return Err(format!("not a version folder: {}", path.display()).into());
     }
+    if launcher.kind == Kind::Custom && path.exists() && folders::is_whole(path).is_none() {
+        return Err(format!("not a version folder: {}", path.display()).into());
+    }
+    remove(path)?;
+    // Only the badge of the next folder with this name depends on it.
+    if let Err(e) = folders::forget(path) {
+        eprintln!("proton-manager: {e}");
+    }
+    Ok(())
+}
+
+fn remove(path: &Path) -> Result<()> {
     match path.symlink_metadata() {
         // A folder that is already gone needs no removal.
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -1018,6 +1377,10 @@ pub struct Progress {
     done: AtomicU64,
     total: AtomicU64,
     cancelled: AtomicBool,
+    /// The project states no checksum for this file.
+    unverified: AtomicBool,
+    /// When the download began, and how much of it was there; `None` while nothing is downloaded.
+    clock: Mutex<Option<(Instant, u64)>>,
 }
 
 impl Progress {
@@ -1028,6 +1391,33 @@ impl Progress {
         }
     }
 
+    /// A download that starts, or goes on, with `done` bytes.
+    pub fn start(&self, done: u64, total: u64) {
+        self.done.store(done, Relaxed);
+        self.total.store(total, Relaxed);
+        *self.clock() = Some((Instant::now(), done));
+    }
+
+    fn clock(&self) -> std::sync::MutexGuard<'_, Option<(Instant, u64)>> {
+        self.clock.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Bytes per second since the download began, and the time left when its size is known.
+    pub fn rate(&self) -> Option<(u64, Option<Duration>)> {
+        let (began, had) = (*self.clock())?;
+        self.rate_after(began.elapsed(), had)
+    }
+
+    fn rate_after(&self, time: Duration, had: u64) -> Option<(u64, Option<Duration>)> {
+        let (done, total) = (self.done.load(Relaxed), self.total.load(Relaxed));
+        // The first second says little.
+        let speed = (done.saturating_sub(had) as f64 / time.as_secs_f64()) as u64;
+        if time < Duration::from_secs(1) || speed == 0 || done == total {
+            return None;
+        }
+        Some((speed, total.checked_sub(done).map(|left| Duration::from_secs(left / speed))))
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Relaxed);
     }
@@ -1035,21 +1425,27 @@ impl Progress {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Relaxed)
     }
+
+    pub fn is_unverified(&self) -> bool {
+        self.unverified.load(Relaxed)
+    }
 }
 
-struct Metered<R> {
+pub struct Metered<R> {
     inner: R,
     progress: Arc<Progress>,
     limit: u64,
+    read: u64,
     start: Instant,
 }
 
 impl<R: Read> Metered<R> {
-    fn new(inner: R, progress: Arc<Progress>, limit_kb: u32) -> Self {
+    pub fn new(inner: R, progress: Arc<Progress>, limit_kb: u32) -> Self {
         Self {
             inner,
             progress,
             limit: limit_kb as u64 * 1000,
+            read: 0,
             start: Instant::now(),
         }
     }
@@ -1061,9 +1457,10 @@ impl<R: Read> Read for Metered<R> {
             return Err(io::Error::other("cancelled"));
         }
         let read = self.inner.read(buffer)?;
-        let done = self.progress.done.fetch_add(read as u64, Relaxed) + read as u64;
+        self.progress.done.fetch_add(read as u64, Relaxed);
+        self.read += read as u64;
         if self.limit > 0 {
-            let target = self.start + Duration::from_secs_f64(done as f64 / self.limit as f64);
+            let target = self.start + Duration::from_secs_f64(self.read as f64 / self.limit as f64);
             let now = Instant::now();
             if target > now {
                 std::thread::sleep(target - now);
@@ -1071,6 +1468,17 @@ impl<R: Read> Read for Metered<R> {
         }
         Ok(read)
     }
+}
+
+/// The checksum of a file, from lines of a checksum and a name, or from a checksum alone.
+fn checksum(text: &str, name: &str) -> Option<String> {
+    let mut lines = text.lines().filter_map(|line| {
+        let (sum, file) = line.trim().split_once(char::is_whitespace).unwrap_or((line.trim(), ""));
+        let valid = sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit());
+        let file = file.trim().trim_start_matches('*');
+        valid.then(|| (sum.to_ascii_lowercase(), file.rsplit('/').next().unwrap_or_default()))
+    });
+    lines.find(|(_, file)| file.is_empty() || *file == name).map(|(sum, _)| sum)
 }
 
 /// Downloads and unpacks a release for a launcher; returns the folder it was installed to.
@@ -1083,19 +1491,43 @@ pub fn install(launcher: &Launcher, entry: &Entry, net: &Net, progress: Arc<Prog
     if progress.is_cancelled() {
         return Err("cancelled".into());
     }
-    let body = agent(net).get(download_url(url, net.mirror.as_deref())).call()?.into_body();
-    progress.total.store(body.content_length().unwrap_or(0), Relaxed);
-    let reader = Metered::new(body.into_reader(), progress, net.limit_kb);
-    let file = url.split('?').next().unwrap_or(url);
-    match proton_core::archive_extension(file) {
-        Some(".tar.xz") => unpack(lzma_rust2::XzReader::new(reader, true), dir, name),
-        Some(".tar.gz" | ".tgz") => unpack(flate2::read::MultiGzDecoder::new(reader), dir, name),
-        Some(".tar.zst" | ".tzst") => {
-            let decoder = ruzstd::decoding::StreamingDecoder::new(reader).map_err(|e| e.to_string())?;
-            unpack(decoder, dir, name)
+    let sha256 = match (&entry.sha256, &entry.sums) {
+        (None, Some((sums, name))) => {
+            let text = agent(net).get(sums).call().and_then(|mut answer| answer.body_mut().read_to_string());
+            checksum(&text.map_err(|e| format!("the checksum could not be read: {e}"))?, name)
         }
-        other => Err(format!("cannot unpack {} archive", other.unwrap_or("this")).into()),
+        (known, _) => known.clone(),
+    };
+    progress.unverified.store(sha256.is_none(), Relaxed);
+    let archive = download::fetch(url, sha256.as_deref(), net, &progress)?;
+    let file = url.split('?').next().unwrap_or(url);
+    let folder = match proton_core::archive_extension(file) {
+        Some(".zip") => unpack_zip(archive, dir, name, |folder| tinkergame::prepare(provider, folder)),
+        _ => {
+            // The bar runs once more while the archive is unpacked, which can take as long.
+            progress.start(0, archive.metadata()?.len());
+            *progress.clock() = None;
+            unpack(decoder(file, Metered::new(archive, progress, 0))?, dir, name)
+        }
+    }?;
+    // The version is there and works, so a list that cannot be written only costs its badge.
+    if let Err(e) = folders::add(&folder) {
+        eprintln!("proton-manager: {e}");
     }
+    Ok(folder)
+}
+
+fn decoder<'a>(file: &str, reader: impl Read + 'a) -> Result<Box<dyn Read + 'a>> {
+    Ok(match proton_core::archive_extension(file) {
+        Some(".tar.xz") => Box::new(lzma_rust2::XzReader::new(reader, true)),
+        Some(".tar.gz" | ".tgz") => Box::new(flate2::read::MultiGzDecoder::new(reader)),
+        Some(".tar.zst" | ".tzst") => {
+            Box::new(ruzstd::decoding::StreamingDecoder::new(reader).map_err(|e| e.to_string())?)
+        }
+        // Proton-Tkg's workflow zips a plain tar.
+        None if file.ends_with(".tar") => Box::new(reader),
+        other => return Err(format!("cannot unpack {} archive", other.unwrap_or("this")).into()),
+    })
 }
 
 /// Removes what a killed install left behind; a folder whose process still runs is in use.
@@ -1115,7 +1547,57 @@ fn with_cause(error: &dyn std::error::Error) -> String {
     cause.map_or_else(|| error.to_string(), |cause| format!("{cause} ({error})"))
 }
 
-fn unpack(mut archive: impl Read, tools: &Path, name: &str) -> Result<PathBuf> {
+fn unpack(archive: impl Read, tools: &Path, name: &str) -> Result<PathBuf> {
+    place(tools, name, |new| {
+        untar(archive, new)?;
+        only_folder(new)?.ok_or_else(|| "the archive does not hold a single version folder".into())
+    })
+}
+
+/// Workflow artifacts: a version folder, its contents, or a tar archive of it.
+fn unpack_zip(
+    archive: impl Read + io::Seek,
+    tools: &Path,
+    name: &str,
+    prepare: impl FnOnce(&Path) -> Result<()>,
+) -> Result<PathBuf> {
+    place(tools, name, |new| {
+        zip::ZipArchive::new(archive)?.extract(new)?;
+        let entries = fs::read_dir(new)?.collect::<io::Result<Vec<_>>>()?;
+        if let [inner] = entries.as_slice()
+            && inner.file_type()?.is_file() {
+                let path = inner.path();
+                untar(decoder(&folder_name(&path), fs::File::open(&path)?)?, new)?;
+                fs::remove_file(path)?;
+                return only_folder(new)?.ok_or_else(|| "the archive does not hold a single version folder".into());
+            }
+        if entries.is_empty() {
+            return Err("the archive is empty".into());
+        }
+        let folder = only_folder(new)?.unwrap_or_else(|| new.to_owned());
+        prepare(&folder)?;
+        Ok(folder)
+    })
+}
+
+fn untar(mut archive: impl Read, new: &Path) -> Result<()> {
+    tar::Archive::new(&mut archive).unpack(new).map_err(|e| with_cause(&e))?;
+    // The decoder checks its checksum only at the end, which tar does not read to.
+    io::copy(&mut archive, &mut io::sink())?;
+    Ok(())
+}
+
+/// The folder in `new`, when it holds nothing else.
+fn only_folder(new: &Path) -> Result<Option<PathBuf>> {
+    let entries = fs::read_dir(new)?.collect::<io::Result<Vec<_>>>()?;
+    Ok(match entries.as_slice() {
+        [folder] if folder.file_type()?.is_dir() => Some(folder.path()),
+        _ => None,
+    })
+}
+
+/// Lets `fill` unpack a version and say which folder holds it, then moves that into place.
+fn place(tools: &Path, name: &str, fill: impl FnOnce(&Path) -> Result<PathBuf>) -> Result<PathBuf> {
     if !proton_core::is_component(name) {
         return Err(format!("not a version name: {name}").into());
     }
@@ -1125,17 +1607,7 @@ fn unpack(mut archive: impl Read, tools: &Path, name: &str) -> Result<PathBuf> {
     let staging = tempfile::Builder::new().prefix(&format!("{STAGING}{}-", std::process::id())).tempdir_in(tools)?;
     let new = staging.path().join("new");
     fs::create_dir(&new)?;
-    tar::Archive::new(&mut archive).unpack(&new).map_err(|e| with_cause(&e))?;
-    // The decoder checks its checksum only at the end, which tar does not read to.
-    io::copy(&mut archive, &mut io::sink())?;
-
-    let entries = fs::read_dir(&new)?.collect::<io::Result<Vec<_>>>()?;
-    let [folder] = entries.as_slice() else {
-        return Err("the archive does not hold a single version folder".into());
-    };
-    if !folder.file_type()?.is_dir() {
-        return Err("the archive does not hold a version folder".into());
-    }
+    let folder = fill(&new)?;
     // Named for the release, so the same version always lands in the same folder.
     let destination = tools.join(name);
     let old = staging.path().join("old");
@@ -1143,7 +1615,7 @@ fn unpack(mut archive: impl Read, tools: &Path, name: &str) -> Result<PathBuf> {
     if replaces {
         fs::rename(&destination, &old)?;
     }
-    if let Err(e) = fs::rename(folder.path(), &destination) {
+    if let Err(e) = fs::rename(&folder, &destination) {
         if replaces {
             fs::rename(&old, &destination)?;
         }
@@ -1158,8 +1630,113 @@ mod tests {
 
     use super::*;
 
+    fn write(edit: impl FnOnce(&mut Files) -> Result<()>) {
+        let mut files = Files::default();
+        edit(&mut files).unwrap();
+        files.save().unwrap();
+    }
+
     fn steam(root: &Path) -> Launcher {
         Launcher::new(Kind::Steam, "Steam", "steam", root.to_owned())
+    }
+
+    #[test]
+    fn a_missing_pinned_version_can_be_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let steam = steam(dir.path());
+        let missing = |tool: &str| missing_version(&steam, &Installed::read(&steam).unwrap(), tool);
+        let Some(Origin::Url(url)) = missing("GE-Proton9-20").map(|entry| entry.origin) else { panic!("not offered") };
+        assert!(url.ends_with("/releases/download/GE-Proton9-20/GE-Proton9-20.tar.gz"), "{url}");
+        for other in ["proton_9", "GE-Proton9", "GE-Proton9-20/../..", "GE-Proton-1"] {
+            assert!(missing(other).is_none(), "{other}");
+        }
+        fs::create_dir_all(tools_dir(dir.path()).join("GE-Proton9-20")).unwrap();
+        fs::write(tools_dir(dir.path()).join("GE-Proton9-20/compatibilitytool.vdf"), "").unwrap();
+        assert!(missing("GE-Proton9-20").is_none());
+    }
+
+    #[test]
+    fn an_unchanged_list_is_not_sent_again() {
+        use std::io::{BufRead as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/releases", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let lines = io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(io::Result::ok);
+                let head: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+                let known = head.iter().any(|line| line.eq_ignore_ascii_case("if-none-match: \"1\""));
+                let answer = if known { "304 Not Modified\r\n" } else { "200 OK\r\nETag: \"1\"\r\nContent-Length: 2\r\n" };
+                write!(stream, "HTTP/1.1 {answer}Connection: close\r\n\r\n{}", if known { "" } else { "[]" }).unwrap();
+            }
+        });
+        let ge = proton_core::provider("proton-ge").unwrap();
+        let first = ask(ge, &url, &Net::default(), None).unwrap().unwrap();
+        assert_eq!((first.text.as_str(), first.etag.as_deref()), ("[]", Some("\"1\"")));
+        assert!(ask(ge, &url, &Net::default(), first.etag.as_deref()).unwrap().is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn states_the_speed_and_the_time_left() {
+        let progress = Progress::default();
+        assert_eq!(progress.rate(), None);
+        progress.start(100, 1000);
+        progress.done.store(300, Relaxed);
+        assert_eq!(progress.rate_after(Duration::from_secs(2), 100), Some((100, Some(Duration::from_secs(7)))));
+        assert_eq!(progress.rate_after(Duration::from_millis(500), 100), None);
+        progress.total.store(0, Relaxed);
+        assert_eq!(progress.rate_after(Duration::from_secs(2), 100), Some((100, None)));
+    }
+
+    #[test]
+    fn finds_the_checksum_of_an_archive() {
+        let (a, b) = ("A".repeat(64), "b".repeat(64));
+        let list = format!("{a}  other.tar.gz\n{b} *./GE.tar.gz\nnot a line\n");
+        assert_eq!(checksum(&list, "GE.tar.gz"), Some(b));
+        assert_eq!(checksum(&list, "missing.tar.gz"), None);
+        assert_eq!(checksum(&format!("{a}\n"), "GE.tar.gz"), Some("a".repeat(64)));
+        let ge = proton_core::provider("proton-ge").unwrap();
+        let file = |name: &str| format!(r#"{{"name": "{name}", "size": 1, "browser_download_url": "https://github.com/x/{name}"}}"#);
+        let text = format!(r#"[{{"tag_name": "GE-Proton9-1", "assets": [{}, {}]}}]"#, file("GE-Proton9-1.tar.gz"), file("SHA256SUMS"));
+        let sums = parse_releases(ge, &text).unwrap().remove(0).sums;
+        assert_eq!(sums, Some(("https://github.com/x/SHA256SUMS".into(), "GE-Proton9-1.tar.gz".into())));
+    }
+
+    #[test]
+    fn one_file_that_cannot_be_written_stops_the_whole_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, two) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "1").unwrap();
+        let mut files = Files::default();
+        for path in [&one, &two, &one] {
+            files.edit_text(path, |text| Ok(format!("{text}+"))).unwrap();
+        }
+        assert!(files.edit_text(&one, |_| Err("no".into())).is_err());
+        let mut mode = fs::metadata(&two).unwrap().permissions();
+        mode.set_readonly(true);
+        fs::set_permissions(&two, mode).unwrap();
+        // The administrator can write everything.
+        if store::writable(&two).is_err() {
+            assert!(files.save().unwrap_err().to_string().contains("cannot be written"));
+            assert_eq!(fs::read_to_string(&one).unwrap(), "1");
+        } else {
+            files.save().unwrap();
+            assert_eq!(fs::read_to_string(&one).unwrap(), "1++");
+        }
+    }
+
+    #[test]
+    fn a_twin_has_the_same_name_for_steam() {
+        let dir = tempfile::tempdir().unwrap();
+        for (folder, name) in [("Proton-tg-1", "Proton-tg"), ("Proton-tg-2", "Proton-tg"), ("Other", "Other")] {
+            fs::create_dir(dir.path().join(folder)).unwrap();
+            let text = format!("\"compatibilitytools\"\n{{\n\"compat_tools\"\n{{\n\"{name}\"\n{{\n\"install_path\" \".\"\n}}\n}}\n}}");
+            fs::write(dir.path().join(folder).join("compatibilitytool.vdf"), text).unwrap();
+        }
+        assert!(has_twin(&dir.path().join("Proton-tg-1")));
+        assert!(!has_twin(&dir.path().join("Other")));
     }
 
     fn tools_dir(root: &Path) -> PathBuf {
@@ -1234,6 +1811,8 @@ mod tests {
             folder: "GE-Proton1-1".into(),
             size: None,
             origin: Origin::Url("u".into()),
+            sha256: None,
+            sums: None,
             preview: false,
         };
         assert!(installed.has(&entry));
@@ -1402,7 +1981,7 @@ mod tests {
         assert_eq!(listed[0].tool.as_deref(), Some("GE-Proton10-1"));
         assert_eq!(listed[1].tool, None);
 
-        set_game_tool(root.path(), 100, Some("GE-Proton11-14")).unwrap();
+        write(|files| set_game_tool(files, root.path(), 100, Some("GE-Proton11-14")));
         assert!(root.path().join("config/config.vdf.proton-manager.bak").is_file());
         let listed = self::games(root.path()).unwrap();
         assert_eq!(listed[0].tool.as_deref(), Some("GE-Proton11-14"));
@@ -1438,7 +2017,10 @@ mod tests {
         let ge = proton_core::provider("proton-ge").unwrap();
         let text = r#"[{"tag_name":"GE-Proton11-14","assets":[
             {"name":"GE-Proton11-14-x86_64.tar.gz","size":1,"browser_download_url":"a"}]}]"#;
-        save_cache(cache.path(), ge, text).unwrap();
+        save_cache(cache.path(), ge, &Answer { text: text.into(), etag: Some("\"1\"".into()) }).unwrap();
+        assert_eq!(fs::read_to_string(cache.path().join("proton-ge.etag")).unwrap(), "\"1\"");
+        save_cache(cache.path(), ge, &Answer { text: text.into(), etag: None }).unwrap();
+        assert!(!cache.path().join("proton-ge.etag").exists());
         let cached = load_cache(cache.path(), ge).unwrap();
         let entries = parse_releases(ge, &cached).unwrap();
         assert_eq!(entries.len(), 1);
@@ -1449,9 +2031,9 @@ mod tests {
         fs::create_dir_all(root.path().join("config")).unwrap();
         fs::write(root.path().join("config/config.vdf"), CONFIG).unwrap();
         assert_eq!(default_tool(root.path()), None);
-        set_game_tool(root.path(), 0, Some("GE-Proton11-14")).unwrap();
+        write(|files| set_game_tool(files, root.path(), 0, Some("GE-Proton11-14")));
         assert_eq!(default_tool(root.path()).as_deref(), Some("GE-Proton11-14"));
-        set_game_tool(root.path(), 0, None).unwrap();
+        write(|files| set_game_tool(files, root.path(), 0, None));
         assert_eq!(default_tool(root.path()), None);
     }
 
@@ -1504,7 +2086,7 @@ mod tests {
         fs::create_dir_all(&profile).unwrap();
         fs::write(profile.join("localconfig.vdf"), LOCALCONFIG).unwrap();
         assert_eq!(launch_options_text(&fs::read_to_string(profile.join("localconfig.vdf")).unwrap(), 100).as_deref(), Some("-novid -fullscreen"));
-        set_launch_options(root.path(), 100, Some("-windowed")).unwrap();
+        write(|files| set_launch_options(files, root.path(), 100, Some("-windowed")));
         assert_eq!(launch_options_text(&fs::read_to_string(profile.join("localconfig.vdf")).unwrap(), 100).as_deref(), Some("-windowed"));
         assert!(profile.join("localconfig.vdf.proton-manager.bak").is_file());
     }
@@ -1566,19 +2148,33 @@ mod tests {
         fs::create_dir_all(root.path().join("config")).unwrap();
         fs::write(root.path().join("config/config.vdf"), CONFIG).unwrap();
 
+        let all = [launcher.clone()];
         let keep = vec![(launcher.clone(), Change::Remove(old.clone()))];
-        apply(keep).unwrap();
+        assert!(apply(keep.clone(), &all).unwrap_err().to_string().contains("App 100"));
         assert!(old.is_dir(), "a game still uses it");
 
-        let mut changes = replace(&launcher, &old, &new);
+        // Another launcher that runs the same version through a link keeps it too.
+        let heroic = tempfile::tempdir().unwrap();
+        fs::create_dir_all(heroic.path().join("tools/proton")).unwrap();
+        fs::create_dir_all(heroic.path().join("sideload_apps")).unwrap();
+        fs::create_dir_all(heroic.path().join("GamesConfig")).unwrap();
+        std::os::unix::fs::symlink(&old, heroic.path().join("tools/proton/linked")).unwrap();
+        fs::write(heroic.path().join("sideload_apps/library.json"), r#"{"games": [{"app_name": "fox", "title": "Fox", "is_installed": true, "install": {"executable": "/g/fox.exe", "platform": "Windows"}}]}"#).unwrap();
+        fs::write(heroic.path().join("GamesConfig/fox.json"), r#"{"fox": {"wineVersion": {"name": "linked", "bin": "/x/linked/proton", "type": "proton"}}}"#).unwrap();
+        let both = [launcher.clone(), Launcher::new(Kind::Heroic, "Heroic", "heroic", heroic.path().to_owned())];
+        let found = users(&both, &old).unwrap();
+        assert_eq!(found.iter().map(|user| (user.name.as_str(), user.fixed)).collect::<Vec<_>>(), [("App 100", false), ("Fox", true)]);
+        assert_eq!(replace(&both, &launcher, &old, &new).unwrap(), [Change::Tool(100, Some("new".into()))]);
+
+        let mut changes = replace(&all, &launcher, &old, &new).unwrap();
         assert_eq!(changes[0], Change::Tool(100, Some("new".into())));
         changes.reverse();
-        apply(changes.into_iter().map(|change| (launcher.clone(), change)).collect()).unwrap();
+        apply(changes.into_iter().map(|change| (launcher.clone(), change)).collect(), &all).unwrap();
         assert!(!old.exists());
-        assert_eq!(games_using(root.path(), &new), [100]);
+        assert_eq!(users(&all, &new).unwrap()[0].app_id, 100);
 
         let lutris = Launcher::new(Kind::Lutris, "Lutris", "lutris", root.path().to_owned());
-        assert!(replace(&lutris, &new, &old).is_empty());
+        assert!(replace(&all, &lutris, &new, &old).unwrap().is_empty());
     }
 
     #[test]
@@ -1590,15 +2186,53 @@ mod tests {
     }
 
     #[test]
-    fn toggles_launch_options() {
-        let on = toggle_option("-novid", "mangohud");
-        assert_eq!(on, "mangohud %command% -novid");
-        let both = toggle_option(&on, "PROTON_LOG=1");
-        assert_eq!(both, "PROTON_LOG=1 mangohud %command% -novid");
-        assert!(has_option(&both, "mangohud") && !has_option(&both, "mango"));
-        let scope = toggle_option(&both, "gamescope -f --");
-        assert_eq!(scope, "PROTON_LOG=1 mangohud gamescope -f -- %command% -novid");
-        assert_eq!(toggle_option(&scope, "gamescope -f --"), both);
-        assert_eq!(toggle_option(&toggle_option("", "mangohud"), "mangohud"), "");
+    fn workflow_builds_become_versions() {
+        let run = |number: u64, event: &str, branch: &str| {
+            format!(r#"{{"id":{number}0,"run_number":{number},"head_sha":"abc","head_branch":"{branch}","event":"{event}","conclusion":"success"}}"#)
+        };
+        let text = format!(
+            r#"{{"workflow_runs":[{},{},{}]}}"#,
+            run(9, "pull_request", "master"),
+            run(8, "push", "other"),
+            run(7, "push", "master"),
+        );
+        let entries = parse_releases(proton_core::provider("dxvk-nightly").unwrap(), &text).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].folder, "dxvk-nightly-7");
+        assert!(entries[0].preview);
+        assert_eq!(
+            entries[0].origin,
+            Origin::Url("https://nightly.link/doitsujin/dxvk/actions/runs/70/dxvk-master-abc.zip".into())
+        );
+        assert_eq!(entries[0].page().unwrap(), "https://github.com/doitsujin/dxvk/actions/runs/70");
+        let entries = parse_releases(proton_core::provider("proton-tkg").unwrap(), &text).unwrap();
+        assert_eq!(entries[0].name, "Proton-Tkg-7");
+        assert!(!entries[0].preview);
+    }
+
+    #[test]
+    fn unpacks_flat_and_nested_zips() {
+        let zip = |files: &[(&str, &[u8])]| {
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            for (name, bytes) in files {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                io::Write::write_all(&mut zip, bytes).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let tools = tempfile::tempdir().unwrap();
+        let flat = zip(&[("x32/a.dll", b"32"), ("x64/a.dll", b"64")]);
+        let folder = unpack_zip(io::Cursor::new(&flat), tools.path(), "dxvk-nightly-1", |_| Ok(())).unwrap();
+        assert_eq!(fs::read(folder.join("x64/a.dll")).unwrap(), b"64");
+        let nested = zip(&[("proton.tar.gz", &archive("proton_tkg"))]);
+        let folder = unpack_zip(io::Cursor::new(&nested), tools.path(), "Proton-Tkg-1", |_| Ok(())).unwrap();
+        assert_eq!(fs::read(folder.join("proton")).unwrap(), b"hello");
+        let mut plain = Vec::new();
+        flate2::read::MultiGzDecoder::new(&archive("proton_tkg")[..]).read_to_end(&mut plain).unwrap();
+        let nested = zip(&[("proton_tkg_experimental.11.0.tar", &plain)]);
+        let folder = unpack_zip(io::Cursor::new(&nested), tools.path(), "Proton-Tkg-1", |_| Ok(())).unwrap();
+        assert_eq!(fs::read(folder.join("proton")).unwrap(), b"hello");
+        assert!(unpack_zip(io::Cursor::new(&nested[..40]), tools.path(), "Proton-Tkg-2", |_| Ok(())).is_err());
+        assert_eq!(fs::read_dir(tools.path()).unwrap().count(), 2);
     }
 }

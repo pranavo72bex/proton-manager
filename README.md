@@ -18,28 +18,36 @@
 
 <p align="center"><sub>Free and open source · no ads, no account · Linux · 7 languages</sub></p>
 
-| 🚀 [Quick start](#quick-start) | ✨ [Why Proton Manager](#why-proton-manager) | ⚙️ [How it works](#how-it-works) | 🧰 [What it does](#what-it-does) | 🛠️ [Build](#build) | 🌍 [Languages](#languages) | 💻 [Developers](#for-developers) | ❓ [FAQ](#faq) |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="The Proton Manager window: launchers and sources on the left, and the Proton-GE versions as a table with their size, status and an Install or Uninstall button" src="docs/screenshot.png">
+</picture>
+
+| 🚀 [Quick start](#quick-start) | ✨ [Why Proton Manager](#why-proton-manager) | ⚙️ [How it works](#how-it-works) | 🧰 [What it does](#what-it-does) | 🖼️ [Screenshots](#screenshots) | 🛠️ [Build](#build) | 🌍 [Languages](#languages) | 💻 [Developers](#for-developers) | ❓ [FAQ](#faq) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 Proton Manager is a Linux desktop app, written in Rust, that installs and removes
 [Proton](https://github.com/ValveSoftware/Proton), Wine, DXVK and VKD3D versions
-for Steam, Lutris, Heroic, Bottles, WineZGUI and Faugus. It shows what is already
+for Steam, Lutris, Heroic, Bottles, WineZGUI, Faugus and Proton-Autogen. It shows what is already
 installed, lets you search for a version, and downloads it into the right folder.
 
 ## Why Proton Manager
 
-- **All your versions in one list.** Valve's builds and 22 other sources, side
+- **All your versions in one list.** Valve's builds and 27 other sources, side
   by side, with their source and size.
 - **Finds your launchers.** It looks in the usual places: native packages,
   Flatpak and, for Steam, Snap.
 - **Careful with Steam's files.** Steam overwrites its settings when it closes,
   so changes wait until then. A backup is kept.
 - **Safe installs.** A version is unpacked next to its folder and moved in
-  with one step. A cancelled or broken download leaves nothing behind.
+  with one step. A download is checked against its SHA-256 checksum when the
+  source publishes one, and continues where it stopped after a lost connection
+  or a restart of the app.
 - **Small and fast.** The window and the engine are written from scratch in
   Rust. It needs no browser and no runtime.
 - **Private.** It reads release lists and downloads the archives you pick, from
-  the projects' own pages or through Steam.
+  the projects' own pages or through Steam. Only the
+  compatibility badges, which are off by default, send the app IDs of your games.
 
 ## How it works
 
@@ -66,8 +74,8 @@ flowchart LR
 3. **Checking what is installed.** It reads `compatibilitytools.d` and every
    Steam library from `libraryfolders.vdf`. Valve's versions are installed when
    their Steam manifest says so.
-4. **Installing.** It downloads the archive with a progress bar. You can cancel
-   at any point. It unpacks into a hidden folder inside `compatibilitytools.d`,
+4. **Installing.** It downloads the archive with a progress bar, and tries again
+   when the connection fails. You can cancel at any point. It unpacks into a hidden folder inside `compatibilitytools.d`,
    checks that the archive holds one version folder, then moves it to its
    final name. If an older copy is there, it is replaced in one step.
 5. **Removing.** For GE-Proton and Proton-CachyOS, it deletes the folder. For
@@ -91,23 +99,112 @@ flowchart LR
 | Feature | What happens |
 | --- | --- |
 | **Valve's Proton** | Experimental, Hotfix and 3.7 to 11.0. Shown when installed in any Steam library. Installed and removed through Steam itself. |
-| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles and WineZGUI (native, Flatpak), and Faugus (native). Pick one in the sidebar. |
+| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles WineZGUI and Faugus (native, Flatpak), and Proton-Autogen. Pick one in the sidebar, which lists only launchers that are installed. |
 | **Proton** | GE-Proton, Proton-CachyOS and more, for every launcher except WineZGUI. |
 | **Wine** | Vanilla, Staging, Proton and Staging-TkG builds, for Lutris, Heroic, Bottles and WineZGUI. |
 | **DXVK and VKD3D** | DXVK for Lutris and Bottles, VKD3D for Lutris. |
+| **Development builds** | Proton-Tkg, DXVK Nightly and VKD3D-Proton Nightly, built by GitHub Actions and downloaded through [nightly.link](https://nightly.link). |
 | **Rosemary** | Hidden under **Show niche tools**. Runs macOS games on Linux. |
 | **Preview builds** | A **Preview** toggle in the toolbar shows prereleases, such as Proton-CachyOS previews. |
+| **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, and a preview of the final command. |
+| **OptiScaler** | Installs, updates and removes [OptiScaler](https://github.com/optiscaler/OptiScaler) in one game's folder. The game's own files are put back on removal. |
+| **Frame generation** | Picks, creates or turns off a [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) 2 profile for each game. |
+| **Other launchers' games** | Lists the games of Lutris, Heroic, Bottles, Faugus and Proton-Autogen, also without a network. Opens them in their launcher and opens their folders. Changes the runner in Lutris, Faugus and Proton-Autogen. For Lutris, also graphics, synchronization and Gamescope settings. |
+| **Missing versions** | When a game asks for a GE-Proton version that is not installed, a button installs exactly that one. |
+| **TinkerGame and SteamTinkerLaunch** | Installed, updated and removed for native Steam, except on SteamOS. Settings from SteamTinkerLaunch can be copied to TinkerGame. |
 | **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. |
+| **Automatic updates** | Off until you turn them on in Settings. While the app is open, it looks for new releases at the start and every hour, and updates the installed tools of the chosen launcher. |
 | **Niche and legacy tools** | Hidden in Settings until you turn on **Show niche tools** or **Show legacy tools**, as in ProtonPlus. |
 | **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
-| **Steam Games** | Changes the Proton version of one game or several, and edits launch options, with one-click MangoHud, GameMode, Gamescope and more. Also starts a game and opens its folder, prefix or ProtonDB page. |
+| **Steam Games** | Changes the Proton version of one game or several, and edits launch options, with one-click MangoHud, GameMode, Gamescope and more. Also opens a game in Steam, and its folder, prefix or ProtonDB page. |
+| **System check** | Finds what often breaks games: missing or 32-bit Vulkan drivers, a software renderer, NTSync, `vm.max_map_count`, controller permissions and libraries on NTFS. It shows the command for your distribution and never runs it. |
+| **Recommended setup** | One button picks an installed GE-Proton or Proton-CachyOS and only the options your graphics cards need, which is usually none. Options for tools that are not installed are greyed out, and those for another graphics card are hidden. |
+| **Compatibility badges** | ProtonDB rating and anti-cheat status for each Steam game. Off until you turn them on in Settings, because the app IDs of your games are sent to ProtonDB. |
+| **Game status** | Each game shows **Ready**, **Missing dependency** or **Conflict**, with the reason on hover. |
+| **Game won't start?** | Turns on the Proton log, shows it, explains known errors in it, and goes back to the last working version and options. **Copy** leaves out your name, addresses, Steam IDs and passwords. |
+| **Run a program** | Runs an installer or tool in a game's prefix. |
+| **Backup and cleanup** | Backs up or resets a game's prefix, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
+| **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
 | **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, GitHub token, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
 | **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. **Clear release cache** in Settings removes them. |
-| **Search** | Type to filter the available versions. |
+| **Search** | Finds versions by name or source, in every source at once. |
 | **Download progress** | A progress bar for each download, with a button to cancel. |
 | **Light and dark** | Follows your desktop's colour setting, or a theme picked in Settings. |
 | **Languages** | Follows `LANG`. |
-| **Command line** | `proton-manager list`, `install`, `uninstall`, `update` and more. See `proton-manager help`. |
+| **Gamepad** | Controls the whole window. See [Gamepad](#gamepad). |
+| **Command line** | `proton-manager list`, `search`, `outdated`, `install`, `update`, `cache` and more, with `--json` for scripts. See `proton-manager help`. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/games-dark.png">
+        <img alt="Steam Games: seven games with their app ID and the Proton version each one uses" src="docs/games.png">
+      </picture>
+      <br><sub><strong>Steam Games</strong>: which Proton each game uses, and whether it is ready to run</sub>
+    </td>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/picker-dark.png">
+        <img alt="A dialog over the games list to choose a Proton version for Portal 2" src="docs/picker.png">
+      </picture>
+      <br><sub><strong>Change</strong>: pick a version for one game</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/launcher-dark.png">
+        <img alt="Bottles chosen on the left, with the versions it can install" src="docs/launcher.png">
+      </picture>
+      <br><sub><strong>Other launchers</strong>: Lutris, Heroic, Bottles and more</sub>
+    </td>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.png">
+        <img alt="Settings: theme and language" src="docs/settings.png">
+      </picture>
+      <br><sub><strong>Settings</strong>: six themes, seven languages</sub>
+    </td>
+  </tr>
+</table>
+
+## Gamepad
+
+| Button | What it does |
+| --- | --- |
+| D-pad or left stick, up and down | Previous or next control |
+| D-pad or left stick, left and right | Sidebar or content |
+| Right stick | Scrolls the list |
+| A | Selects |
+| B | Closes a dialog |
+| LB and RB | Previous or next page |
+
+The controls have Xbox names. Up and down reach only the rows on screen, so
+scroll first in a long list.
+
+## Decky and Meta Package Manager
+
+**Decky.** A small plugin in `integrations/decky` finds and installs updates for
+native Steam in Gaming Mode. It needs [Decky Loader](https://decky.xyz) and
+Proton Manager itself: `proton-manager` in your `PATH` or `~/.local/bin`, or the
+AppImage, marked as executable, in `~/Applications`. Build it with Node.js:
+
+```sh
+cd integrations/decky
+npm ci && npm run build
+```
+
+Then copy `dist`, `main.py`, `plugin.json` and `package.json` to
+`~/homebrew/plugins/proton-manager` (this folder belongs to root) and restart
+Decky Loader. Steam runs in Gaming Mode, so games stay on their old version until
+you change them; the old version is kept too.
+
+**Meta Package Manager.** Add the contents of `integrations/mpm.toml` to the
+configuration of [mpm](https://mpm.run), and it can list, search, install and
+update the tools.
 
 ## Build
 
@@ -131,7 +228,18 @@ cargo test            # run the tests
 The GitHub workflow builds an AppImage on every push to `main` and attaches it
 to a release. Look on the
 [Releases page](https://github.com/pranavo72bex/proton-manager/releases) for
-`Proton_Manager-*.AppImage`.
+`Proton_Manager-*.AppImage`. It also starts on systems without FUSE.
+
+Each release has signed checksums. To check a download with
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), put it
+in one folder with `SHA256SUMS` and `SHA256SUMS.sigstore.json`, then run:
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/pranavo72bex/proton-manager/.github/workflows/appimage.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum --check SHA256SUMS
+```
 
 ## Languages
 
@@ -149,12 +257,34 @@ core/            release rules: names, variants and install folders (no UI)
 tests/offline.rs the whole program against stand-in launchers
 src/main.rs      window and icons
 src/ui.rs        the interface
+src/ui/editor.rs the editor for one game or several
+src/ui/health.rs the System page
+src/ui/shelf.rs  the All launchers page
+src/system.rs    checks drivers and settings that games need
+src/compat.rs    ProtonDB ratings and anti-cheat status
+src/help.rs      Proton logs and the last working setup
+src/store.rs     reads and writes the app's own files
+src/history.rs   saved earlier setups of games
+src/folders.rs   which tool folders this app installed
+src/status.rs    what stands in the way of a game
+src/runner.rs    runs a program in a game's prefix
+src/cleanup.rs   prefix backups, resets and leftovers
+src/gamepad.rs   reads game controllers
+src/library.rs   games of Heroic, Bottles, Faugus and Proton-Autogen
+src/download.rs  downloads that resume, retry and check SHA-256
 src/proton.rs    releases, install, uninstall, Steam's files
 src/launcher.rs  launchers and their folders
+src/lutris.rs    Lutris games and their settings
+src/shortcuts.rs non-Steam games in Steam
+src/options.rs   the launch options catalog
+src/optiscaler.rs OptiScaler in a game's folder
+src/lsfg.rs      lsfg-vk profiles
+src/tinkergame.rs TinkerGame and SteamTinkerLaunch
 src/cli.rs       the command line
 src/theme.rs     colours
 src/i18n.rs      translations (locales/)
 assets/          icon, logo and desktop entry
+integrations/    Decky plugin and mpm definition
 ```
 
 The `core` crate holds the rules for each source: which releases count, which

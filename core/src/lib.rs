@@ -57,12 +57,15 @@ pub enum Api {
     GitHub(&'static str),
     Forgejo(&'static str),
     GitLab(&'static str),
+    /// Runs of a GitHub Actions workflow; the first variant names the artifact,
+    /// where `$sha` is the commit.
+    Actions(&'static str),
 }
 
 impl Api {
     pub fn endpoint(self) -> &'static str {
         match self {
-            Self::GitHub(url) | Self::Forgejo(url) | Self::GitLab(url) => url,
+            Self::GitHub(url) | Self::Forgejo(url) | Self::GitLab(url) | Self::Actions(url) => url,
         }
     }
 }
@@ -195,7 +198,7 @@ static TAG_ARCHIVE: [VariantSpec; 1] = [VariantSpec {
 }];
 
 /// Every provider, in the order of the reference application.
-pub static PROVIDERS: [Provider; 22] = [
+pub static PROVIDERS: [Provider; 27] = [
     Provider {
         id: "proton-ge",
         title: "Proton-GE",
@@ -282,6 +285,23 @@ pub static PROVIDERS: [Provider; 22] = [
         tag: None,
     },
     Provider {
+        id: "proton-tkg",
+        title: "Proton-Tkg",
+        category: Category::Proton,
+        description: "Custom Proton build from the Wine-tkg build system with community patches for gaming.",
+        api: Api::Actions("https://api.github.com/repos/Frogging-Family/wine-tkg-git/actions/workflows/proton-valvexbe-sniper.yml/runs"),
+        variants: &[variant("default", "proton-tkg-build", true, Arch::X86_64)],
+        layout: "$title-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: true,
+        previews: false,
+        repository: "https://github.com/Frogging-Family/wine-tkg-git",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
         id: "luxtorpeda",
         title: "Luxtorpeda",
         category: Category::Proton,
@@ -296,6 +316,40 @@ pub static PROVIDERS: [Provider; 22] = [
         repository: "https://codeberg.org/luxtorpeda/luxtorpeda",
         niche: false,
         legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "tinkergame",
+        title: "TinkerGame",
+        category: Category::Proton,
+        description: "Wrapper with a settings window for each Steam game. Needs yad 7.2 or newer, xdotool, xprop, xrandr and unzip.",
+        api: Api::GitHub("https://api.github.com/repos/360900/tinkergame/releases"),
+        variants: &[variant("default", "tinkergame", true, Arch::X86_64)],
+        layout: "$title-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/360900/tinkergame",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
+        id: "steamtinkerlaunch",
+        title: "SteamTinkerLaunch",
+        category: Category::Proton,
+        description: "The older form of TinkerGame, no longer updated. Needs yad 7.2 or newer, xdotool, xprop, xrandr and unzip.",
+        api: Api::GitHub("https://api.github.com/repos/sonic2kk/steamtinkerlaunch/releases"),
+        variants: &[variant("default", "steamtinkerlaunch", true, Arch::X86_64)],
+        layout: "$title-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: false,
+        previews: false,
+        repository: "https://github.com/sonic2kk/steamtinkerlaunch",
+        niche: false,
+        legacy: true,
         tag: None,
     },
     Provider {
@@ -543,6 +597,23 @@ pub static PROVIDERS: [Provider; 22] = [
         tag: None,
     },
     Provider {
+        id: "dxvk-nightly",
+        title: "DXVK Nightly",
+        category: Category::Dxvk,
+        description: "Newest development build of DXVK, not a tested release.",
+        api: Api::Actions("https://api.github.com/repos/doitsujin/dxvk/actions/workflows/artifacts.yml/runs"),
+        variants: &[variant("default", "dxvk-master-$sha", true, Arch::X86_64)],
+        layout: "dxvk-nightly-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: true,
+        previews: false,
+        repository: "https://github.com/doitsujin/dxvk",
+        niche: false,
+        legacy: false,
+        tag: None,
+    },
+    Provider {
         id: "vkd3d-proton",
         title: "VKD3D-Proton",
         category: Category::Vkd3d,
@@ -574,6 +645,23 @@ pub static PROVIDERS: [Provider; 22] = [
         repository: "https://github.com/lutris/vkd3d",
         niche: false,
         legacy: true,
+        tag: None,
+    },
+    Provider {
+        id: "vkd3d-proton-nightly",
+        title: "VKD3D-Proton Nightly",
+        category: Category::Vkd3d,
+        description: "Newest development build of VKD3D-Proton, not a tested release.",
+        api: Api::Actions("https://api.github.com/repos/HansKristian-Work/vkd3d-proton/actions/workflows/artifacts.yml/runs"),
+        variants: &[variant("default", "vkd3d-proton-master-$sha", true, Arch::X86_64)],
+        layout: "vkd3d-proton-nightly-$release_name",
+        filters: &[],
+        exclusions: &[],
+        single_archive: true,
+        previews: false,
+        repository: "https://github.com/HansKristian-Work/vkd3d-proton",
+        niche: false,
+        legacy: false,
         tag: None,
     },
 ];
