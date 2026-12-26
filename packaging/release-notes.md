@@ -1,0 +1,43 @@
+## Download Proton Manager @VERSION@
+
+| Your computer | Download |
+|---|---|
+| 🐧 Ubuntu, Debian, Linux Mint | [**Download .deb**](@URL@/proton-manager_@VERSION@-1_amd64.deb) |
+| 🐧 Fedora, openSUSE | [**Download .rpm**](@URL@/proton-manager-@VERSION@-1.x86_64.rpm) |
+| 🐧 Arch Linux, CachyOS, Manjaro | [**Download pacman package**](@URL@/proton-manager-@VERSION@-1-x86_64.pkg.tar.zst) |
+| 🐧 Any other Linux, Steam Deck | [**Download AppImage**](@URL@/Proton_Manager-@VERSION@-x86_64.AppImage) |
+
+<details>
+<summary><strong>Linux on ARM</strong></summary>
+
+| Your computer | Download |
+|---|---|
+| 🐧 Ubuntu, Debian on ARM | [**.deb**](@URL@/proton-manager_@VERSION@-1_arm64.deb) |
+| 🐧 Fedora, openSUSE on ARM | [**.rpm**](@URL@/proton-manager-@VERSION@-1.aarch64.rpm) |
+| 🐧 Arch Linux on ARM | [**pacman package**](@URL@/proton-manager-@VERSION@-1-aarch64.pkg.tar.zst) |
+| 🐧 Any other Linux on ARM | [**AppImage**](@URL@/Proton_Manager-@VERSION@-aarch64.AppImage) |
+
+</details>
+
+## Open it the first time
+
+- **.deb:** `sudo apt install ./proton-manager_*.deb`
+- **.rpm:** `sudo dnf install ./proton-manager-*.rpm`, or on openSUSE `sudo zypper install --allow-unsigned-rpm ./proton-manager-*.rpm`
+- **pacman package:** `sudo pacman -U proton-manager-*.pkg.tar.zst`
+- **AppImage:** right-click the file, open **Properties › Permissions** and allow it to run as a program.
+
+Needs Ubuntu 22.04, Debian 12, or any system with glibc 2.35 or newer.
+
+## What’s new
+
+- **More launchers:** Lutris, Heroic, Bottles, WineZGUI, Faugus and Proton-Autogen, next to Steam.
+- **More to install:** Wine, DXVK and VKD3D as well as Proton, with an **Update all** button.
+- **Steam Games:** choose the Proton version and launch options of each game, and see whether it is ready to run.
+- **Command line:** `proton-manager help` lists the commands.
+
+<details>
+<summary><strong>Check your download</strong></summary>
+
+With `SHA256SUMS` in the same folder: `sha256sum --ignore-missing -c SHA256SUMS`. The [README](https://github.com/pranavo72bex/proton-manager#build) shows how to check its signature.
+
+</details>

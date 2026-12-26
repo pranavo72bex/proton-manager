@@ -23,18 +23,19 @@ const KEEP: usize = 10;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     /// Local time, as it is shown.
+    #[serde(default)]
     pub time: String,
     #[serde(flatten)]
     pub setup: Setup,
     /// Section, key and value of the Lutris settings that the app can change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    settings: Vec<(String, String, Value)>,
+    pub settings: Vec<(String, String, Value)>,
 }
 
 type History = BTreeMap<String, Vec<Snapshot>>;
 
 impl Snapshot {
-    fn of(launcher: &Launcher, game: &Game, time: &str) -> Self {
+    pub fn of(launcher: &Launcher, game: &Game, time: &str) -> Self {
         let keys = lutris::setting_keys().filter(|_| launcher.kind == Kind::Lutris);
         let settings = keys.map(|(section, key)| (section.into(), key.into(), game.settings[section][key].clone()));
         Self {
@@ -72,7 +73,7 @@ fn file() -> Result<PathBuf> {
     Ok(xdg("XDG_CONFIG_HOME", ".config").ok_or("no home folder")?.join("proton-manager/history.json"))
 }
 
-fn key(launcher: &Launcher, app_id: u32) -> String {
+pub fn key(launcher: &Launcher, app_id: u32) -> String {
     format!("{}/{app_id}", launcher.id)
 }
 
@@ -85,19 +86,27 @@ pub fn snapshots(launcher: &Launcher, app_id: u32) -> Result<Vec<Snapshot>> {
     }
 }
 
-/// Applies changes, and first remembers the setup of the games they touch.
+/// Applies changes, and first remembers the setup of the games they touch. Nothing changes when that fails.
 pub fn apply(changes: Vec<(Launcher, Change)>, launchers: &[Launcher]) -> Result<()> {
-    let recorded = file().and_then(|path| record(&path, &changes, &now()));
-    proton::apply(changes, launchers)?;
-    recorded.map_err(|e| format!("the change was saved, but not the setup before it: {e}").into())
+    apply_in(&file()?, changes, launchers)
 }
 
-fn now() -> String {
+fn apply_in(file: &Path, changes: Vec<(Launcher, Change)>, launchers: &[Launcher]) -> Result<()> {
+    let problem = record(file, &changes, &now()).map_err(|e| format!("the setup before it could not be kept: {e}"))?;
+    proton::apply(changes, launchers)?;
+    match problem {
+        Some(problem) => Err(format!("the change was saved, but the earlier setups are lost: {problem}").into()),
+        None => Ok(()),
+    }
+}
+
+pub fn now() -> String {
     let time = Command::new("date").arg("+%Y-%m-%d %H:%M").output();
     time.map(|time| String::from_utf8_lossy(&time.stdout).trim().to_owned()).unwrap_or_default()
 }
 
-fn record(path: &Path, changes: &[(Launcher, Change)], time: &str) -> Result<()> {
+/// Returns what was wrong with a damaged history, which a new one replaces.
+fn record(path: &Path, changes: &[(Launcher, Change)], time: &str) -> Result<Option<String>> {
     let (mut history, problem) = store::load::<History>(path);
     let before = history.clone();
     let mut read: Vec<(&Launcher, Vec<Game>)> = Vec::new();
@@ -121,7 +130,7 @@ fn record(path: &Path, changes: &[(Launcher, Change)], time: &str) -> Result<()>
     if history != before {
         store::save(path, &history)?;
     }
-    problem.map_or(Ok(()), |problem| Err(problem.into()))
+    Ok(problem)
 }
 
 #[cfg(test)]
@@ -152,6 +161,27 @@ mod tests {
         assert!(list()[1].changes(&faugus, &game()).is_empty());
         (0..KEEP).for_each(|nth| set(&nth.to_string()));
         assert_eq!(list().len(), KEEP);
+    }
+
+    #[test]
+    fn nothing_changes_while_the_old_setup_cannot_be_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("games.json"), r#"[{"title": "Fox", "gameid": "fox", "runner": "one"}]"#).unwrap();
+        let faugus = Launcher::new(Kind::Faugus, "Faugus", "faugus", dir.path().to_owned());
+        let game = || proton::library(&faugus).unwrap().remove(0);
+        let set = |history: &Path| {
+            apply_in(history, vec![(faugus.clone(), Change::Tool(game().app_id, Some("two".into())))], &[]).map_err(|e| e.to_string())
+        };
+        fs::write(dir.path().join("file"), "").unwrap();
+        assert!(set(&dir.path().join("file/history.json")).is_err());
+        assert_eq!(game().tool.as_deref(), Some("one"));
+
+        // A damaged history is reported, and does not stop edits for good.
+        let history = dir.path().join("history.json");
+        fs::write(&history, "{").unwrap();
+        assert!(set(&history).unwrap_err().contains("history.json.damaged"));
+        assert_eq!(game().tool.as_deref(), Some("two"));
+        assert_eq!(set(&history), Ok(()));
     }
 
     #[test]

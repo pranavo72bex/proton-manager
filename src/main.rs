@@ -2,8 +2,10 @@
 compile_error!("Proton Manager runs on Linux only");
 
 mod download;
+mod catalog;
 mod cleanup;
 mod cli;
+mod community;
 mod compat;
 mod folders;
 mod gamepad;
@@ -12,10 +14,12 @@ mod history;
 mod i18n;
 mod launcher;
 mod library;
+mod log;
 mod lsfg;
 mod lutris;
 mod options;
 mod optiscaler;
+mod profiles;
 mod proton;
 mod runner;
 mod settings;
@@ -48,7 +52,7 @@ macro_rules! icons {
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(icons!(path,
-            "close" "details" "kind-apps" "kind-archives" "launcher-bottles" "launcher-faugus" "launcher-heroic"
+            "close" "details" "kind-apps" "kind-archives" "launcher-bottles" "launcher-epic" "launcher-faugus" "launcher-heroic"
             "launcher-lutris" "launcher-protonautogen" "launcher-steam" "launcher-winezgui" "place-all" "place-finished"
             "place-games" "place-settings" "refresh" "search" "sidebar-close" "sidebar-open"
             "window-close" "window-maximize" "window-minimize" "window-restore"

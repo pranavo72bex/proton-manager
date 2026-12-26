@@ -19,6 +19,7 @@ use gpui_component::{
 };
 
 use crate::{
+    catalog,
     compat::{self, AntiCheat},
     folders,
     gamepad::{Echo, Pads, Press},
@@ -26,16 +27,17 @@ use crate::{
     history,
     i18n::{self, LANGUAGES, t},
     launcher::{self, Kind, Launcher},
-    lutris, optiscaler,
+    log, lutris, optiscaler,
     proton::{self, Change, Entry, Game, Installed, Net, Origin, Progress, Source, Update},
     runner,
     settings::{Settings, Theme},
     status::{self, Problem},
+    store,
     system::{self, System},
     theme::Palette,
     tinkergame,
 };
-use proton_core::{Category, PROVIDERS};
+use proton_core::Category;
 
 mod editor;
 mod health;
@@ -139,6 +141,7 @@ fn launcher_icon(kind: Kind) -> &'static str {
         Kind::Steam => "icons/launcher-steam.svg",
         Kind::Lutris => "icons/launcher-lutris.svg",
         Kind::Heroic => "icons/launcher-heroic.svg",
+        Kind::Epic => "icons/launcher-epic.svg",
         Kind::Bottles => "icons/launcher-bottles.svg",
         Kind::WineZgui => "icons/launcher-winezgui.svg",
         Kind::Faugus => "icons/launcher-faugus.svg",
@@ -261,6 +264,15 @@ pub struct Manager {
     settings: Settings,
     online: Vec<Entry>,
     shelves: Vec<shelf::Shelf>,
+    /// Show only the games, or only the tools, of every launcher.
+    shelf_filter: Option<View>,
+    /// Files of this launcher that could not be read, and why its files cannot be changed.
+    unread: Vec<String>,
+    blocked: Vec<String>,
+    /// The warnings that the user closed; others appear again.
+    hidden_warnings: Vec<String>,
+    /// The text for a bug report, once it was asked for.
+    report: Option<SharedString>,
     /// For each installed folder: whether it came from elsewhere, and whether it is whole.
     states: HashMap<PathBuf, (bool, bool)>,
     /// What stands in the way of each game.
@@ -307,6 +319,7 @@ pub struct Manager {
     proxy: Entity<InputState>,
     mirror: Entity<InputState>,
     limit: Entity<InputState>,
+    catalog: Entity<InputState>,
     launch_input: Entity<InputState>,
     default_tool: Option<String>,
     /// Downloads waiting to run after the current one.
@@ -321,6 +334,9 @@ pub struct Manager {
     from_gamepad: bool,
     /// OptiScaler being put beside a game; the editor can be closed meanwhile.
     scaling: Option<Arc<Progress>>,
+    /// What other players report, once the user looked at it.
+    community: Option<crate::community::Community>,
+    counting: Option<Arc<Progress>>,
     scaler: Option<optiscaler::Release>,
     window_active: bool,
     /// When a game was started from here; the controller belongs to it from then on.
@@ -381,6 +397,19 @@ impl Manager {
         cx.subscribe(&mirror, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.settings.github_mirror = this.mirror.read(cx).value().trim().to_string();
+                this.save_settings();
+                cx.notify();
+            }
+        })
+        .detach();
+        let catalog = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("/home/…/tools.json, https://")
+                .default_value(settings.catalog.clone())
+        });
+        cx.subscribe(&catalog, |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.settings.catalog = this.catalog.read(cx).value().trim().to_string();
                 this.save_settings();
                 cx.notify();
             }
@@ -455,6 +484,8 @@ impl Manager {
         })
         .detach();
 
+        // The sources of the user must be there before the page that was open last.
+        let opened = catalog::open(&settings.catalog);
         let (view, place) = page_named(&settings.page);
         let mut this = Self {
             view,
@@ -462,6 +493,11 @@ impl Manager {
             settings,
             online: Vec::new(),
             shelves: Vec::new(),
+            shelf_filter: None,
+            unread: Vec::new(),
+            blocked: Vec::new(),
+            hidden_warnings: Vec::new(),
+            report: None,
             states: HashMap::new(),
             problems: HashMap::new(),
             sizes: HashMap::new(),
@@ -495,6 +531,7 @@ impl Manager {
             proxy,
             mirror,
             limit,
+            catalog,
             launch_input,
             default_tool: None,
             queue: VecDeque::new(),
@@ -511,6 +548,8 @@ impl Manager {
             echo: Echo::default(),
             from_gamepad: false,
             scaling: None,
+            community: None,
+            counting: None,
             scaler: None,
             window_active: true,
             playing: None,
@@ -525,6 +564,9 @@ impl Manager {
         this.refresh(false, cx);
         if let Some(problem) = settings_problem {
             this.fail("settings_damaged", problem);
+        }
+        if let Err(e) = opened {
+            this.fail("catalog_failed", e);
         }
         Self::watch_gamepads(window, cx);
         cx.spawn(async move |this, cx| {
@@ -751,6 +793,7 @@ impl Manager {
         self.game_filter = GameFilter::All;
         // Nothing of the other launcher may stay when a list of this one cannot be read.
         self.games.clear();
+        self.unread.clear();
         self.installed = Installed::default();
         self.sort_out();
         self.confirming = None;
@@ -812,7 +855,9 @@ impl Manager {
     }
 
     fn fail(&mut self, what: &'static str, why: impl std::fmt::Display) {
-        self.notice = Some(Notice { error: true, text: format!("{}: {why}", t(what)) });
+        let text = format!("{}: {why}", t(what));
+        log::note(&text);
+        self.notice = Some(Notice { error: true, text });
     }
 
     fn say(&mut self, text: String) {
@@ -823,6 +868,7 @@ impl Manager {
         if self.view == View::All {
             self.read_shelves(cx);
         }
+        self.blocked = self.launcher.iter().flat_map(|launcher| [launcher.config_problems(), launcher.tool_problems()].concat()).collect();
         self.failed.remove("installed");
         self.installed = match self.launcher.as_ref().map(Installed::read) {
             Some(Ok(installed)) => installed,
@@ -929,12 +975,13 @@ impl Manager {
         self.failed.remove("games");
         let Some(launcher) = self.launcher.clone().filter(Launcher::has_library) else {
             self.games = Vec::new();
+            self.unread.clear();
             self.default_tool = None;
             return;
         };
         self.default_tool = proton::default_tool(&launcher.root).filter(|_| self.is_steam());
-        match proton::library(&launcher) {
-            Ok(games) => self.games = games,
+        match proton::library_with_problems(&launcher) {
+            Ok((games, problems)) => (self.games, self.unread) = (games, problems),
             Err(e) => {
                 self.failed.insert("games");
                 self.fail("load_failed", e);
@@ -943,20 +990,7 @@ impl Manager {
         for (_, change) in self.saving.iter().chain(&self.pending).filter(|(owner, _)| *owner == launcher) {
             match change {
                 Change::Tool(0, tool) => self.default_tool = tool.clone(),
-                Change::Tool(id, tool) => {
-                    self.games.iter_mut().filter(|game| game.app_id == *id).for_each(|game| game.tool = tool.clone());
-                }
-                Change::LaunchOptions(id, options) => self
-                    .games
-                    .iter_mut()
-                    .filter(|game| game.app_id == *id)
-                    .for_each(|game| game.launch_options = options.clone()),
-                Change::Setting(id, section, key, value) => self
-                    .games
-                    .iter_mut()
-                    .filter(|game| game.app_id == *id)
-                    .for_each(|game| lutris::put(&mut game.settings, section, key, value)),
-                Change::Remove(_) => {}
+                _ => self.games.iter_mut().for_each(|game| edit_game(game, change)),
             }
         }
         self.read_problems();
@@ -966,13 +1000,21 @@ impl Manager {
         let Some(launcher) = &self.launcher else {
             return self.problems.clear();
         };
-        let find = |game: &Game| {
-            // Steam also has games for Linux, which have no prefix and do not use the default tool.
-            let default = || self.default_tool.as_ref().filter(|_| !game.fixed_tool && runner::drive(&game.prefix).is_some());
-            let tool = game.tool.as_ref().or_else(default);
-            status::problems(launcher, game, tool.map(String::as_str), &self.installed, &self.tool_names, &self.system)
-        };
+        let find = |game: &Game| status::problems(launcher, game, self.tool_of(game), &self.installed, &self.tool_names, &self.system);
         self.problems = self.games.iter().map(|game| (game.app_id, find(game))).collect();
+    }
+
+    /// The tool that the game runs with, its own or the default one.
+    fn tool_of<'a>(&'a self, game: &'a Game) -> Option<&'a str> {
+        // Steam also has games for Linux, which have no prefix and do not use the default tool.
+        let default = || self.default_tool.as_ref().filter(|_| !game.fixed_tool && runner::drive(&game.prefix).is_some());
+        game.tool.as_ref().or_else(default).map(String::as_str)
+    }
+
+    /// The newer version of the game's tool.
+    fn update_of(&self, game: &Game) -> Option<&Update> {
+        let tool = self.tool_of(game)?;
+        self.updates.iter().find(|update| self.tool_names.get(&update.old).is_some_and(|name| name == tool))
     }
 
     /// Shows a file picker in the game's drive C and runs what the user chooses.
@@ -1026,12 +1068,21 @@ impl Manager {
 
     /// Saves edits to a launcher's files now, or as soon as it is closed; `done` is shown once they are saved.
     fn change(&mut self, launcher: &Launcher, changes: Vec<Change>, done: Option<String>, cx: &mut Context<Self>) {
+        self.change_all(changes.into_iter().map(|change| (launcher.clone(), change)).collect(), done, cx);
+    }
+
+    fn change_all(&mut self, changes: Vec<(Launcher, Change)>, done: Option<String>, cx: &mut Context<Self>) {
         if changes.is_empty() {
             return;
         }
-        for change in changes {
-            self.pending.retain(|(owner, old)| owner != launcher || !old.same_target(&change));
-            self.pending.push((launcher.clone(), change));
+        let mut edits = changes.iter().filter(|(_, change)| !matches!(change, Change::Remove(_)));
+        if let Some(why) = edits.find_map(|(launcher, _)| launcher.config_problems().into_iter().next()) {
+            self.fail("save_failed", why);
+            return cx.notify();
+        }
+        for (launcher, change) in changes {
+            self.pending.retain(|(owner, old)| *owner != launcher || !old.same_target(&change));
+            self.pending.push((launcher, change));
         }
         self.close_warned = false;
         self.saved_text = done.or(self.saved_text.take());
@@ -1064,9 +1115,9 @@ impl Manager {
             return;
         }
         let mut running = HashMap::new();
-        let (waiting, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
-            .into_iter()
-            .partition(|(launcher, _)| *running.entry(launcher.id).or_insert_with(|| launcher.running()));
+        let (waiting, ready) = proton::split_waiting(std::mem::take(&mut self.pending), |launcher| {
+            *running.entry(launcher.id).or_insert_with(|| launcher.running())
+        });
         self.pending = waiting;
         if ready.is_empty() {
             return;
@@ -1078,7 +1129,7 @@ impl Manager {
             let result = history::apply(ready, &launchers).map_err(|e| e.to_string());
             // The window may be gone by now.
             if let Err(e) = &result {
-                eprintln!("proton-manager: the changes were not saved: {e}");
+                log::note(format!("the changes were not saved: {e}"));
             }
             drop(writing);
             result
@@ -1098,7 +1149,8 @@ impl Manager {
                 match applied {
                     Err(e) => {
                         this.saved_text = None;
-                        this.fail("save_failed", e);
+                        // The log has it already.
+                        this.notice = Some(Notice { error: true, text: format!("{}: {e}", t("save_failed")) });
                     }
                     Ok(()) if this.pending.is_empty() && this.saving.is_empty() => {
                         if let Some(text) = this.saved_text.take() {
@@ -1160,6 +1212,40 @@ impl Manager {
         cx.notify();
     }
 
+    /// Reads the user's list of tool sources again.
+    fn load_catalog(&mut self, asked: bool, cx: &mut Context<Self>) {
+        let (place, net) = (self.settings.catalog.clone(), self.net());
+        if place.is_empty() && !asked {
+            return;
+        }
+        let loaded = cx.background_spawn(async move { catalog::load(&place, &net) });
+        cx.spawn(async move |this, cx| {
+            let loaded = loaded.await;
+            this.update(cx, |this, cx| {
+                let known = |source: Source| !matches!(source, Source::Provider(provider) if catalog::provider(provider.id).is_none());
+                match loaded {
+                    Ok(changed) => {
+                        if changed {
+                            this.online.retain(|tool| known(tool.source));
+                            if matches!(this.place, Place::From(source) if !known(source)) {
+                                this.place = Place::Overview;
+                            }
+                            this.refresh(false, cx);
+                        }
+                        if asked {
+                            let count = catalog::providers().filter(|provider| catalog::is_added(provider)).count();
+                            this.say(format!("{}: {count}", t("catalog_loaded")));
+                        }
+                    }
+                    Err(e) => this.fail("catalog_failed", e),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Reads the release lists this launcher can use; `fresh` skips the cache.
     fn refresh(&mut self, fresh: bool, cx: &mut Context<Self>) {
         self.notice = None;
@@ -1169,13 +1255,14 @@ impl Manager {
         if self.launcher.is_none() {
             self.notice = Some(Notice { error: true, text: t("no_steam").into() });
         }
+        self.load_catalog(false, cx);
         let net = self.net();
         for feed in proton::feeds() {
             let endpoint = feed.api.endpoint();
             let same_feed = move |source: Source| {
                 matches!(source, Source::Provider(provider) if provider.api.endpoint() == endpoint)
             };
-            if !PROVIDERS.iter().any(|p| p.api.endpoint() == endpoint && self.supports(Source::Provider(p))) {
+            if !catalog::providers().any(|p| p.api.endpoint() == endpoint && self.supports(Source::Provider(p))) {
                 continue;
             }
             self.loading += 1;
@@ -1194,7 +1281,7 @@ impl Manager {
                             this.online.retain(|tool| !same_feed(tool.source));
                             this.online.extend(tools);
                             this.online.sort_by_key(|tool| {
-                                PROVIDERS.iter().position(|provider| tool.source == Source::Provider(provider))
+                                catalog::providers().position(|provider| tool.source == Source::Provider(provider))
                             });
                             this.sort_out();
                         }
@@ -1237,9 +1324,14 @@ impl Manager {
                 cx.open_url(&format!("steam://install/{id}"));
                 self.say(format!("{}: {}", t("sent_to_steam"), tool.name));
             }
-            Origin::Url(_) => {
+            Origin::Url(_) | Origin::Release => {
                 self.notice = None;
-                // A version restored for a game is only a name and a link; the list also has its checksum.
+                let folder = if let Source::Provider(provider) = tool.source { launcher.dir(provider.category) } else { None };
+                if let Some(e) = folder.and_then(|folder| store::takes_files(folder).err()) {
+                    self.fail("download_failed", e);
+                    return cx.notify();
+                }
+                // A version restored for a game is only a name; the list also has its download.
                 let known = self.online.iter().find(|entry| entry.source == tool.source && entry.folder == tool.folder);
                 let tool = known.cloned().unwrap_or(tool);
                 if !self.is_busy(&tool) {
@@ -1300,6 +1392,8 @@ impl Manager {
         let mut summary = None;
         match result {
             Ok(folder) => {
+                // The user wants it again.
+                self.pending.retain(|(_, change)| !matches!(change, Change::Remove(path) if *path == folder));
                 let mut text = format!("{} {}", t("downloaded_to"), folder.display());
                 if let Some(old) = replace.filter(|old| *old != folder) {
                     match proton::replace(&self.launchers, &launcher, &old, &folder) {
@@ -1361,8 +1455,11 @@ impl Manager {
             return;
         };
         // Games must not point at a version that is gone.
-        let users = match proton::users(&self.launchers, &path) {
-            Ok(users) => users,
+        let waiting: Vec<_> = self.saving.iter().chain(&self.pending).cloned().collect();
+        let found = path.parent().map_or(Ok(()), store::takes_files).and_then(|()| proton::users(&self.launchers, &path));
+        let found = found.and_then(|users| Ok((proton::retire(&launcher, &path, &users, &waiting)?, users)));
+        let (changes, users) = match found {
+            Ok(found) => found,
             Err(e) => {
                 self.fail("uninstall_failed", e);
                 return cx.notify();
@@ -1382,6 +1479,9 @@ impl Manager {
         }
         self.confirming = None;
         self.notice = None;
+        if !users.is_empty() || changes.len() > 1 || !self.saving.is_empty() {
+            return self.change_all(changes, Some(format!("{}: {}", t("uninstalled"), tool.name)), cx);
+        }
         self.removing = Some(tool.name.clone());
         let label = tool.name;
         let removed = cx.background_spawn(async move { proton::uninstall(&launcher, &path) });
@@ -1390,12 +1490,7 @@ impl Manager {
             this.update(cx, |this, cx| {
                 this.removing = None;
                 match removed {
-                    Ok(()) => {
-                        this.say(format!("{}: {label}", t("uninstalled")));
-                        for user in users.into_iter().filter(|user| !user.fixed) {
-                            this.change(&user.launcher, vec![Change::Tool(user.app_id, None)], None, cx);
-                        }
-                    }
+                    Ok(()) => this.say(format!("{}: {label}", t("uninstalled"))),
                     Err(e) => this.fail("uninstall_failed", e),
                 }
                 this.read_installed(cx);
@@ -1543,12 +1638,18 @@ impl Manager {
 
     fn status_badge(&self, game: &Game, p: Palette) -> impl IntoElement + use<> {
         let problems = self.problems.get(&game.app_id).map_or(&[][..], Vec::as_slice);
+        let update = self.update_of(game).map(|update| {
+            t("status_update_tip").replacen("{}", &proton::folder_name(&update.old), 1).replacen("{}", &update.latest.name, 1)
+        });
         let (word, colour) = match problems.iter().map(|problem| problem.missing).max() {
+            None if update.is_some() => ("status_update", p.accent_text),
             None => ("status_ready", p.success),
             Some(true) => ("status_missing", p.warning),
             Some(false) => ("status_conflict", p.warning),
         };
-        let tip = if problems.is_empty() { t("status_ready_tip").into() } else { problem_lines(problems).join("\n") };
+        let mut tip = problem_lines(problems);
+        tip.extend(update);
+        let tip = if tip.is_empty() { t("status_ready_tip").into() } else { tip.join("\n") };
         tag_label(t(word), colour, p)
             .id(("status", game.app_id as usize))
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -1820,6 +1921,7 @@ impl Manager {
 
     fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let collapsed = self.settings.sidebar_collapsed;
+        let (many, known) = (self.launchers.len() > 1, self.launchers.iter().any(|launcher| launcher.kind != Kind::Custom));
         let (toggle_icon, toggle) = match collapsed {
             true => ("icons/sidebar-open.svg", "sidebar_open"),
             false => ("icons/sidebar-close.svg", "sidebar_close"),
@@ -1844,11 +1946,9 @@ impl Manager {
                     .flex_col()
                     .gap(px(2.))
                     .overflow_y_scrollbar()
-                    .when(self.launchers.len() > 1, |bar| {
-                        bar.when(!collapsed, |bar| bar.child(section(t("launchers"), p)))
-                            .child(self.view_row(View::All, "icons/place-all.svg", t("all_launchers"), None, p, cx))
-                    })
-                    .children(self.launchers.iter().filter(|l| l.kind != Kind::Custom && self.launchers.len() > 1).map(|l| self.launcher_row(l, p, cx)))
+                    .when(!collapsed && (many || known), |bar| bar.child(section(t("launchers"), p)))
+                    .when(many, |bar| bar.child(self.view_row(View::All, "icons/place-all.svg", t("all_launchers"), None, p, cx)))
+                    .children(self.launchers.iter().filter(|launcher| launcher.kind != Kind::Custom).map(|l| self.launcher_row(l, p, cx)))
                     .when(!collapsed, |bar| bar.child(section(t("custom_folders"), p)))
                     .children(self.launchers.iter().filter(|launcher| launcher.kind == Kind::Custom).map(|l| self.launcher_row(l, p, cx)))
                     .child(
@@ -1900,6 +2000,16 @@ impl Manager {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(self.view == View::All, |bar| {
+                        let choice = |view, word| {
+                            let chosen = self.shelf_filter == Some(view);
+                            pill(word, word, if chosen { Look::Chosen } else { Look::Plain }, true, p).on_click(cx.listener(move |this, _, _, cx| {
+                                this.shelf_filter = (!chosen).then_some(view);
+                                cx.notify();
+                            }))
+                        };
+                        bar.child(choice(View::Games, t("sidebar_library"))).child(choice(View::Tools, t("compat_tools")))
+                    })
                     .when(self.view != View::All && self.has_library() && self.selected.is_empty(), |bar| {
                         let look = |view| if self.view == view { Look::Chosen } else { Look::Plain };
                         let choice = |view, word| {
@@ -1998,6 +2108,44 @@ impl Manager {
                             .when(can_close, |b| b.on_click(cx.listener(|this, _, _, cx| this.close_steam(cx)))),
                     )
                 })
+        })
+    }
+
+    /// What this launcher keeps the app from reading or changing.
+    fn warnings(&self) -> Vec<String> {
+        let line = |what: &'static str| move |why: &String| format!("{}: {why}", t(what));
+        self.blocked.iter().map(line("cannot_write")).chain(self.unread.iter().map(line("unread_files"))).collect()
+    }
+
+    fn warnings_banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let warnings = self.warnings();
+        let shown = matches!(self.view, View::Tools | View::Games) && !warnings.is_empty() && warnings != self.hidden_warnings;
+        let more = warnings.len().saturating_sub(3);
+        shown.then(|| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_h(px(37.))
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(p.separator)
+                .child(icon("icons/details.svg", 16., p.warning))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .children(warnings.iter().take(3).map(|line| div().child(line.clone())))
+                        .when(more > 0, |cell| cell.child(div().text_color(p.muted).child(format!("+{more}")))),
+                )
+                .child(
+                    icon_button("hide-warnings", "icons/close.svg", t("hide_message"), p).on_click(cx.listener(move |this, _, _, cx| {
+                        this.hidden_warnings = warnings.clone();
+                        cx.notify();
+                    })),
+                )
         })
     }
 
@@ -2736,6 +2884,18 @@ impl Manager {
                                         p,
                                     ))
                                     .child(setting_row(
+                                        hint(t("catalog"), t("catalog_hint")),
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(pill("catalog-load", t("catalog_load"), Look::Plain, true, p).on_click(
+                                                cx.listener(|this, _, _, cx| this.load_catalog(true, cx)),
+                                            ))
+                                            .child(tool_input(&self.catalog, p)),
+                                        p,
+                                    ))
+                                    .child(setting_row(
                                         hint(t("download_limit"), t("download_limit_hint")),
                                         tool_input(&self.limit, p),
                                         p,
@@ -3093,6 +3253,7 @@ impl Render for Manager {
                             .flex()
                             .flex_col()
                             .children(self.pending_banner(p, cx))
+                            .children(self.warnings_banner(p, cx))
                             .children(self.banner(p, cx))
                             .child(content),
                     ),
@@ -3392,6 +3553,16 @@ fn pill(
         .child(div().min_w_0().truncate().child(word))
 }
 
+/// Shows a saved change in the list, before the launcher reads it.
+fn edit_game(game: &mut Game, change: &Change) {
+    match change {
+        Change::Tool(id, tool) if *id == game.app_id => game.tool = tool.clone(),
+        Change::LaunchOptions(id, options) if *id == game.app_id => game.launch_options = options.clone(),
+        Change::Setting(id, section, key, value) if *id == game.app_id => lutris::put(&mut game.settings, section, key, value),
+        _ => {}
+    }
+}
+
 fn problem_lines(problems: &[Problem]) -> Vec<String> {
     let text = |problem: &Problem| problem.words.iter().fold(t(problem.key).to_owned(), |text, word| text.replacen("{}", word, 1));
     problems.iter().map(text).collect()
@@ -3435,8 +3606,8 @@ mod tests {
 
     #[test]
     fn every_source_has_its_own_initials() {
-        let images: HashSet<Image> = PROVIDERS.iter().map(|provider| source_image(Source::Provider(provider))).collect();
-        assert_eq!(images.len(), PROVIDERS.len());
+        let images: HashSet<Image> = proton_core::PROVIDERS.iter().map(|provider| source_image(Source::Provider(provider))).collect();
+        assert_eq!(images.len(), proton_core::PROVIDERS.len());
         assert!(images.iter().all(|image| matches!(image, Image::Initials(_))));
     }
 

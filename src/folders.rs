@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     launcher::{Launcher, xdg},
+    options,
     proton::Result,
     store,
 };
@@ -31,7 +32,7 @@ pub fn own(launchers: &[Launcher]) -> Result<BTreeSet<PathBuf>> {
 fn own_in(file: &Path, launchers: &[Launcher]) -> Result<BTreeSet<PathBuf>> {
     let (known, problem) = store::load::<Option<BTreeSet<PathBuf>>>(file);
     if let Some(problem) = problem {
-        eprintln!("proton-manager: {problem}");
+        crate::log::note(problem);
     }
     if let Some(known) = known {
         return Ok(known);
@@ -87,6 +88,22 @@ pub fn is_whole(path: &Path) -> Option<bool> {
         return Some(true);
     }
     has(&["lib/wine", "lib64/wine", "share/wine"]).then_some(false)
+}
+
+/// The options of the catalog that this Proton version never reads. A folder that cannot tell has none.
+pub fn unknown_options(path: &Path) -> Vec<&'static str> {
+    // GE-Proton and Proton-CachyOS read some variables in the scripts beside `proton`.
+    let folders = [path.to_owned(), path.join("protonfixes")];
+    let beside = folders.iter().filter_map(|dir| fs::read_dir(dir).ok()).flatten().flatten().map(|entry| entry.path());
+    let beside = beside.filter(|path| path.extension().is_some_and(|end| end == "py"));
+    let Ok(mut script) = fs::read_to_string(path.join("proton")) else { return Vec::new() };
+    script.extend(beside.filter_map(|path| fs::read_to_string(path).ok()));
+    // A script that hands over to another one, or that is packed, names no variable at all.
+    if !script.contains("PROTON_") {
+        return Vec::new();
+    }
+    let options = options::CATALOG.iter().flat_map(|(_, options)| *options).map(|(_, option)| *option);
+    options.filter(|option| option.starts_with("PROTON_") && option.split('=').next().is_some_and(|name| !script.contains(name))).collect()
 }
 
 fn vdf_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {

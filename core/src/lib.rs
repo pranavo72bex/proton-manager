@@ -11,7 +11,7 @@ pub enum Arch {
     Aarch64,
 }
 
-const fn host_arch() -> Arch {
+pub const fn host_arch() -> Arch {
     if cfg!(target_arch = "aarch64") { Arch::Aarch64 } else { Arch::X86_64 }
 }
 

@@ -1,0 +1,242 @@
+//! Tool sources that the user adds with a JSON file, beside the built-in ones.
+
+use std::{fs, path::PathBuf, sync::RwLock};
+
+use proton_core::{Api, Category, PROVIDERS, Provider, VariantSpec, host_arch, is_component};
+use serde::Deserialize;
+
+use crate::{
+    compat,
+    library::number,
+    proton::{self, Net, Result},
+};
+
+const LARGEST: u64 = 1_000_000;
+
+#[derive(Deserialize)]
+struct Catalog {
+    tools: Vec<Tool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tool {
+    id: String,
+    title: String,
+    category: String,
+    #[serde(default)]
+    description: String,
+    /// The release list: of GitHub, GitLab or Forgejo, or a JSON file in the same form.
+    releases: String,
+    /// The name of the archive, with `$tag_name` or `$release_name`. Without it, a release must hold one archive.
+    #[serde(default)]
+    format: String,
+    /// The name of the folder to install to.
+    #[serde(default)]
+    layout: String,
+    #[serde(default)]
+    repository: String,
+    #[serde(default)]
+    filters: Vec<String>,
+    #[serde(default)]
+    exclusions: Vec<String>,
+}
+
+static ADDED: RwLock<Vec<&'static Provider>> = RwLock::new(Vec::new());
+
+fn added() -> Vec<&'static Provider> {
+    ADDED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+/// The built-in sources, then those of the user's catalog.
+pub fn providers() -> impl Iterator<Item = &'static Provider> {
+    PROVIDERS.iter().chain(added())
+}
+
+pub fn provider(id: &str) -> Option<&'static Provider> {
+    providers().find(|provider| provider.id == id)
+}
+
+pub fn is_added(provider: &Provider) -> bool {
+    provider.id.starts_with("custom-")
+}
+
+/// Uses the file, or the last copy of the web address, without asking the network.
+pub fn open(place: &str) -> Result<bool> {
+    if place.trim().is_empty() {
+        return Ok(replace(Vec::new()));
+    }
+    let path = file(place)?;
+    // An address that was never read has no copy yet.
+    if is_address(place) && !path.exists() { Ok(false) } else { Ok(replace(parse(&read(&path)?)?)) }
+}
+
+/// Uses the newest catalog; true when its tools changed. The old tools stay when it cannot be read.
+pub fn load(place: &str, net: &Net) -> Result<bool> {
+    let place = place.trim();
+    if !is_address(place) {
+        return open(place);
+    }
+    let text = proton::agent(net).get(place).call()?.body_mut().with_config().limit(LARGEST).read_to_string()?;
+    let tools = parse(&text)?;
+    compat::write(&file(place)?, text.as_bytes())?;
+    Ok(replace(tools))
+}
+
+fn is_address(place: &str) -> bool {
+    place.trim().starts_with("https://")
+}
+
+fn file(place: &str) -> Result<PathBuf> {
+    let place = place.trim();
+    if is_address(place) {
+        return Ok(proton::cache_dir().ok_or("no home folder")?.join(format!("catalog-{}.json", number(place))));
+    }
+    match place.strip_prefix("~/") {
+        Some(rest) => Ok(std::env::home_dir().ok_or("no home folder")?.join(rest)),
+        None if place.starts_with('/') => Ok(place.into()),
+        None => Err(format!("{place}: not a full path or an https address").into()),
+    }
+}
+
+fn read(path: &PathBuf) -> Result<String> {
+    let size = fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+    if size > LARGEST {
+        return Err(format!("{}: too large", path.display()).into());
+    }
+    Ok(fs::read_to_string(path)?)
+}
+
+fn replace(tools: Vec<Tool>) -> bool {
+    // shortcut: a changed catalog stays in memory until the app closes, count the uses if someone changes it often.
+    let new: Vec<&'static Provider> = tools.into_iter().map(|tool| &*Box::leak(Box::new(leak(tool)))).collect();
+    let mut old = ADDED.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let facts = |list: &[&'static Provider]| list.iter().map(|p| describe(p)).collect::<Vec<_>>();
+    let changed = facts(&old) != facts(&new);
+    if changed {
+        *old = new;
+    }
+    changed
+}
+
+/// Everything a catalog can state about a tool.
+fn describe(p: &'static Provider) -> impl PartialEq + use<> {
+    let format = p.variants.first().map(|variant| variant.format);
+    ([p.id, p.title, p.description, p.api.endpoint(), p.layout, p.repository], p.category, format, p.filters, p.exclusions)
+}
+
+fn parse(text: &str) -> Result<Vec<Tool>> {
+    let Catalog { tools } = serde_json::from_str(text)?;
+    for (at, tool) in tools.iter().enumerate() {
+        check(tool).map_err(|problem| format!("{}: {problem}", tool.id))?;
+        if tools[..at].iter().any(|other| other.id == tool.id) {
+            return Err(format!("{}: listed twice", tool.id).into());
+        }
+    }
+    Ok(tools)
+}
+
+fn check(tool: &Tool) -> std::result::Result<(), &'static str> {
+    if !is_component(&tool.id) {
+        return Err("the id must be a plain name");
+    }
+    if tool.title.trim().is_empty() {
+        return Err("no title");
+    }
+    if category(&tool.category).is_none() {
+        return Err("the category must be Proton, Wine, DXVK or VKD3D");
+    }
+    let host = url::Url::parse(&tool.releases).ok().filter(|url| url.scheme() == "https" && url.query().is_none() && url.fragment().is_none());
+    if host.is_none() {
+        return Err("releases must be an https address without `?` or `#`");
+    }
+    if !tool.repository.is_empty() && !tool.repository.starts_with("https://") {
+        return Err("repository must be an https address");
+    }
+    Ok(())
+}
+
+fn category(name: &str) -> Option<Category> {
+    Category::ALL.into_iter().find(|category| category.name().eq_ignore_ascii_case(name))
+}
+
+fn leak(tool: Tool) -> Provider {
+    let text = |text: String| -> &'static str { text.leak() };
+    let texts = |all: Vec<String>| -> &'static [&'static str] { all.into_iter().map(|one| &*one.leak()).collect::<Vec<_>>().leak() };
+    let releases = text(tool.releases);
+    let single_archive = tool.format.is_empty();
+    let variant = VariantSpec { name: "", format: text(tool.format), alternate: &[], default: true, arch: host_arch() };
+    Provider {
+        // No tool can take the place of a built-in one.
+        id: text(format!("custom-{}", tool.id)),
+        title: text(tool.title),
+        category: category(&tool.category).unwrap_or(Category::Proton),
+        description: text(tool.description),
+        // Only this host may see the GitHub token.
+        api: if releases.starts_with("https://api.github.com/repos/") {
+            Api::GitHub(releases)
+        } else if releases.contains("/api/v4/projects/") {
+            Api::GitLab(releases)
+        } else {
+            Api::Forgejo(releases)
+        },
+        variants: vec![variant].leak(),
+        layout: if tool.layout.is_empty() { "$release_name" } else { text(tool.layout) },
+        filters: texts(tool.filters),
+        exclusions: texts(tool.exclusions),
+        single_archive,
+        previews: false,
+        repository: text(tool.repository),
+        niche: false,
+        legacy: false,
+        tag: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool(changes: &[(&str, &str)]) -> String {
+        let mut tool = serde_json::json!({"id": "my-proton", "title": "My Proton", "category": "proton", "releases": "https://example.com/index.json"});
+        for (key, value) in changes {
+            tool[key] = (*value).into();
+        }
+        tool.to_string()
+    }
+
+    #[test]
+    fn reads_a_catalog_and_gives_the_token_to_github_only() {
+        let api = |releases: &str| leak(parse(&format!(r#"{{"tools":[{}]}}"#, tool(&[("releases", releases)]))).unwrap().remove(0)).api;
+        assert!(matches!(api("https://api.github.com/repos/a/b/releases"), Api::GitHub(_)));
+        assert!(matches!(api("https://api.github.com.evil.example/repos/a/b/releases"), Api::Forgejo(_)));
+        assert!(matches!(api("https://gitlab.com/api/v4/projects/1/releases"), Api::GitLab(_)));
+        let provider = leak(parse(&format!(r#"{{"tools":[{}]}}"#, tool(&[]))).unwrap().remove(0));
+        assert_eq!((provider.id, provider.category, provider.single_archive), ("custom-my-proton", Category::Proton, true));
+    }
+
+    #[test]
+    fn a_faulty_catalog_is_refused_with_a_reason() {
+        for (key, value) in [("id", "../x"), ("title", " "), ("category", "game"), ("releases", "http://example.com/x"), ("repository", "file:///x"), ("sort", "x")] {
+            assert!(parse(&format!(r#"{{"tools":[{}]}}"#, tool(&[(key, value)]))).is_err(), "{key}");
+        }
+        assert!(parse(&format!(r#"{{"tools":[{0},{0}]}}"#, tool(&[]))).is_err(), "the same id twice");
+        assert!(file("relative.json").is_err());
+    }
+
+    #[test]
+    fn a_file_adds_tools_until_it_is_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.json");
+        let place = path.to_str().unwrap();
+        fs::write(&path, format!(r#"{{"tools":[{}]}}"#, tool(&[]))).unwrap();
+        assert!(open(place).unwrap());
+        assert!(!open(place).unwrap(), "nothing changed");
+        assert_eq!(provider("custom-my-proton").map(|p| p.title), Some("My Proton"));
+        fs::write(&path, "{").unwrap();
+        assert!(open(place).is_err());
+        assert!(provider("custom-my-proton").is_some(), "a broken file keeps the last tools");
+        assert!(open("").unwrap());
+        assert_eq!(providers().count(), PROVIDERS.len());
+    }
+}

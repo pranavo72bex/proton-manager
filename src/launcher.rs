@@ -10,8 +10,8 @@ use std::{
 use proton_core::Category;
 
 use crate::{
-    proton::{Entry, Source},
-    tinkergame,
+    proton::{self, Entry, Source},
+    store, tinkergame,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,6 +23,8 @@ pub enum Kind {
     WineZgui,
     Faugus,
     ProtonAutogen,
+    /// The Windows program of Epic Games inside a Wine prefix; `root` is that prefix.
+    Epic,
     /// A tool folder that the user added.
     Custom,
 }
@@ -52,6 +54,8 @@ impl Launcher {
                 (Dxvk, root.join("dxvk")),
             ],
             Kind::WineZgui => vec![(Wine, root.join("Runners"))],
+            // The program that owns the prefix picks the tool.
+            Kind::Epic => Vec::new(),
             Kind::Custom => vec![(Proton, root.clone()), (Wine, root.clone()), (Dxvk, root.clone())],
         };
         Self { kind, name, id, root, dirs }
@@ -101,6 +105,28 @@ impl Launcher {
         }
     }
 
+    /// Why the files that hold the setup of its games cannot be changed; empty when they can.
+    pub fn config_problems(&self) -> Vec<String> {
+        let games = lutris_config(&self.root).with_file_name("games");
+        let checks = match self.kind {
+            Kind::Steam => {
+                let files = [Some(self.root.join("config/config.vdf")), proton::localconfig(&self.root), proton::shortcuts_file(&self.root)];
+                files.into_iter().flatten().filter(|file| file.exists()).map(|file| store::replaceable(&file)).collect()
+            }
+            Kind::Lutris => vec![store::takes_files(&games)],
+            Kind::Faugus => vec![store::takes_files(&self.root)],
+            Kind::ProtonAutogen => vec![store::takes_files(&self.root.join("games"))],
+            // Their files are only read.
+            Kind::Heroic | Kind::Bottles | Kind::WineZgui | Kind::Epic | Kind::Custom => Vec::new(),
+        };
+        why(checks)
+    }
+
+    /// Why versions cannot be installed or removed here; empty when they can.
+    pub fn tool_problems(&self) -> Vec<String> {
+        why(self.dirs().into_iter().map(store::takes_files).collect())
+    }
+
     /// Whether the games of this launcher can be listed.
     pub fn has_library(&self) -> bool {
         !matches!(self.kind, Kind::WineZgui | Kind::Custom)
@@ -123,6 +149,12 @@ impl Launcher {
             _ => &["steam"],
         }
     }
+}
+
+fn why(checks: Vec<proton::Result<()>>) -> Vec<String> {
+    let mut lines: Vec<String> = checks.into_iter().filter_map(|check| Some(check.err()?.to_string())).collect();
+    lines.dedup();
+    lines
 }
 
 /// The tool folder of the native Steam, or of the Flatpak one when that is the only one.
@@ -179,8 +211,7 @@ pub fn xdg(variable: &str, default: &str) -> Option<PathBuf> {
         .or_else(|| std::env::home_dir().map(|home| home.join(default)))
 }
 
-/// Every launcher installed on this computer, Steam first.
-/// The launchers that are installed, then the folders that the user added.
+/// The launchers that are installed, Steam first, then the folders that the user added.
 pub fn launchers(custom: &[PathBuf]) -> Vec<Launcher> {
     let mut all = installed_launchers();
     all.extend(custom.iter().map(|root| {
@@ -222,13 +253,47 @@ fn installed_launchers() -> Vec<Launcher> {
         .filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".desktop")?.to_lowercase()))
         .collect();
     let flatpaks = [PathBuf::from("/var/lib/flatpak/app"), data.join("flatpak/app")];
-    find(&home, &data, &config, |program| {
+    let mut found = find(&home, &data, &config, |program| {
         if program.contains('.') {
             return flatpaks.iter().any(|dir| dir.join(program).is_dir());
         }
         // An absolute program replaces the folder in `join`. An AppImage has only a menu entry.
         commands.iter().any(|dir| dir.join(program).is_file()) || menus.iter().any(|menu| menu.ends_with(program))
-    })
+    });
+    found.extend(epic(&home, &data, &found));
+    found
+}
+
+/// The folder of the Epic Games Launcher in a prefix.
+pub const EPIC: &str = "drive_c/ProgramData/Epic/EpicGamesLauncher";
+
+/// The prefixes that have the Epic Games Launcher in them, in the places where launchers keep prefixes.
+fn epic(home: &Path, data: &Path, launchers: &[Launcher]) -> Vec<Launcher> {
+    let mut parents = vec![data.join("wineprefixes"), home.join("Games"), home.join("Games/Heroic/Prefixes"), home.join("Faugus")];
+    parents.push(home.join("Games/Heroic/Prefixes/default"));
+    for launcher in launchers {
+        match launcher.kind {
+            Kind::Steam => parents.extend(proton::libraries(&launcher.root).iter().map(|library| library.join("steamapps/compatdata"))),
+            Kind::Bottles => parents.push(launcher.root.join("bottles")),
+            _ => {}
+        }
+    }
+    let inside = parents.iter().flat_map(|parent| fs::read_dir(parent).into_iter().flatten().flatten()).map(|entry| entry.path());
+    let mut roots: Vec<PathBuf> = std::iter::once(home.join(".wine"))
+        .chain(inside)
+        // Proton keeps the prefix in a folder of its own.
+        .flat_map(|path| [path.join("pfx"), path])
+        .filter(|prefix| prefix.join(EPIC).is_dir())
+        .filter_map(|prefix| fs::canonicalize(prefix).ok())
+        .collect();
+    roots.sort();
+    roots.dedup();
+    let named = |root: PathBuf| {
+        let own = if root.ends_with("pfx") { root.parent() } else { Some(root.as_path()) };
+        let folder = own.and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+        Launcher::new(Kind::Epic, keep(&format!("Epic Games ({folder})")), keep(&format!("epic:{}", root.display())), root)
+    };
+    roots.into_iter().map(named).collect()
 }
 
 /// A removed launcher leaves its files behind, so `installed` looks for its program or Flatpak ID.
@@ -415,6 +480,22 @@ mod tests {
         std::os::unix::fs::symlink(data.join("Steam"), &flatpak).unwrap();
         let steams = find(home.path(), &data, &config, |_| true).into_iter().filter(|launcher| launcher.kind == Kind::Steam);
         assert_eq!(steams.map(|launcher| launcher.id).collect::<Vec<_>>(), ["steam"], "one entry per folder");
+    }
+
+    #[test]
+    fn finds_the_epic_launcher_in_prefixes() {
+        let home = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(home.path()).unwrap();
+        let steam = Launcher::new(Kind::Steam, "Steam", "steam", root.join("steam"));
+        for prefix in [".wine", "Games/epic", "steam/steamapps/compatdata/42/pfx"] {
+            fs::create_dir_all(root.join(prefix).join(EPIC)).unwrap();
+        }
+        fs::create_dir_all(root.join("Games/other/drive_c")).unwrap();
+        std::os::unix::fs::symlink(root.join("Games/epic"), root.join("Games/link")).unwrap();
+        let found = epic(&root, &root.join("data"), &[steam]);
+        let names: Vec<_> = found.iter().map(|launcher| launcher.name).collect();
+        assert_eq!(names, ["Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]);
+        assert!(found.iter().all(|launcher| launcher.has_library() && launcher.dirs().is_empty()));
     }
 
     #[test]

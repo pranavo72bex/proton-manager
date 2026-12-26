@@ -85,7 +85,9 @@ flowchart LR
 ## Quick start
 
 1. **Install Steam** and sign in at least once, so Steam creates its folders.
-2. **Build Proton Manager** (or download the AppImage, [below](#build)).
+2. **Install Proton Manager** from the
+   [Releases page](https://github.com/pranavo72bex/proton-manager/releases/latest): `.deb`, `.rpm`,
+   pacman package or AppImage. Or [build it](#build).
 3. **Open Proton Manager.** It shows the versions it can install and the ones
    you already have.
 4. **Pick a version and click Install.** For Valve's versions, Proton Manager
@@ -99,7 +101,7 @@ flowchart LR
 | Feature | What happens |
 | --- | --- |
 | **Valve's Proton** | Experimental, Hotfix and 3.7 to 11.0. Shown when installed in any Steam library. Installed and removed through Steam itself. |
-| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles WineZGUI and Faugus (native, Flatpak), and Proton-Autogen. Pick one in the sidebar, which lists only launchers that are installed. |
+| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles, WineZGUI and Faugus (native, Flatpak), Proton-Autogen, and the Epic Games Launcher in a Wine prefix. Pick one in the sidebar, which lists only launchers that are installed. |
 | **Proton** | GE-Proton, Proton-CachyOS and more, for every launcher except WineZGUI. |
 | **Wine** | Vanilla, Staging, Proton and Staging-TkG builds, for Lutris, Heroic, Bottles and WineZGUI. |
 | **DXVK and VKD3D** | DXVK for Lutris and Bottles, VKD3D for Lutris. |
@@ -107,9 +109,12 @@ flowchart LR
 | **Rosemary** | Hidden under **Show niche tools**. Runs macOS games on Linux. |
 | **Preview builds** | A **Preview** toggle in the toolbar shows prereleases, such as Proton-CachyOS previews. |
 | **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, and a preview of the final command. |
+| **Screen** | Gamescope or ScopeBuddy with resolution, upscaling, FPS limit, VRR and HDR, and MangoHud with preset, graph and FPS limit, for one Steam game or several. |
+| **Profiles** | Saves a game's Proton version and launch options under a name, to use for other games. Imports and exports them as JSON. |
+| **Community** | Shows which versions and launch options worked for other players of a Steam game, from the public ProtonDB reports. The reports are downloaded only when you ask, and counted on your computer. A button copies your setup for a report of your own. |
 | **OptiScaler** | Installs, updates and removes [OptiScaler](https://github.com/optiscaler/OptiScaler) in one game's folder. The game's own files are put back on removal. |
 | **Frame generation** | Picks, creates or turns off a [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) 2 profile for each game. |
-| **Other launchers' games** | Lists the games of Lutris, Heroic, Bottles, Faugus and Proton-Autogen, also without a network. Opens them in their launcher and opens their folders. Changes the runner in Lutris, Faugus and Proton-Autogen. For Lutris, also graphics, synchronization and Gamescope settings. |
+| **Other launchers' games** | Lists the games of Lutris, Heroic, Bottles, Faugus, Proton-Autogen and Epic Games, also without a network. Opens them in their launcher and opens their folders. Changes the runner in Lutris, Faugus and Proton-Autogen. For Lutris, also graphics, synchronization and Gamescope settings. |
 | **Missing versions** | When a game asks for a GE-Proton version that is not installed, a button installs exactly that one. |
 | **TinkerGame and SteamTinkerLaunch** | Installed, updated and removed for native Steam, except on SteamOS. Settings from SteamTinkerLaunch can be copied to TinkerGame. |
 | **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. |
@@ -120,12 +125,13 @@ flowchart LR
 | **System check** | Finds what often breaks games: missing or 32-bit Vulkan drivers, a software renderer, NTSync, `vm.max_map_count`, controller permissions and libraries on NTFS. It shows the command for your distribution and never runs it. |
 | **Recommended setup** | One button picks an installed GE-Proton or Proton-CachyOS and only the options your graphics cards need, which is usually none. Options for tools that are not installed are greyed out, and those for another graphics card are hidden. |
 | **Compatibility badges** | ProtonDB rating and anti-cheat status for each Steam game. Off until you turn them on in Settings, because the app IDs of your games are sent to ProtonDB. |
-| **Game status** | Each game shows **Ready**, **Missing dependency** or **Conflict**, with the reason on hover. |
+| **Game status** | Each game shows **Ready**, **Update available**, **Missing dependency** or **Conflict**, with the reason on hover. |
 | **Game won't start?** | Turns on the Proton log, shows it, explains known errors in it, and goes back to the last working version and options. **Copy** leaves out your name, addresses, Steam IDs and passwords. |
 | **Run a program** | Runs an installer or tool in a game's prefix. |
 | **Backup and cleanup** | Backs up or resets a game's prefix, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
 | **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
 | **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, GitHub token, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
+| **Your own tool sources** | Adds sources from a JSON file or an https address, set in Settings. See [Your own tool sources](#your-own-tool-sources). |
 | **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. **Clear release cache** in Settings removes them. |
 | **Search** | Finds versions by name or source, in every source at once. |
 | **Download progress** | A progress bar for each download, with a button to cancel. |
@@ -206,6 +212,30 @@ you change them; the old version is kept too.
 configuration of [mpm](https://mpm.run), and it can list, search, install and
 update the tools.
 
+## Your own tool sources
+
+Write a JSON file, then enter its full path or an https address under
+**Your own tool sources** in Settings. Add only lists you trust.
+
+```json
+{
+  "tools": [
+    {
+      "id": "my-proton",
+      "title": "My Proton",
+      "category": "Proton",
+      "releases": "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases",
+      "format": "$tag_name-x86_64.tar.gz"
+    }
+  ]
+}
+```
+
+`category` is `Proton`, `Wine`, `DXVK` or `VKD3D`. `releases` is a release list
+of GitHub, GitLab or Forgejo, or a JSON file in the same form. `format` is the
+name of the archive, and is not needed when each release has only one. `description`,
+`layout` (the folder name), `repository`, `filters` and `exclusions` are optional.
+
 ## Build
 
 You need a stable Rust toolchain, Steam, and the development packages for
@@ -225,20 +255,20 @@ cargo run --release   # build and start
 cargo test            # run the tests
 ```
 
-The GitHub workflow builds an AppImage on every push to `main` and attaches it
-to a release. Look on the
-[Releases page](https://github.com/pranavo72bex/proton-manager/releases) for
-`Proton_Manager-*.AppImage`. It also starts on systems without FUSE.
+To publish a release, set the version in `Cargo.toml`, write what is new in
+`packaging/release-notes.md`, and push a tag such as `v1.1.0`. The GitHub
+workflow then builds the `.deb`, `.rpm`, pacman package and AppImage for x86-64
+and ARM, and attaches them to the release.
 
-Each release has signed checksums. To check a download with
+Each release has signed checksums, from version 1.1.0 on. To check a download with
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), put it
 in one folder with `SHA256SUMS` and `SHA256SUMS.sigstore.json`, then run:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/pranavo72bex/proton-manager/.github/workflows/appimage.yml@refs/heads/main \
+  --certificate-identity https://github.com/pranavo72bex/proton-manager/.github/workflows/appimage.yml@refs/tags/v1.1.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
-sha256sum --check SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
 ```
 
 ## Languages
@@ -338,3 +368,13 @@ It picks the x86-64 or ARM archive to match your computer.
 
 </details>
 
+## License and credits
+
+Proton Manager is free software under the [GPL-3.0-or-later](LICENSE).
+
+Its list of sources and several features follow
+[ProtonPlus](https://github.com/Vysp3r/ProtonPlus) (GPL-3.0). The icons come from
+[Easy Download Manager](https://github.com/pranavo72bex/Easy-Download-Manager).
+
+This project is not affiliated with Valve, Proton AG or the launchers it supports.
+To report a security problem, see [SECURITY.md](SECURITY.md).

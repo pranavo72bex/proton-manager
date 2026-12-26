@@ -2,6 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     io::Read,
+    os::unix::fs::MetadataExt as _,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -10,13 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use proton_core::{escape_vdf, quoted, unescape_vdf, Api, Asset, Category, Provider, PROVIDERS};
+use proton_core::{escape_vdf, quoted, unescape_vdf, Api, Asset, Category, Provider};
 use serde::Deserialize;
 
 use crate::{
-    download, folders,
+    catalog, download, folders,
     launcher::{Kind, Launcher},
-    library, lutris,
+    library, log, lutris,
     settings::Settings,
     shortcuts, store, tinkergame,
 };
@@ -43,8 +44,8 @@ const VALVE: [(&str, u32); 14] = [
     ("Proton 3.7", 858280),
 ];
 
-/// Steam's shared Windows libraries: installed like a game, and not one.
-const REDISTRIBUTABLES: u32 = 228980;
+/// Installed like games, and none: the shared Windows libraries, and the Steam Linux Runtimes 1.0 to 4.0.
+const NOT_GAMES: [u32; 5] = [228980, 1070560, 1391110, 1628350, 4183110];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
@@ -68,6 +69,8 @@ impl Source {
 pub enum Origin {
     Steam(u32),
     Url(String),
+    /// Known only by its name; its download is looked up when it is installed.
+    Release,
     /// Installed in this folder.
     Folder(PathBuf),
 }
@@ -107,7 +110,7 @@ pub fn valve() -> Vec<Entry> {
 
 pub fn sources() -> Vec<Source> {
     std::iter::once(Source::Valve)
-        .chain(PROVIDERS.iter().map(Source::Provider))
+        .chain(catalog::providers().map(Source::Provider))
         .collect()
 }
 
@@ -232,12 +235,17 @@ fn load_cache(dir: &Path, provider: &Provider) -> Option<String> {
 
 /// The bytes in a folder; what cannot be read counts as nothing.
 pub fn size_of(dir: &Path) -> u64 {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.metadata().ok().map(|meta| if meta.is_dir() { size_of(&entry.path()) } else { meta.len() }))
-        .sum()
+    // A file with several names takes its place on the disk once.
+    fn add(dir: &Path, seen: &mut HashSet<(u64, u64)>) -> u64 {
+        let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+        let size = |entry: fs::DirEntry| match entry.metadata() {
+            Ok(meta) if meta.is_dir() => add(&entry.path(), seen),
+            Ok(meta) if meta.nlink() == 1 || seen.insert((meta.dev(), meta.ino())) => meta.len(),
+            _ => 0,
+        };
+        entries.map(size).sum()
+    }
+    add(dir, &mut HashSet::new())
 }
 
 /// Removes cached release lists and unfinished downloads from the cache folder.
@@ -376,14 +384,13 @@ const CACHE_TIME: Duration = Duration::from_secs(15 * 60);
 /// One provider for each release list: several providers can share one.
 pub fn feeds() -> Vec<&'static Provider> {
     let mut seen = HashSet::new();
-    PROVIDERS.iter().filter(|provider| seen.insert(provider.api.endpoint())).collect()
+    catalog::providers().filter(|provider| seen.insert(provider.api.endpoint())).collect()
 }
 
 /// The release lists on this computer, however old, without asking the network.
 pub fn cached_releases() -> Vec<Entry> {
     let Some(dir) = cache_dir() else { return Vec::new() };
-    PROVIDERS
-        .iter()
+    catalog::providers()
         .filter_map(|provider| {
             let feed = feeds().into_iter().find(|feed| feed.api.endpoint() == provider.api.endpoint())?;
             parse_releases(provider, &load_cache(&dir, feed)?).ok()
@@ -398,7 +405,7 @@ pub fn cached_releases() -> Vec<Entry> {
 pub fn releases(feed: &'static Provider, net: &Net, fresh: bool) -> Result<(Vec<Entry>, Option<String>)> {
     let parse = |text: &str| -> Result<Vec<Entry>> {
         let mut entries = Vec::new();
-        for provider in PROVIDERS.iter().filter(|p| p.api.endpoint() == feed.api.endpoint()) {
+        for provider in catalog::providers().filter(|p| p.api.endpoint() == feed.api.endpoint()) {
             entries.extend(parse_releases(provider, text)?);
         }
         Ok(entries)
@@ -467,6 +474,7 @@ fn tools(provider: &'static Provider, releases: Vec<Release>) -> Vec<Entry> {
                 .filter(|asset| {
                     !asset.name.is_empty()
                         && !asset.browser_download_url.is_empty()
+                        && (!catalog::is_added(provider) || asset.browser_download_url.starts_with("https://"))
                         && proton_core::is_archive(&asset.name)
                 })
                 .map(|asset| Asset {
@@ -570,7 +578,7 @@ impl Installed {
     pub fn has(&self, entry: &Entry) -> bool {
         match entry.origin {
             Origin::Steam(id) => self.apps.contains(&id),
-            Origin::Url(_) | Origin::Folder(_) => self.folder_of(entry).is_some(),
+            Origin::Url(_) | Origin::Release | Origin::Folder(_) => self.folder_of(entry).is_some(),
         }
     }
 
@@ -619,7 +627,7 @@ impl Installed {
     /// the newest installed version, which it replaces.
     pub fn updates(&self, online: &[Entry]) -> Vec<Update> {
         let mut updates = Vec::new();
-        for provider in &PROVIDERS {
+        for provider in catalog::providers() {
             let mut stable = online
                 .iter()
                 .filter(|entry| entry.source == Source::Provider(provider) && !entry.preview)
@@ -685,10 +693,14 @@ pub struct Game {
 }
 
 pub fn libraries(root: &Path) -> Vec<PathBuf> {
+    read_libraries(root, &mut Vec::new())
+}
+
+fn read_libraries(root: &Path, problems: &mut Vec<String>) -> Vec<PathBuf> {
     let mut all = vec![root.to_path_buf()];
     // Steam keeps two copies of the list, and either can be missing or old.
     for file in ["steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"] {
-        let list = fs::read_to_string(root.join(file)).unwrap_or_default();
+        let list = read_or_note(&root.join(file), problems, |path| Ok(fs::read_to_string(path)?)).unwrap_or_default();
         all.extend(vdf_values(&list, "path").map(PathBuf::from));
     }
     let mut seen = HashSet::new();
@@ -707,7 +719,7 @@ pub fn mapping_name(entry: &Entry) -> String {
             .replace('.', "")
             .replace(' ', "_"),
         Origin::Folder(path) => tool_name(path),
-        Origin::Url(_) => entry.folder.clone(),
+        Origin::Url(_) | Origin::Release => entry.folder.clone(),
     }
 }
 
@@ -743,13 +755,34 @@ pub fn system_tools() -> Vec<Entry> {
         .collect()
 }
 
+/// The content of a file, or `None` with a line in `problems` when it is there and cannot be used.
+pub fn read_or_note<T>(path: &Path, problems: &mut Vec<String>, read: impl FnOnce(&Path) -> Result<T>) -> Option<T> {
+    match read(path) {
+        Ok(content) => Some(content),
+        Err(e) => {
+            let missing = e.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::NotFound);
+            if !missing {
+                problems.push(format!("{}: {e}", path.display()));
+            }
+            None
+        }
+    }
+}
+
 /// The games of any launcher that has a readable library.
 pub fn library(launcher: &Launcher) -> Result<Vec<Game>> {
-    match launcher.kind {
-        Kind::Steam => Ok(games(&launcher.root)?),
-        Kind::Lutris => lutris::games(&launcher.root),
-        _ => library::games(launcher),
-    }
+    library_with_problems(launcher).map(|(games, _)| games)
+}
+
+/// The games, and the files that could not be read, whose games are missing or lack their settings.
+pub fn library_with_problems(launcher: &Launcher) -> Result<(Vec<Game>, Vec<String>)> {
+    let mut problems = Vec::new();
+    let games = match launcher.kind {
+        Kind::Steam => games(&launcher.root, &mut problems)?,
+        Kind::Lutris => lutris::games(&launcher.root, &mut problems)?,
+        _ => library::games(launcher, &mut problems)?,
+    };
+    Ok((games, problems))
 }
 
 /// A game that would lose its tool with a folder.
@@ -829,19 +862,18 @@ fn steam_config(root: &Path) -> io::Result<String> {
 }
 
 /// Every installed Steam game, from every library, with its current tool.
-pub fn games(root: &Path) -> io::Result<Vec<Game>> {
+pub fn games(root: &Path, problems: &mut Vec<String>) -> Result<Vec<Game>> {
     let mapped = compat_tools(&steam_config(root)?);
-    let local = localconfig(root)
-        .and_then(|path| fs::read_to_string(path).ok())
-        .unwrap_or_default();
+    let text = |path: &Path| Ok(fs::read_to_string(path)?);
+    let local = localconfig(root).and_then(|path| read_or_note(&path, problems, text)).unwrap_or_default();
     let mut games = Vec::new();
     let mut seen = HashSet::new();
-    for library in self::libraries(root) {
+    for library in read_libraries(root, problems) {
         let directory = library.join("steamapps");
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
+            Err(e) => return Err(format!("{}: {e}", directory.display()).into()),
         };
         for entry in entries {
             let entry = entry?;
@@ -853,10 +885,10 @@ pub fn games(root: &Path) -> io::Result<Vec<Game>> {
             let Ok(app_id) = id.parse::<u32>() else {
                 continue;
             };
-            if !seen.insert(app_id) || VALVE.iter().any(|&(_, valve_id)| valve_id == app_id) || app_id == REDISTRIBUTABLES {
+            if !seen.insert(app_id) || VALVE.iter().any(|&(_, valve_id)| valve_id == app_id) || NOT_GAMES.contains(&app_id) {
                 continue;
             }
-            let Ok(text) = fs::read_to_string(entry.path()) else {
+            let Some(text) = read_or_note(&entry.path(), problems, text) else {
                 continue;
             };
             if !fully_installed(&text) {
@@ -866,7 +898,8 @@ pub fn games(root: &Path) -> io::Result<Vec<Game>> {
                 continue;
             };
             let folder = vdf_values(&text, "installdir").next().unwrap_or_default();
-            if name.is_empty() {
+            // Steam translates the name of a runtime, and not its folder.
+            if name.is_empty() || folder.starts_with("SteamLinuxRuntime") {
                 continue;
             }
             let launch_options = launch_options_text(&local, app_id).filter(|value| !value.is_empty());
@@ -885,8 +918,9 @@ pub fn games(root: &Path) -> io::Result<Vec<Game>> {
         }
     }
     // A broken shortcuts file must not hide the other games.
-    let shortcuts = shortcuts_file(root).and_then(|path| fs::read(path).ok());
-    for game in shortcuts.and_then(|bytes| shortcuts::games(&bytes, root).ok()).into_iter().flatten() {
+    let read = |path: &Path| shortcuts::games(&fs::read(path)?, root);
+    let shortcuts = shortcuts_file(root).and_then(|path| read_or_note(&path, problems, read));
+    for game in shortcuts.into_iter().flatten() {
         if seen.insert(game.app_id) {
             games.push(Game { tool: mapped.get(&game.app_id).cloned(), ..game });
         }
@@ -1048,7 +1082,7 @@ fn find_block<S: AsRef<str>>(lines: &[S], key: &str, from: usize, to: usize) -> 
 }
 
 /// The localconfig.vdf of the Steam profile that was used last.
-fn localconfig(root: &Path) -> Option<PathBuf> {
+pub fn localconfig(root: &Path) -> Option<PathBuf> {
     fs::read_dir(root.join("userdata"))
         .ok()?
         .filter_map(|entry| Some(entry.ok()?.path().join("config/localconfig.vdf")))
@@ -1056,7 +1090,7 @@ fn localconfig(root: &Path) -> Option<PathBuf> {
         .max_by_key(|path| path.metadata().and_then(|meta| meta.modified()).ok())
 }
 
-fn shortcuts_file(root: &Path) -> Option<PathBuf> {
+pub fn shortcuts_file(root: &Path) -> Option<PathBuf> {
     Some(localconfig(root)?.with_file_name("shortcuts.vdf"))
 }
 
@@ -1189,7 +1223,7 @@ impl Files {
     /// Writes nothing when one of the files cannot be written.
     pub fn save(self) -> Result<()> {
         for path in self.0.keys() {
-            store::writable(path)?;
+            store::replaceable(path)?;
         }
         self.0.iter().try_for_each(|(path, bytes)| save(path, bytes))
     }
@@ -1227,6 +1261,9 @@ pub enum Change {
     /// Removes a replaced version, once no game uses it.
     Remove(PathBuf),
 }
+
+/// Edits and the launcher each belongs to.
+pub type Edits = Vec<(Launcher, Change)>;
 
 impl Change {
     /// True when both edit the same value, so the later one wins.
@@ -1266,6 +1303,36 @@ fn has_twin(path: &Path) -> bool {
         let other = entry.path();
         other != path && !entry.file_name().to_string_lossy().starts_with('.') && other.is_dir() && tool_name(&other) == name
     })
+}
+
+/// Splits edits into those that wait for their launcher to close, and those that can be saved now.
+/// A version is not removed while a game anywhere still waits for another one.
+pub fn split_waiting(changes: Edits, mut running: impl FnMut(&Launcher) -> bool) -> (Edits, Edits) {
+    let (mut waiting, ready): (Vec<_>, Vec<_>) = changes.into_iter().partition(|(launcher, _)| running(launcher));
+    let moves = waiting.iter().any(|(_, change)| matches!(change, Change::Tool(..)));
+    let (kept, ready) = ready.into_iter().partition(|(_, change)| moves && matches!(change, Change::Remove(_)));
+    waiting.extend::<Edits>(kept);
+    (waiting, ready)
+}
+
+/// The edits that take a version away from its games and then remove it, with regard to the edits
+/// that still wait. Fails when only the launcher itself can change one of the games.
+pub fn retire(launcher: &Launcher, path: &Path, users: &[User], waiting: &[(Launcher, Change)]) -> Result<Edits> {
+    if let Some(user) = users.iter().find(|user| user.fixed) {
+        return Err(format!("{} uses it, choose another one for it in {} first", user.name, user.launcher.name).into());
+    }
+    let mut changes: Vec<_> = users.iter().map(|user| (user.launcher.clone(), Change::Tool(user.app_id, None))).collect();
+    for (owner, change) in waiting {
+        let Change::Tool(app_id, tool) = change else { continue };
+        let reset = (owner.clone(), Change::Tool(*app_id, None));
+        // The last edit of a game counts: it can already choose another version, or only now choose this one.
+        changes.retain(|known| *known != reset);
+        if let Some(tool) = tool && names_for(owner, path)?.contains(tool) {
+            changes.push(reset);
+        }
+    }
+    changes.push((launcher.clone(), Change::Remove(path.to_owned())));
+    Ok(changes)
 }
 
 /// Applies every change, and reports the first failure. Versions are removed last, and only
@@ -1318,7 +1385,7 @@ pub fn default_tool(root: &Path) -> Option<String> {
     compat_tools(&text).get(&0).cloned()
 }
 
-/// The release a game names while it is not installed, when its download address is known.
+/// The release a game names while it is not installed, when its project is known.
 pub fn missing_version(launcher: &Launcher, installed: &Installed, tool: &str) -> Option<Entry> {
     let provider = proton_core::provider("proton-ge")?;
     let (major, minor) = tool.strip_prefix("GE-Proton")?.split_once('-')?;
@@ -1331,7 +1398,7 @@ pub fn missing_version(launcher: &Launcher, installed: &Installed, tool: &str) -
         name: tool.into(),
         folder: tool.into(),
         size: None,
-        origin: Origin::Url(format!("{}/releases/download/{tool}/{tool}.tar.gz", provider.repository)),
+        origin: Origin::Release,
         sha256: None,
         sums: None,
         preview: false,
@@ -1356,7 +1423,7 @@ pub fn uninstall(launcher: &Launcher, path: &Path) -> Result<()> {
     remove(path)?;
     // Only the badge of the next folder with this name depends on it.
     if let Err(e) = folders::forget(path) {
-        eprintln!("proton-manager: {e}");
+        log::note(e);
     }
     Ok(())
 }
@@ -1483,6 +1550,11 @@ fn checksum(text: &str, name: &str) -> Option<String> {
 
 /// Downloads and unpacks a release for a launcher; returns the folder it was installed to.
 pub fn install(launcher: &Launcher, entry: &Entry, net: &Net, progress: Arc<Progress>) -> Result<PathBuf> {
+    let found = match (&entry.origin, entry.source) {
+        (Origin::Release, Source::Provider(provider)) => Some(release(provider, &entry.folder, net)?),
+        _ => None,
+    };
+    let entry = found.as_ref().unwrap_or(entry);
     let (Origin::Url(url), Source::Provider(provider)) = (&entry.origin, entry.source) else {
         return Err("this version has no download".into());
     };
@@ -1512,7 +1584,7 @@ pub fn install(launcher: &Launcher, entry: &Entry, net: &Net, progress: Arc<Prog
     }?;
     // The version is there and works, so a list that cannot be written only costs its badge.
     if let Err(e) = folders::add(&folder) {
-        eprintln!("proton-manager: {e}");
+        log::note(e);
     }
     Ok(folder)
 }
@@ -1645,8 +1717,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let steam = steam(dir.path());
         let missing = |tool: &str| missing_version(&steam, &Installed::read(&steam).unwrap(), tool);
-        let Some(Origin::Url(url)) = missing("GE-Proton9-20").map(|entry| entry.origin) else { panic!("not offered") };
-        assert!(url.ends_with("/releases/download/GE-Proton9-20/GE-Proton9-20.tar.gz"), "{url}");
+        let entry = missing("GE-Proton9-20").expect("not offered");
+        assert_eq!((&entry.origin, mapping_name(&entry).as_str()), (&Origin::Release, "GE-Proton9-20"));
         for other in ["proton_9", "GE-Proton9", "GE-Proton9-20/../..", "GE-Proton-1"] {
             assert!(missing(other).is_none(), "{other}");
         }
@@ -1886,7 +1958,7 @@ mod tests {
     /// A preview release is listed when the project says its notes hold the version.
     #[test]
     fn a_bare_version_tag_is_listed_by_its_folder() {
-        let provider = PROVIDERS.iter().find(|p| p.id == "luxtorpeda").unwrap();
+        let provider = catalog::provider("luxtorpeda").unwrap();
         let text = r#"[{"tag_name":"v78.0.0","assets":[
             {"name":"luxtorpeda-v78.0.0.tar.gz","browser_download_url":"https://x/a.tar.gz","size":1}]}]"#;
         assert_eq!(parse_releases(provider, text).unwrap()[0].name, "Luxtorpeda v78.0.0");
@@ -1975,7 +2047,12 @@ mod tests {
         manifest(library.path(), 200, "Portal 2", 4);
         manifest(library.path(), 300, "Unfinished", 1026);
         manifest(root.path(), 1493710, "Proton Experimental", 4);
-        let listed = self::games(root.path()).unwrap();
+        manifest(root.path(), 1628350, "Tempo d'exécution", 4);
+        let renamed = "\"appid\" \"400\"\n\"name\" \"Laufzeit\"\n\"installdir\" \"SteamLinuxRuntime_5\"\n\"StateFlags\" \"4\"\n";
+        fs::write(root.path().join("steamapps/appmanifest_400.acf"), renamed).unwrap();
+        let mut problems = Vec::new();
+        let listed = self::games(root.path(), &mut problems).unwrap();
+        assert_eq!(problems, [""; 0]);
         let names: Vec<_> = listed.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["Half-Life", "Portal 2"]);
         assert_eq!(listed[0].tool.as_deref(), Some("GE-Proton10-1"));
@@ -1983,8 +2060,13 @@ mod tests {
 
         write(|files| set_game_tool(files, root.path(), 100, Some("GE-Proton11-14")));
         assert!(root.path().join("config/config.vdf.proton-manager.bak").is_file());
-        let listed = self::games(root.path()).unwrap();
+        let listed = self::games(root.path(), &mut problems).unwrap();
         assert_eq!(listed[0].tool.as_deref(), Some("GE-Proton11-14"));
+
+        // Not text: the game cannot be listed, the others can, and the file is named.
+        fs::write(root.path().join("steamapps/appmanifest_500.acf"), [0xff, 0xfe]).unwrap();
+        assert_eq!(self::games(root.path(), &mut problems).unwrap().len(), 2);
+        assert!(problems.len() == 1 && problems[0].contains("appmanifest_500.acf"), "{problems:?}");
     }
 
     #[test]
@@ -2133,6 +2215,48 @@ mod tests {
         let decoder = ruzstd::decoding::StreamingDecoder::new(&zst[..]).unwrap();
         let folder = unpack(decoder, dir.path(), "vkd3d-proton-1").unwrap();
         assert_eq!(fs::read(folder.join("x64/d3d12.dll")).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn a_version_is_removed_only_after_its_games_let_it_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (steam, path) = (steam(dir.path()), tools_dir(dir.path()).join("GE-Proton10-1"));
+        let faugus = Launcher::new(Kind::Faugus, "Faugus", "faugus", dir.path().join("faugus"));
+        fs::create_dir_all(dir.path().join("config")).unwrap();
+        fs::create_dir_all(&path).unwrap();
+        fs::create_dir(&faugus.root).unwrap();
+        fs::write(dir.path().join("config/config.vdf"), CONFIG).unwrap();
+        let user = |launcher: &Launcher, app_id, fixed| User { launcher: launcher.clone(), app_id, name: "Fox".into(), fixed };
+        assert!(retire(&steam, &path, &[user(&faugus, 1, true)], &[]).is_err());
+
+        let changes = retire(&steam, &path, &[user(&faugus, 1, false), user(&steam, 100, false)], &[]).unwrap();
+        // Faugus is open: Steam's game is moved, and the folder stays until Faugus is closed.
+        let (waiting, ready) = split_waiting(changes.clone(), |launcher| launcher.kind == Kind::Faugus);
+        assert_eq!(ready, changes[1..2]);
+        assert_eq!(waiting, [changes[0].clone(), changes[2].clone()]);
+        let (waiting, ready) = split_waiting(changes, |_| false);
+        assert!(waiting.is_empty() && matches!(ready.last(), Some((_, Change::Remove(_)))));
+
+        let tool = |app_id, tool: &str| (steam.clone(), Change::Tool(app_id, Some(tool.into())));
+        let edits = [tool(100, "other"), tool(200, "GE-Proton10-1")];
+        let changes = retire(&steam, &path, &[user(&steam, 100, false)], &edits).unwrap();
+        assert_eq!(changes, [(steam.clone(), Change::Tool(200, None)), (steam.clone(), Change::Remove(path.clone()))]);
+
+        let own = users(std::slice::from_ref(&steam), &path).unwrap();
+        assert!(!own.is_empty());
+        apply(retire(&steam, &path, &own, &[]).unwrap(), std::slice::from_ref(&steam)).unwrap();
+        assert!(!path.exists());
+        assert!(!compat_tools(&steam_config(dir.path()).unwrap()).values().any(|tool| tool == "GE-Proton10-1"));
+    }
+
+    #[test]
+    fn a_file_with_two_names_counts_once() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("a"), [0; 100]).unwrap();
+        fs::write(dir.path().join("b"), [0; 10]).unwrap();
+        fs::hard_link(dir.path().join("a"), dir.path().join("sub/c")).unwrap();
+        assert_eq!(size_of(dir.path()), 110);
     }
 
     #[test]

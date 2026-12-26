@@ -66,6 +66,9 @@ pub struct Settings {
     /// Tool folders that the user added.
     #[serde(default)]
     pub custom_folders: Vec<PathBuf>,
+    /// A JSON file, or its https address, that adds tool sources.
+    #[serde(default)]
+    pub catalog: String,
     /// The page shown last.
     #[serde(default)]
     pub page: String,
@@ -94,6 +97,7 @@ impl Default for Settings {
             download_limit_kb: 0,
             launcher: String::new(),
             custom_folders: Vec::new(),
+            catalog: String::new(),
             page: String::new(),
             badges: false,
             close_after_start: false,

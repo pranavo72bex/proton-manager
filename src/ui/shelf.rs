@@ -7,20 +7,20 @@ pub(super) struct Shelf {
     tools: Vec<String>,
     /// The name of a game, and the tool it uses.
     games: Vec<(String, Option<String>)>,
-    problems: Vec<String>,
+    /// What went wrong, as a translation key and the reason.
+    problems: Vec<(&'static str, String)>,
 }
 
 fn read(launcher: Launcher) -> Shelf {
     let mut problems = Vec::new();
     let tools = Installed::read(&launcher).unwrap_or_else(|e| {
-        problems.push(e.to_string());
+        problems.push(("load_failed", e.to_string()));
         Installed::default()
     });
-    let games = if launcher.has_library() { proton::library(&launcher) } else { Ok(Vec::new()) };
-    let games = games.unwrap_or_else(|e| {
-        problems.push(e.to_string());
-        Vec::new()
-    });
+    let games = if launcher.has_library() { proton::library_with_problems(&launcher) } else { Ok(Default::default()) };
+    let (games, unread) = games.unwrap_or_else(|e| (Vec::new(), vec![e.to_string()]));
+    problems.extend(unread.into_iter().map(|why| ("unread_files", why)));
+    problems.extend([launcher.config_problems(), launcher.tool_problems()].concat().into_iter().map(|why| ("cannot_write", why)));
     Shelf {
         tools: tools.tools(&[]).into_iter().map(|tool| tool.name).collect(),
         games: games.into_iter().map(|game| (game.name, game.tool)).collect(),
@@ -63,23 +63,23 @@ impl Manager {
         for shelf in &self.shelves {
             let owner = &shelf.launcher;
             let mut things = Vec::new();
-            for name in shelf.tools.iter().filter(|name| fits(name, "")) {
+            for name in shelf.tools.iter().filter(|name| self.shelf_filter != Some(View::Games) && fits(name, "")) {
                 things.push(Line::Thing(owner.clone(), false, name.clone(), t("compat_tool").into()));
             }
             for (name, tool) in &shelf.games {
                 let none = t(if owner.kind == Kind::Steam { "steam_default" } else { "launcher_default" });
                 let tool = tool.as_ref().map_or_else(|| none.to_owned(), |tool| self.tool_label(tool));
-                if fits(name, &tool) {
+                if self.shelf_filter != Some(View::Tools) && fits(name, &tool) {
                     things.push(Line::Thing(owner.clone(), true, name.clone(), tool));
                 }
             }
-            if things.is_empty() && shelf.problems.is_empty() && !wanted.is_empty() {
+            if things.is_empty() && shelf.problems.is_empty() && (!wanted.is_empty() || self.shelf_filter.is_some()) {
                 continue;
             }
             let counts =
                 format!("{} {} · {} {}", shelf.games.len(), t("games"), shelf.tools.len(), t("sidebar_installed").to_lowercase());
             lines.push(Line::Heading(owner.clone(), counts));
-            lines.extend(shelf.problems.iter().map(|why| Line::Problem(format!("{}: {why}", t("load_failed")))));
+            lines.extend(shelf.problems.iter().map(|(what, why)| Line::Problem(format!("{}: {why}", t(what)))));
             lines.extend(things);
         }
         lines
@@ -109,9 +109,16 @@ impl Manager {
     }
 
     fn shelf_line(nth: usize, line: &Line, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let row = div().id(("shelf", nth)).flex().items_center().gap_2().h(px(38.)).px_4().border_1().border_color(gpui::transparent_black());
+        let row = div().id(("shelf", nth)).w_full().flex().items_center().gap_2().h(px(38.)).px_4().border_1().border_color(gpui::transparent_black());
         let (launcher, games, name, beside) = match line {
-            Line::Problem(why) => return row.text_color(p.warning).child(div().truncate().child(why.clone())).into_any_element(),
+            Line::Problem(why) => {
+                let tip = why.clone();
+                return row
+                    .text_color(p.warning)
+                    .child(div().flex_1().min_w_0().truncate().child(why.clone()))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .into_any_element();
+            }
             Line::Heading(launcher, counts) => (launcher, false, launcher.name, counts),
             Line::Thing(launcher, game, name, beside) => (launcher, *game, name.as_str(), beside),
         };

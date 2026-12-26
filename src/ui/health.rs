@@ -103,7 +103,7 @@ impl Manager {
             return;
         };
         // Any version can be the default of the other launchers.
-        let known = self.is_steam() || (self.has_library() && self.games.iter().all(|game| game.tool.is_some()));
+        let known = self.unread.is_empty() && (self.is_steam() || (self.has_library() && self.games.iter().all(|game| game.tool.is_some())));
         let builds: Vec<(Entry, PathBuf)> = self
             .installed_tools
             .iter()
@@ -124,6 +124,10 @@ impl Manager {
             Ok(Unused { builds: unused, prefixes })
         };
         self.tidy(job, |this, unused| this.unused = Some(unused), cx);
+        // A version could look unused only because its game could not be read.
+        if let Some(why) = self.unread.first().cloned() {
+            self.fail("unread_files", why);
+        }
     }
 
     fn delete_leftover(&mut self, prefix: PathBuf, cx: &mut Context<Self>) {
@@ -158,9 +162,31 @@ impl Manager {
                     .flex_col()
                     .gap_5()
                     .child(part(t("system_check"), t("system_check_hint")).child(card(p).children(checks.map(|(nth, check)| check_row(nth, check, p)))))
-                    .when(self.launcher.is_some(), |page| page.child(part(t("cleanup"), t("cleanup_hint")).child(self.cleanup_card(p, cx)))),
+                    .when(self.launcher.is_some(), |page| page.child(part(t("cleanup"), t("cleanup_hint")).child(self.cleanup_card(p, cx))))
+                    .child(part(t("report"), t("report_hint")).child(self.report_card(p, cx))),
             ),
         )
+    }
+
+    fn report_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let ready = !self.tidying;
+        let show = pill("show-report", t("show_report"), Look::Plain, ready, p).when(ready, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| {
+                let (launchers, checks) = (this.launchers.clone(), this.system.checks.clone());
+                this.tidy(move || Ok(help::report(&launchers, &checks)), |this, text| this.report = Some(text.into()), cx);
+            }))
+        });
+        let Some(report) = self.report.clone() else {
+            return card(p).child(setting_row(t("report_label"), show, p));
+        };
+        let copied = report.clone();
+        let copy = pill("copy-report", t("copy"), Look::Main, true, p).on_click(cx.listener(move |this, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()));
+            this.say(t("report_copied").into());
+            cx.notify();
+        }));
+        let text = div().p_4().font_family("monospace").text_size(px(11.)).child(report);
+        card(p).child(setting_row(t("report_label"), div().flex().gap_2().child(show).child(copy), p)).child(text)
     }
 
     fn cleanup_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {

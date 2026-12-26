@@ -2,10 +2,11 @@
 
 use std::{io::Write, sync::Arc, thread, time::Duration};
 
-use proton_core::{PROVIDERS, Provider};
+use proton_core::Provider;
 use serde_json::{Value, json};
 
 use crate::{
+    catalog,
     history,
     launcher::{self, Launcher},
     proton::{self, Change, Entry, Installed, Net, Origin, Progress, Result, Source, Update},
@@ -58,6 +59,11 @@ pub fn run(args: &[String]) -> Result<()> {
             items.iter().for_each(|(line, _)| println!("{line}"));
         }
     };
+    // The built-in tools still work without the catalog.
+    if let Err(e) = catalog::load(&settings.catalog, &Net::from_settings(&settings)) {
+        eprintln!("proton-manager: the tool catalog could not be read: {e}");
+        catalog::open(&settings.catalog).ok();
+    }
     let launchers = launcher::launchers(&settings.custom_folders);
     let launcher = || -> Result<&Launcher> {
         match wanted {
@@ -175,7 +181,7 @@ pub fn run(args: &[String]) -> Result<()> {
 }
 
 fn tool(id: &str) -> Result<&'static Provider> {
-    proton_core::provider(id).ok_or_else(|| format!("no tool {id}; see `proton-manager tools`").into())
+    catalog::provider(id).ok_or_else(|| format!("no tool {id}; see `proton-manager tools`").into())
 }
 
 fn releases(provider: &'static Provider, net: &Net) -> Result<Vec<Entry>> {
@@ -219,8 +225,7 @@ fn save(changes: Vec<(Launcher, Change)>, launchers: &[Launcher]) -> Result<()> 
 /// The tools a launcher can use, as a line to print and as JSON.
 fn tools(launcher: &Launcher, text: &str) -> Vec<(String, Value)> {
     let text = text.to_lowercase();
-    PROVIDERS
-        .iter()
+    catalog::providers()
         .filter(|p| launcher.supports(Source::Provider(p)))
         .filter(|p| [p.id, p.title, p.description].iter().any(|part| part.to_lowercase().contains(&text)))
         .map(|p| {
@@ -239,7 +244,7 @@ fn updates(launcher: &Launcher, only: Option<&'static Provider>, net: &Net) -> R
     let installed = Installed::read(launcher)?;
     let mut online = Vec::new();
     let wanted = |p: &Provider| only.is_none_or(|only| only.id == p.id);
-    for provider in PROVIDERS.iter().filter(|p| wanted(p) && launcher.supports(Source::Provider(p))) {
+    for provider in catalog::providers().filter(|p| wanted(p) && launcher.supports(Source::Provider(p))) {
         // One list that cannot be read must not stop the other updates.
         match releases(provider, net) {
             Ok(entries) => online.extend(entries),

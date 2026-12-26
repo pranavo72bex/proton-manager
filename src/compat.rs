@@ -55,12 +55,12 @@ pub fn read_anti_cheat(net: &Net) -> Result<HashMap<u32, AntiCheat>> {
     Ok(list)
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::create_dir_all(path.parent().ok_or("no folder")?)?;
     Ok(fs::write(path, bytes)?)
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 

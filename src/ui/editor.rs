@@ -13,12 +13,19 @@ use crate::{
     system::Fit,
 };
 
+mod players;
+mod screen;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Options,
+    /// Gamescope, ScopeBuddy and MangoHud.
+    Screen,
     OptiScaler,
     Frames,
     Wine,
+    Profiles,
+    ProtonDb,
     Help,
 }
 
@@ -47,6 +54,15 @@ pub(super) struct Editor {
     working: Option<Setup>,
     /// The setups from before earlier changes, the newest first.
     snapshots: Vec<Snapshot>,
+    /// The setups that the user gave a name.
+    saved: Vec<crate::profiles::Profile>,
+    profile_name: Entity<InputState>,
+    /// The profile that gets the name in the field.
+    renaming: Option<String>,
+    /// The fields of the page for Gamescope and MangoHud.
+    fields: [Entity<InputState>; 5],
+    /// The options that the game's Proton version never reads.
+    unknown: Vec<&'static str>,
     can_reset: bool,
     log_scroll: gpui::UniformListScrollHandle,
     /// The user wanted to leave with unsaved changes, and is asked what to do with them.
@@ -130,6 +146,23 @@ impl Manager {
             let value = lutris::scalar(&settings["system"][key]);
             cx.new(|cx| InputState::new(window, cx).placeholder(example).default_value(value))
         });
+        let fields = std::array::from_fn(|nth| {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(screen::FIELDS[nth].1));
+            cx.subscribe_in(&input, window, move |this, _, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.read_field(nth, window, cx);
+                }
+            })
+            .detach();
+            input
+        });
+        let profile_name = cx.new(|cx| InputState::new(window, cx).placeholder(t("profile_name")));
+        cx.subscribe(&profile_name, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         self.editor = Some(Editor {
             app_id,
             page: Page::Options,
@@ -146,6 +179,11 @@ impl Manager {
             log: None,
             working: None,
             snapshots: Vec::new(),
+            saved: Vec::new(),
+            profile_name,
+            renaming: None,
+            fields,
+            unknown: Vec::new(),
             can_reset: false,
             log_scroll: gpui::UniformListScrollHandle::new(),
             leaving: false,
@@ -174,6 +212,11 @@ impl Manager {
     pub(super) fn open_editor(&mut self, game: &Game, window: &mut Window, cx: &mut Context<Self>) {
         self.start_editor(game.app_id, game.launch_options.clone(), game.settings.clone(), window, cx);
         self.read_profiles();
+        let folder = self.tool_of(game).and_then(|tool| self.tool_names.iter().find(|(_, name)| *name == tool));
+        let unknown = folder.map(|(path, _)| crate::folders::unknown_options(path)).unwrap_or_default();
+        if let Some(editor) = &mut self.editor {
+            editor.unknown = unknown;
+        }
 
         let (app_id, folder, program) = (game.app_id, game.folder.clone(), game.program.clone());
         let found = cx.background_spawn(async move {
@@ -214,12 +257,16 @@ impl Manager {
         cx.notify();
     }
 
-    /// Shows the draft in the fields before and after the command.
+    /// Shows the draft in the fields that hold a part of it.
     pub(super) fn show_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (_, before, after) = options::parts(&self.draft(cx));
+        let draft = self.draft(cx);
+        let (_, before, after) = options::parts(&draft);
         if let Some(editor) = &self.editor {
             for (input, text) in editor.custom.iter().zip([before, after]) {
                 input.update(cx, |state, cx| state.set_value(text, window, cx));
+            }
+            for (input, (_, _, read, _)) in editor.fields.iter().zip(screen::FIELDS) {
+                input.update(cx, |state, cx| state.set_value(read(&draft), window, cx));
             }
         }
     }
@@ -341,12 +388,17 @@ impl Manager {
         cx.notify();
     }
 
-    fn open_page(&mut self, page: Page, cx: &mut Context<Self>) {
+    fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        // Another page can have changed the draft, and typing there refreshes no field.
+        self.show_custom(window, cx);
         if let Some(editor) = &mut self.editor {
             editor.page = page;
         }
-        if page == Page::Help {
-            self.read_help(cx);
+        match page {
+            Page::Help => self.read_help(cx),
+            Page::Profiles => self.read_saved(),
+            Page::ProtonDb => self.read_community(cx),
+            _ => {}
         }
         if page == Page::OptiScaler && self.scaler.is_none() {
             let net = self.net();
@@ -466,13 +518,13 @@ impl Manager {
         cx.notify();
     }
 
-    fn restore(&mut self, snapshot: &Snapshot, cx: &mut Context<Self>) {
+    fn restore(&mut self, snapshot: &Snapshot, done: String, cx: &mut Context<Self>) {
         let (Some(editor), Some(launcher)) = (self.editor.take(), self.launcher.clone()) else {
             return;
         };
         if let Some(game) = self.games.iter().find(|game| game.app_id == editor.app_id) {
             let changes = snapshot.changes(&launcher, game);
-            self.change(&launcher, changes, Some(format!("{}: {}", t("snapshot_restored"), snapshot.time)), cx);
+            self.change(&launcher, changes, Some(done), cx);
         }
         cx.notify();
     }
@@ -505,19 +557,7 @@ impl Manager {
                 _ => optiscaler::remove(&folder),
             }
         });
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(250)).await;
-                let busy = this.update(cx, |this, cx| {
-                    cx.notify();
-                    this.scaling.is_some()
-                });
-                if !busy.unwrap_or(false) {
-                    break;
-                }
-            }
-        })
-        .detach();
+        self.redraw_while(|this| this.scaling.is_some(), cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update_in(cx, |this, window, cx| {
@@ -537,6 +577,36 @@ impl Manager {
         cx.notify();
     }
 
+    /// Shows the progress of a background job until it ends.
+    fn redraw_while(&self, busy: fn(&Self) -> bool, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                let busy = this.update(cx, |this, cx| {
+                    cx.notify();
+                    busy(this)
+                });
+                if !busy.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// True when an option can be turned on, or off again; else what is missing.
+    fn readiness(&self, option: &str, on: bool) -> (bool, Option<String>) {
+        if self.system.fit(option) != Fit::NotInstalled {
+            return (true, None);
+        }
+        // A sandboxed launcher brings its own programs.
+        if self.launcher.as_ref().is_some_and(|launcher| launcher.id.ends_with("-flatpak") || launcher.id.ends_with("-snap")) {
+            return (true, Some(t("cannot_check").into()));
+        }
+        let install = self.system.install_wrapper(option).unwrap_or_default();
+        (on, Some(format!("{} {install}", t("not_installed")).trim_end().into()))
+    }
+
     fn override_dll(
         &mut self,
         launcher: &Launcher,
@@ -548,11 +618,7 @@ impl Manager {
     ) {
         // The user can look at another launcher by now.
         let same = self.launcher.as_ref() == Some(launcher);
-        let games = match launcher.kind {
-            _ if same => Ok(self.games.clone()),
-            Kind::Lutris => lutris::games(&launcher.root),
-            _ => proton::games(&launcher.root).map_err(Into::into),
-        };
+        let games = if same { Ok(self.games.clone()) } else { proton::library(launcher) };
         let games = match games {
             Ok(games) => games,
             Err(e) => return self.fail("save_failed", e),
@@ -585,8 +651,6 @@ impl Manager {
                 ),
             )
         });
-        // A sandboxed launcher brings its own programs.
-        let sandboxed = self.launcher.as_ref().is_some_and(|launcher| launcher.id.ends_with("-flatpak") || launcher.id.ends_with("-snap"));
         let mut nth = 0_usize;
         let mut empty = true;
         for (group, entries) in options::CATALOG {
@@ -599,19 +663,13 @@ impl Manager {
                     continue;
                 }
                 let on = options::has(draft, option);
-                let fit = self.system.fit(option);
                 // An option that is set stays, so that it can be taken off.
-                if fit == Fit::OtherGpu && !on {
+                if !on && (self.system.fit(option) == Fit::OtherGpu || editor.unknown.contains(option)) {
                     continue;
                 }
                 any = true;
-                let missing = fit == Fit::NotInstalled && !sandboxed;
-                let ready = on || !missing;
-                let mut words = format!("{}\n{option}", t(option));
-                if missing {
-                    let install = self.system.install_wrapper(option).unwrap_or_default();
-                    words = format!("{words}\n{} {install}", t("not_installed"));
-                }
+                let (ready, note) = self.readiness(option, on);
+                let words = [Some(t(option).to_owned()), Some((*option).to_owned()), note].into_iter().flatten().collect::<Vec<_>>().join("\n");
                 row = row.child(
                     pill(("option", nth), *name, look(on), ready, p)
                         .tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx))
@@ -627,6 +685,7 @@ impl Manager {
             }
         }
         page.when(empty, |page| page.child(hint(t("no_options"), p)))
+            .when(!editor.unknown.is_empty(), |page| page.child(hint(t("options_hidden"), p)))
     }
 
     fn program_rows(&self, editor: &Editor, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -919,7 +978,10 @@ impl Manager {
                 let text = div().flex_1().min_w_0().child(snapshot.time.clone()).child(hint(words(&snapshot.setup), p));
                 let snapshot = snapshot.clone();
                 let back = pill(("snapshot", nth), t("go_back"), Look::Plain, true, p)
-                    .on_click(cx.listener(move |this, _, _, cx| this.restore(&snapshot, cx)));
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let done = format!("{}: {}", t("snapshot_restored"), snapshot.time);
+                        this.restore(&snapshot, done, cx)
+                    }));
                 setting_row(text, back, p)
             })
             .collect();
@@ -992,21 +1054,36 @@ impl Manager {
         });
         let pages = [
             (Page::Options, t("launch_options")),
+            (Page::Screen, t("screen_page")),
             (Page::OptiScaler, "OptiScaler"),
             (Page::Frames, t("frame_generation")),
             (Page::Wine, t("wine_settings")),
+            (Page::Profiles, t("profiles")),
+            (Page::ProtonDb, t("community_page")),
             (Page::Help, t("game_help")),
         ];
-        let pages = pages.into_iter().filter(|(page, _)| *page != Page::Wine || self.is_lutris());
+        let rated = self.is_steam() && game.is_some_and(|game| game.program.is_none());
+        let pages = pages.into_iter().filter(|(page, _)| match page {
+            Page::Options => true,
+            // Lutris has its own settings for these on the page of Wine.
+            Page::Screen => !self.is_lutris(),
+            _ if bulk => false,
+            Page::Wine => self.is_lutris(),
+            Page::ProtonDb => rated,
+            _ => true,
+        });
         let tabs = chips().children(pages.map(|(page, word)| {
             pill(("page", page as usize), word, look(editor.page == page), true, p)
-                .on_click(cx.listener(move |this, _, _, cx| this.open_page(page, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_page(page, window, cx)))
         }));
         let page = match editor.page {
             Page::Options => self.options_page(editor, &draft, p, cx),
             Page::OptiScaler => self.optiscaler_page(editor, p, cx),
             Page::Frames => self.frames_page(editor, &draft, p, cx),
             Page::Wine => self.wine_page(editor, p, cx),
+            Page::Screen => self.screen_page(editor, &draft, p, cx),
+            Page::Profiles => self.profiles_page(editor, game?, p, cx),
+            Page::ProtonDb => self.community_page(game?, &draft, p, cx),
             Page::Help => self.help_page(editor, game?, &draft, p, cx),
         };
         Some(
@@ -1048,8 +1125,9 @@ impl Manager {
                         .map(|panel| match bulk {
                             true if differ => panel.child(hint(format!("{} {}", t("replaces_options"), t("options_differ")), p)),
                             true => panel.child(hint(t("replaces_options"), p)),
-                            false => panel.child(tabs),
+                            false => panel,
                         })
+                        .child(tabs)
                         .when(editor.page == Page::Options, |panel| {
                             panel.child(
                                 Input::new(&editor.search)
@@ -1059,7 +1137,12 @@ impl Manager {
                                     .bg(p.field),
                             )
                         })
-                        .child(div().h(px(300.)).min_h_0().overflow_y_scrollbar().child(page.pb_2()))
+                        // Each page has its own id, so that it opens at its top.
+                        .child(
+                            div()
+                                .id(("editor-page", editor.page as usize))
+                                .child(div().h(px(300.)).min_h_0().overflow_y_scrollbar().child(page.pb_2())),
+                        )
                         .when(editor.page == Page::Options, |panel| {
                             let fields = editor.custom.iter().zip(["options_before", "options_after"]);
                             panel.child(div().flex().gap_2().children(fields.map(|(input, word)| {

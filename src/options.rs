@@ -1,6 +1,8 @@
 //! Steam launch options: a catalog of known ones, and edits that keep the rest
 //! of the command as it is.
 
+pub mod overlay;
+
 /// Options by group. The group is a translation key, and the option is what goes
 /// into the command: a variable, a wrapper, or a game argument that starts with `-`.
 /// The option is also the translation key of its description.
@@ -26,9 +28,6 @@ pub const CATALOG: [(&str, &[(&str, &str)]); 7] = [
     (
         "options_display",
         &[
-            ("MangoHud", "mangohud"),
-            ("Gamescope", "gamescope -f --"),
-            ("Gamescope HDR", "gamescope -f --hdr-enabled --"),
             ("Wayland", "PROTON_ENABLE_WAYLAND=1"),
             ("HDR", "PROTON_ENABLE_HDR=1"),
             ("Force HDR", "PROTON_FORCE_HDR=1"),
@@ -316,12 +315,12 @@ mod tests {
     #[test]
     fn toggles_each_kind_in_its_place() {
         let mut text = String::new();
-        for option in ["mangohud", "-dx11", "PROTON_LOG=1", "gamescope -f --"] {
+        for option in ["mangohud", "-dx11", "PROTON_LOG=1", "obs-gamecapture"] {
             text = toggle(&text, option);
             assert!(has(&text, option));
         }
-        assert_eq!(text, "PROTON_LOG=1 mangohud gamescope -f -- %command% -dx11");
-        for option in ["gamescope -f --", "PROTON_LOG=1", "-dx11", "mangohud"] {
+        assert_eq!(text, "PROTON_LOG=1 mangohud obs-gamecapture %command% -dx11");
+        for option in ["obs-gamecapture", "PROTON_LOG=1", "-dx11", "mangohud"] {
             text = toggle(&text, option);
         }
         assert_eq!(text, "");

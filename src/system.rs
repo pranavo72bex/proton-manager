@@ -22,6 +22,49 @@ struct Card {
     memory: u64,
 }
 
+/// The graphics cards with their drivers, as programs of this computer name them.
+pub fn graphics() -> Vec<String> {
+    let run = |program: &str, args: &[&str]| {
+        let output = std::process::Command::new(program).args(args).output().ok()?;
+        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    let cards = run("vulkaninfo", &["--summary"]).map(|text| vulkan_cards(&text)).unwrap_or_default();
+    if !cards.is_empty() {
+        return cards;
+    }
+    let nvidia = fs::read_to_string("/sys/module/nvidia/version").unwrap_or_default();
+    run("lspci", &["-mm", "-d", "::0300"])
+        .into_iter()
+        .chain(run("lspci", &["-mm", "-d", "::0302"]))
+        .flat_map(|text| pci_cards(&text, nvidia.trim()))
+        .collect()
+}
+
+/// The cards in the summary of `vulkaninfo`, without the ones that a program draws.
+fn vulkan_cards(text: &str) -> Vec<String> {
+    let mut cards = Vec::new();
+    for block in text.split("\nGPU").skip(1) {
+        let value = |key: &str| block.lines().find_map(|line| line.trim().strip_prefix(key)?.trim_start().strip_prefix('=')).map_or("", str::trim);
+        if value("deviceType") != "PHYSICAL_DEVICE_TYPE_CPU" && !value("deviceName").is_empty() {
+            let card = format!("{}, {} {}", value("deviceName"), value("driverName"), value("driverInfo"));
+            cards.push(card.trim_end().trim_end_matches(',').to_owned());
+        }
+    }
+    cards.dedup();
+    cards
+}
+
+/// The cards in a list of `lspci -mm`: place, class, maker and name.
+fn pci_cards(text: &str, nvidia: &str) -> Vec<String> {
+    let card = |line: &str| {
+        let words: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+        let (maker, name) = (*words.get(1)?, *words.get(2)?);
+        let driver = if maker.contains("NVIDIA") && !nvidia.is_empty() { format!(", NVIDIA {nvidia}") } else { String::new() };
+        Some(format!("{maker} {name}{driver}"))
+    };
+    text.lines().filter_map(card).collect()
+}
+
 /// One thing that games need.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Check {
@@ -54,10 +97,11 @@ enum Family {
 }
 
 /// Programs that launch options put before the game. The last ones are in no usual repository.
-const WRAPPERS: [(&str, Option<&str>); 5] = [
+const WRAPPERS: [(&str, Option<&str>); 6] = [
     ("gamemoderun", Some("gamemode")),
     ("mangohud", Some("mangohud")),
     ("gamescope", Some("gamescope")),
+    ("scopebuddy", None),
     ("game-performance", None),
     ("obs-gamecapture", None),
 ];
@@ -551,12 +595,24 @@ mod tests {
     }
 
     #[test]
+    fn names_the_graphics_cards() {
+        let summary = "Devices:\n========\nGPU0:\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU\n\tdeviceName         = AMD Radeon RX 6800 (RADV NAVI21)\n\
+            \tdriverName         = radv\n\tdriverInfo         = Mesa 25.3.1\nGPU1:\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_CPU\n\tdeviceName         = llvmpipe\n";
+        assert_eq!(vulkan_cards(summary), ["AMD Radeon RX 6800 (RADV NAVI21), radv Mesa 25.3.1"]);
+        assert!(vulkan_cards("nothing").is_empty());
+        let pci = "01:00.0 \"3D controller\" \"NVIDIA Corporation\" \"GM107 [GeForce 940MX]\" -ra2 -p00 \"HP\" \"Device 81ec\"\nbroken";
+        assert_eq!(pci_cards(pci, "580.1"), ["NVIDIA Corporation GM107 [GeForce 940MX], NVIDIA 580.1"]);
+        assert_eq!(pci_cards(pci, ""), ["NVIDIA Corporation GM107 [GeForce 940MX]"]);
+    }
+
+    #[test]
     fn every_option_named_here_is_in_the_catalog() {
         let catalog: Vec<&str> = crate::options::CATALOG.iter().flat_map(|(_, entries)| entries.iter().map(|(_, option)| *option)).collect();
         for (option, _) in ONLY_FOR {
             assert!(catalog.contains(&option), "{option}");
         }
-        for (program, _) in WRAPPERS {
+        // The overlay page has its own controls for the other three.
+        for (program, _) in WRAPPERS.into_iter().filter(|(program, _)| !["mangohud", "gamescope", "scopebuddy"].contains(program)) {
             assert!(catalog.iter().any(|option| option.split(' ').next() == Some(program)), "{program}");
         }
     }

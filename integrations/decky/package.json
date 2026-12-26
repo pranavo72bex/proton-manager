@@ -4,6 +4,7 @@
   "description": "Proton Manager updates in Gaming Mode",
   "type": "module",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "build": "tsc --noEmit && rollup -c",
     "test": "python3 -m unittest test_main"

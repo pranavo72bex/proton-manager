@@ -12,8 +12,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    history::key,
     launcher::{Launcher, xdg},
-    proton::Result,
+    log,
+    proton::{self, Game, Result},
+    system::{self, Check},
 };
 
 /// The part read from each end of a log, which can grow to gigabytes.
@@ -79,6 +82,56 @@ fn excerpt(text: &str) -> Vec<&str> {
         return lines;
     }
     [&lines[..HEAD], &["…"], &lines[lines.len() - TAIL..]].concat()
+}
+
+/// What a bug report needs, without private details.
+pub fn report(launchers: &[Launcher], checks: &[Check]) -> String {
+    report_of(launchers, checks, &log::recent(50), &Private::here())
+}
+
+fn report_of(launchers: &[Launcher], checks: &[Check], recent: &[String], private: &Private) -> String {
+    let mut lines = vec![format!("Proton Manager {} on {}", env!("CARGO_PKG_VERSION"), distribution())];
+    for launcher in launchers {
+        lines.push(format!("\n{} [{}] {}", launcher.name, launcher.id, launcher.root.display()));
+        lines.extend(launcher.dirs().iter().map(|dir| format!("  tools: {}", dir.display())));
+        let library = if launcher.has_library() { proton::library_with_problems(launcher) } else { Ok(Default::default()) };
+        let unread = library.map_or_else(|e| vec![e.to_string()], |(_, problems)| problems);
+        let problems = [launcher.config_problems(), launcher.tool_problems(), unread].concat();
+        lines.extend(problems.iter().map(|problem| format!("  ! {problem}")));
+    }
+    lines.push(String::new());
+    for check in checks {
+        lines.push(format!("{} {} {}", if check.ok { "ok" } else { "! " }, check.name, check.found));
+    }
+    if !recent.is_empty() {
+        lines.push("\nLog:".into());
+        lines.extend_from_slice(recent);
+    }
+    lines.iter().map(|line| private.hide(line)).collect::<Vec<_>>().join("\n")
+}
+
+/// The name of this Linux distribution.
+fn distribution() -> String {
+    let release = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    release.lines().find_map(|line| line.strip_prefix("PRETTY_NAME=")).unwrap_or("Linux").trim_matches('"').to_owned()
+}
+
+/// The facts that a report on ProtonDB asks for, to paste into its form.
+pub fn protondb_report(game: &Game, tool: &str, options: &str) -> String {
+    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    protondb_report_of(game, tool, options, &[distribution(), format!("Linux {}", kernel.trim())], &system::graphics(), &Private::here())
+}
+
+fn protondb_report_of(game: &Game, tool: &str, options: &str, system: &[String], cards: &[String], private: &Private) -> String {
+    let or_none = |text: &str| if text.is_empty() { "none".to_owned() } else { text.to_owned() };
+    let mut lines = vec![
+        format!("Game: {} ({})", game.name, game.app_id),
+        format!("Proton version: {}", or_none(tool)),
+        format!("Launch options: {}", or_none(options)),
+        format!("System: {}", system.join(", ")),
+    ];
+    lines.extend(cards.iter().map(|card| format!("GPU: {card}")));
+    lines.iter().map(|line| private.hide(line)).collect::<Vec<_>>().join("\n")
 }
 
 /// What must not leave this computer with a log.
@@ -154,10 +207,6 @@ fn read(path: &Path) -> Result<Setups> {
     }
 }
 
-fn key(launcher: &Launcher, app_id: u32) -> String {
-    format!("{}/{app_id}", launcher.id)
-}
-
 pub fn working(launcher: &Launcher, app_id: u32) -> Option<Setup> {
     read(&file().ok()?).ok()?.remove(&key(launcher, app_id))
 }
@@ -184,6 +233,33 @@ fn store(path: &Path, setups: impl Iterator<Item = (String, Setup)>, replace: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::launcher::Kind;
+
+    #[test]
+    fn a_report_names_problems_and_no_private_details() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("faugus");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("games.json"), "{").unwrap();
+        let faugus = Launcher::new(Kind::Faugus, "Faugus", "faugus", root);
+        let check = Check { name: "check_vulkan", problem: "", ok: false, found: "none".into(), fix: None };
+        let private = Private::of(home.path().to_str().unwrap(), "foxuser", "foxhost");
+        let text = report_of(&[faugus], &[check], &["2026-01-01 foxuser on foxhost failed".into()], &private);
+        for part in ["Faugus [faugus] ~/faugus", "!  check_vulkan none", "2026-01-01 <user> on <host> failed", "  ! "] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert!(!text.contains(home.path().to_str().unwrap()), "{text}");
+    }
+
+    #[test]
+    fn a_protondb_report_has_the_setup_and_no_private_details() {
+        let game = Game { app_id: 620, name: "Portal 2".into(), ..Game::default() };
+        let private = Private::of("/home/ann", "ann", "ann-tower");
+        let text = protondb_report_of(&game, "GE-Proton10-34", "LOG=/home/ann/x %command%", &["Arch Linux".into(), "Linux 7.1".into()], &["Card, radv".into()], &private);
+        let whole = "Game: Portal 2 (620)\nProton version: GE-Proton10-34\nLaunch options: LOG=~/x %command%\nSystem: Arch Linux, Linux 7.1\nGPU: Card, radv";
+        assert_eq!(text, whole);
+        assert!(protondb_report_of(&game, "", "", &[], &[], &private).contains("Proton version: none\nLaunch options: none"));
+    }
 
     #[test]
     fn a_shared_log_has_no_private_details() {

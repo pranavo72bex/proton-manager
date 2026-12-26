@@ -51,6 +51,22 @@ pub fn writable(path: &Path) -> Result<()> {
     }
 }
 
+/// A file is replaced by a new one beside it, so its folder must take files too.
+pub fn replaceable(path: &Path) -> Result<()> {
+    let path = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    writable(&path)?;
+    takes_files(path.parent().ok_or("no folder")?)
+}
+
+/// Makes and drops a file without a name in a folder, or in the nearest one above that exists.
+pub fn takes_files(dir: &Path) -> Result<()> {
+    let near = dir.ancestors().find(|dir| dir.exists()).ok_or("no folder")?;
+    match tempfile::tempfile_in(near) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("{} cannot be written: {e}", near.display()).into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -69,6 +85,23 @@ mod tests {
         assert!(content.is_empty() && problem.unwrap().contains("list.json.damaged"));
         save(&path, &content).unwrap();
         assert_eq!(fs::read_to_string(dir.path().join("new/list.json.damaged")).unwrap(), "[1,");
+    }
+
+    #[test]
+    fn a_folder_that_takes_no_files_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let (locked, file) = (dir.path().join("locked"), dir.path().join("locked/a.vdf"));
+        fs::create_dir(&locked).unwrap();
+        fs::write(&file, "").unwrap();
+        replaceable(&file).unwrap();
+        takes_files(&locked.join("not/there/yet")).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        // The permission does not stop root.
+        if fs::File::create(locked.join("b")).is_err() {
+            assert!(replaceable(&file).unwrap_err().to_string().contains("locked"));
+            assert!(takes_files(&locked.join("not/there/yet")).is_err());
+        }
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]

@@ -42,9 +42,10 @@ pub fn problems(
 ) -> Vec<Problem> {
     let problem = |missing, key, words: &[&str]| Problem { missing, key, words: words.iter().map(|word| (*word).to_owned()).collect() };
     let mut all = Vec::new();
+    let folder = tool.and_then(|tool| names.iter().find(|(_, name)| *name == tool)).map(|(path, _)| path);
     if let Some(tool) = tool {
-        match names.iter().find(|(_, name)| *name == tool) {
-            Some((path, _)) if folders::is_whole(path) == Some(false) => all.push(problem(true, "status_broken", &[tool])),
+        match folder {
+            Some(path) if folders::is_whole(path) == Some(false) => all.push(problem(true, "status_broken", &[tool])),
             None if is_gone(launcher, installed, tool) => all.push(problem(true, "status_not_installed", &[tool])),
             _ => {}
         }
@@ -60,19 +61,21 @@ pub fn problems(
             _ => {}
         }
     }
+    for program in options::overlay::programs(set) {
+        if !sandboxed && system.fit(program) == Fit::NotInstalled {
+            all.push(problem(true, "status_not_installed", &[program]));
+        }
+    }
+    let unknown = folder.filter(|_| set.contains("PROTON_")).map(|path| folders::unknown_options(path)).unwrap_or_default();
+    for option in unknown.iter().filter(|option| options::has(set, option)) {
+        all.push(problem(false, "status_unknown_option", &[option, tool.unwrap_or_default()]));
+    }
     for (one, other) in AGAINST.iter().filter(|(one, other)| options::has(set, one) && options::has(set, other)) {
         all.push(problem(false, "status_against", &[one, other]));
     }
     if !sandboxed && system.checks.iter().any(|check| check.name == "check_vulkan" && !check.ok) {
         all.push(problem(true, "check_vulkan_problem", &[]));
     }
-    // `MangoHud` and `gamescope` have more than one entry in the catalog.
-    let mut seen = Vec::new();
-    all.retain(|problem| {
-        let new = !seen.contains(problem);
-        seen.push(problem.clone());
-        new
-    });
     all
 }
 
@@ -110,6 +113,10 @@ mod tests {
         assert_eq!(keys("Steam", Some("proton_9"), ""), []);
         assert_eq!(keys("Steam", Some("Broken"), ""), [(true, "status_broken")]);
         assert_eq!(keys("Steam", Some("GE-Proton1-1"), "gamemoderun %command%"), [(true, "status_not_installed"); 2]);
+        assert_eq!(keys("Steam", None, "mangohud gamescope -f -- %command%"), [(true, "status_not_installed"); 2]);
+        fs::write(dir.path().join("compatibilitytools.d/Broken/proton"), "PROTON_ENABLE_HDR").unwrap();
+        let unknown = [(true, "status_broken"), (false, "status_unknown_option")];
+        assert_eq!(keys("Steam", Some("Broken"), "PROTON_ENABLE_HDR=1 PROTON_ENABLE_WAYLAND=1 %command%"), unknown);
         assert_eq!(keys("Steam (Flatpak)", None, "gamemoderun %command%"), []);
         assert_eq!(keys("Steam", None, "PROTON_ENABLE_HDR=1 DXVK_NO_HDR=1 %command%"), [(false, "status_against")]);
     }

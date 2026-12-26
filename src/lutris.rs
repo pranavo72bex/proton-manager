@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     launcher::{Launcher, lutris_config},
     options,
-    proton::{Files, Game, Result},
+    proton::{Files, Game, Result, read_or_note},
 };
 
 fn database(root: &Path) -> Result<Connection> {
@@ -26,7 +26,7 @@ fn config_file(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 /// The installed Windows games.
-pub fn games(root: &Path) -> Result<Vec<Game>> {
+pub fn games(root: &Path, problems: &mut Vec<String>) -> Result<Vec<Game>> {
     if !root.join("pga.db").is_file() {
         return Ok(Vec::new());
     }
@@ -41,8 +41,8 @@ pub fn games(root: &Path) -> Result<Vec<Game>> {
     for row in rows {
         let (id, name, directory, config) = row?;
         // One broken settings file must not hide the other games.
-        let text = config_file(root, &config).and_then(|path| Ok(fs::read_to_string(path)?));
-        if let Some(settings) = text.ok().and_then(|text| parse(&text).ok()) {
+        let read = |_: &Path| parse(&fs::read_to_string(config_file(root, &config)?)?);
+        if let Some(settings) = read_or_note(Path::new(&config), problems, read) {
             games.push(game(id, name, directory.unwrap_or_default().into(), settings));
         }
     }
@@ -279,12 +279,12 @@ pub mod tests {
         let root = home.path().join(".var/app/net.lutris.Lutris/data/lutris");
         library(&root);
         let launcher = Launcher::new(Kind::Lutris, "Lutris", "lutris-flatpak", root.clone());
-        assert_eq!(games(&root).unwrap().iter().map(|game| game.app_id).collect::<Vec<_>>(), [1]);
+        assert_eq!(games(&root, &mut Vec::new()).unwrap().iter().map(|game| game.app_id).collect::<Vec<_>>(), [1]);
         set(&launcher, 1, &launch_option_edits(Some("A=1 B=\"x y\" gamescope -f -- %command% -novid"))).unwrap();
-        let game = games(&root).unwrap().remove(0);
+        let game = games(&root, &mut Vec::new()).unwrap().remove(0);
         assert_eq!(game.launch_options.as_deref(), Some("A=1 B=\"x y\" gamescope -f -- %command% -novid"));
         set(&launcher, 1, &launch_option_edits(None)).unwrap();
-        assert_eq!(games(&root).unwrap()[0].launch_options, None);
+        assert_eq!(games(&root, &mut Vec::new()).unwrap()[0].launch_options, None);
         assert!(root.join("games/one-1.yml.proton-manager.bak").exists());
     }
 }

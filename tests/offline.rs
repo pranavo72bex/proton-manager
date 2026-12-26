@@ -336,3 +336,21 @@ fn commands_for_other_programs_print_json() {
     assert!(folder.is_dir(), "clearing the cache must keep installed versions");
     assert!(computer.run(&["uninstall", "x", "--json"]).is_err());
 }
+
+#[test]
+fn a_tool_of_the_users_catalog_is_listed_and_needs_https() {
+    let computer = Computer::new(Vec::new());
+    let catalog = r#"{"tools": [{"id": "mine", "title": "Mine", "category": "Proton", "releases": "https://example.com/mine.json"}]}"#;
+    computer.write("mine.json", catalog);
+    let settings = format!(r#"{{"proxy":"http://127.0.0.1:{}","catalog":"~/mine.json"}}"#, computer.port);
+    computer.write(".config/proton-manager/settings.json", &settings);
+    let release = |tag: &str, scheme: &str| {
+        let url = format!("{scheme}://example.com/{tag}.tar.gz");
+        serde_json::json!({ "tag_name": tag, "assets": [{ "name": format!("{tag}.tar.gz"), "browser_download_url": url }] })
+    };
+    let releases = serde_json::json!([release("Mine-2", "http"), release("Mine-1", "https")]);
+    computer.write(".cache/proton-manager/custom-mine.json", &releases.to_string());
+
+    assert_eq!(computer.run(&["list", "custom-mine"]).unwrap(), "Mine-1\n");
+    assert!(computer.run(&["list", "mine"]).is_err());
+}

@@ -1,4 +1,4 @@
-//! The games of Heroic, Bottles, Faugus and Proton-Autogen, which keep them in plain files.
+//! The games of Heroic, Bottles, Faugus, Proton-Autogen and Epic Games, which keep them in plain files.
 
 use std::{
     fs, io,
@@ -9,26 +9,27 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    launcher::{Kind, Launcher},
-    proton::{Files, Game, Result, folder_name},
+    launcher::{EPIC, Kind, Launcher},
+    proton::{Files, Game, Result, folder_name, read_or_note},
 };
 
 /// Larger files are not game settings.
 const LIMIT: u64 = 16 << 20;
 
 /// These launchers name games with text; the rest of the app uses numbers.
-fn number(key: &str) -> u32 {
+pub fn number(key: &str) -> u32 {
     let sum = Sha256::digest(key);
     // Zero is the default for every game, and the largest number stands for a selection.
     u32::from_le_bytes([sum[0], sum[1], sum[2], sum[3]]).clamp(1, u32::MAX - 1)
 }
 
-pub fn games(launcher: &Launcher) -> Result<Vec<Game>> {
+pub fn games(launcher: &Launcher, problems: &mut Vec<String>) -> Result<Vec<Game>> {
     let mut games = match launcher.kind {
-        Kind::Heroic => heroic(launcher),
-        Kind::Bottles => bottles(launcher),
+        Kind::Heroic => heroic(launcher, problems),
+        Kind::Bottles => bottles(launcher, problems),
         Kind::Faugus => faugus(launcher)?,
-        Kind::ProtonAutogen => autogen(launcher),
+        Kind::ProtonAutogen => autogen(launcher, problems),
+        Kind::Epic => epic(launcher, problems),
         _ => Vec::new(),
     };
     games.sort_by_key(|game| game.name.to_lowercase());
@@ -84,7 +85,7 @@ fn command(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
-fn heroic(launcher: &Launcher) -> Vec<Game> {
+fn heroic(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
     let root = &launcher.root;
     let stores = [
         ("legendary", "legendaryConfig/legendary/installed.json", "app_name"),
@@ -92,12 +93,11 @@ fn heroic(launcher: &Launcher) -> Vec<Game> {
         ("nile", "nile_config/nile/installed.json", "id"),
         ("sideload", "sideload_apps/library.json", "app_name"),
     ];
-    let defaults = read_json(&root.join("config.json")).unwrap_or_default()["defaultSettings"].take();
-    let titles = |store: &str| read_json(&root.join(format!("store_cache/{store}_library.json"))).unwrap_or_default();
+    let defaults = read_or_note(&root.join("config.json"), problems, read_json).unwrap_or_default()["defaultSettings"].take();
     let mut games = Vec::new();
     for (store, file, key) in stores {
         // A store that was never used has no file.
-        let Ok(list) = read_json(&root.join(file)) else { continue };
+        let Some(list) = read_or_note(&root.join(file), problems, read_json) else { continue };
         let entries: Vec<&Value> = match &list {
             Value::Array(entries) => entries.iter().collect(),
             Value::Object(map) => match list["installed"].as_array().or(list["games"].as_array()) {
@@ -107,7 +107,7 @@ fn heroic(launcher: &Launcher) -> Vec<Game> {
             _ => continue,
         };
         // GOG and Amazon keep the names of their games in another file.
-        let cache = titles(store);
+        let cache = read_or_note(&root.join(format!("store_cache/{store}_library.json")), problems, read_json).unwrap_or_default();
         for entry in entries {
             let Some(id) = text(&entry[key]) else { continue };
             if entry["is_dlc"] == true || entry["is_installed"] == false || !plain(id) {
@@ -122,7 +122,7 @@ fn heroic(launcher: &Launcher) -> Vec<Game> {
             let name = text(&entry["title"])
                 .or_else(|| text(&known?["title"]))
                 .map_or_else(|| folder_name(&place), str::to_owned);
-            let settings = read_json(&root.join(format!("GamesConfig/{id}.json"))).unwrap_or_default();
+            let settings = read_or_note(&root.join(format!("GamesConfig/{id}.json")), problems, read_json).unwrap_or_default();
             let setting = |key: &str| [&settings[id][key], &defaults[key]].into_iter().find(|value| !value.is_null());
             let platform = [&entry["platform"], &entry["install"]["platform"]].into_iter().find_map(text).unwrap_or_default();
             let native = matches!(platform.to_lowercase().as_str(), "linux" | "browser");
@@ -151,15 +151,15 @@ fn plain(id: &str) -> bool {
     !id.starts_with('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-fn bottles(launcher: &Launcher) -> Vec<Game> {
+fn bottles(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
     let yaml = |path: &Path| -> Result<Value> { Ok(serde_norway::from_str(&read(path)?)?) };
-    let data = yaml(&launcher.root.join("data.yml")).unwrap_or_default();
+    let data = read_or_note(&launcher.root.join("data.yml"), problems, yaml).unwrap_or_default();
     let custom = Some(folder(&data["custom_bottles_path"])).filter(|path| path.is_dir());
     let dir = custom.unwrap_or_else(|| launcher.root.join("bottles"));
     let mut games = Vec::new();
     for bottle in fs::read_dir(dir).into_iter().flatten().flatten() {
         let prefix = bottle.path();
-        let Ok(settings) = yaml(&prefix.join("bottle.yml")) else { continue };
+        let Some(settings) = read_or_note(&prefix.join("bottle.yml"), problems, yaml) else { continue };
         let name = text(&settings["Name"]).map_or_else(|| folder_name(&prefix), str::to_owned);
         let programs: Vec<&Value> = settings["External_Programs"].as_object().into_iter().flat_map(|map| map.values()).collect();
         for program in &programs {
@@ -193,6 +193,48 @@ fn bottles(launcher: &Launcher) -> Vec<Game> {
 /// The runner that means "as set for every game" in Faugus.
 const FAUGUS_DEFAULT: &str = "Default";
 
+fn epic(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
+    let prefix = &launcher.root;
+    let files = fs::read_dir(prefix.join(EPIC).join("Data/Manifests")).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut games = Vec::new();
+    for file in files.filter(|file| file.extension().is_some_and(|kind| kind == "item")) {
+        let Some(item) = read_or_note(&file, problems, read_json) else { continue };
+        let (Some(id), Some(place)) = (text(&item["AppName"]), text(&item["InstallLocation"])) else { continue };
+        // An add-on names the game it belongs to.
+        if !plain(id) || text(&item["MainGameAppName"]).is_some_and(|main| main != id) {
+            continue;
+        }
+        let folder = unix_path(prefix, place);
+        let name = text(&item["DisplayName"]).map_or_else(|| folder_name(&folder), str::to_owned);
+        // Proton and Bottles must start their own prefixes, or the system's Wine would convert them.
+        let own_wine = prefix.ends_with("pfx") || prefix.join("bottle.yml").exists();
+        let start = match own_wine {
+            true => Vec::new(),
+            false => command(&[
+                "env",
+                &format!("WINEPREFIX={}", prefix.display()),
+                "wine",
+                "start",
+                &format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true"),
+            ]),
+        };
+        let key = format!("{}/{id}", launcher.id);
+        games.push(Game { fixed_tool: true, ..game(&key, &name, None, folder, prefix.clone(), start) });
+    }
+    games
+}
+
+/// Where a Windows path of a prefix is on this computer.
+fn unix_path(prefix: &Path, path: &str) -> PathBuf {
+    let path = path.replace('\\', "/");
+    let Some((letter, rest)) = path.split_once(':').filter(|(letter, _)| letter.len() == 1) else { return path.into() };
+    let letter = letter.to_lowercase();
+    let drive = prefix.join(format!("dosdevices/{letter}:"));
+    let drive = if letter == "c" && !drive.exists() { prefix.join("drive_c") } else { drive };
+    let place = drive.join(rest.trim_start_matches('/'));
+    fs::canonicalize(&place).unwrap_or(place)
+}
+
 fn faugus(launcher: &Launcher) -> Result<Vec<Game>> {
     let list = match read_json(&launcher.root.join("games.json")) {
         Ok(list) => list,
@@ -216,8 +258,8 @@ fn faugus(launcher: &Launcher) -> Result<Vec<Game>> {
     Ok(games.collect())
 }
 
-fn autogen(launcher: &Launcher) -> Vec<Game> {
-    profiles(launcher)
+fn autogen(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
+    profiles(launcher, problems)
         .into_iter()
         .filter_map(|(path, profile)| {
             let program = text(&profile["path"]).filter(|path| path.starts_with('/'))?;
@@ -230,7 +272,7 @@ fn autogen(launcher: &Launcher) -> Vec<Game> {
         .collect()
 }
 
-fn profiles(launcher: &Launcher) -> Vec<(PathBuf, Value)> {
+fn profiles(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<(PathBuf, Value)> {
     fs::read_dir(launcher.root.join("games"))
         .into_iter()
         .flatten()
@@ -238,7 +280,7 @@ fn profiles(launcher: &Launcher) -> Vec<(PathBuf, Value)> {
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
-        .filter_map(|path| Some((read_json(&path).ok()?, path)))
+        .filter_map(|path| Some((read_or_note(&path, problems, read_json)?, path)))
         .map(|(profile, path)| (path, profile))
         .collect()
 }
@@ -252,7 +294,7 @@ pub fn set_tool(files: &mut Files, launcher: &Launcher, app_id: u32, tool: Optio
         }
         Kind::ProtonAutogen => {
             let wanted = |(path, _): &(PathBuf, Value)| number(&folder_name(path)) == app_id;
-            let (path, _) = profiles(launcher).into_iter().find(wanted).ok_or(gone)?;
+            let (path, _) = profiles(launcher, &mut Vec::new()).into_iter().find(wanted).ok_or(gone)?;
             let dir = launcher.dir(proton_core::Category::Proton).ok_or("this launcher cannot use this tool")?;
             (path, "proton", tool.map(|tool| dir.join(tool).to_string_lossy().into_owned()).unwrap_or_default())
         }
@@ -295,6 +337,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_games_of_the_epic_launcher() {
+        let dir = tempfile::tempdir().unwrap();
+        let item = |name: &str| format!("{EPIC}/Data/Manifests/{name}.item");
+        write(dir.path(), &item("1"), r#"{"AppName": "Fox", "MainGameAppName": "Fox", "DisplayName": "Fox Game", "InstallLocation": "C:\\Games\\Fox"}"#);
+        write(dir.path(), &item("2"), r#"{"AppName": "Hat", "MainGameAppName": "Fox", "DisplayName": "Hat", "InstallLocation": "C:\\Games\\Fox"}"#);
+        write(dir.path(), &item("3"), r#"{"AppName": "Owl", "InstallLocation": "Z:/g/Owl"}"#);
+        write(dir.path(), &item("4"), "{");
+        let mut problems = Vec::new();
+        let epic = |root: &Path| Launcher::new(Kind::Epic, "Epic Games (x)", "epic:x", root.to_owned());
+        let games = games(&epic(dir.path()), &mut problems).unwrap();
+        assert_eq!(problems.len(), 1, "the broken file is named");
+        let seen: Vec<_> = games.iter().map(|game| (game.name.as_str(), game.folder.clone(), game.fixed_tool)).collect();
+        let (fox, owl) = (dir.path().join("drive_c/Games/Fox"), dir.path().join("dosdevices/z:/g/Owl"));
+        assert_eq!(seen, [("Fox Game", fox, true), ("Owl", owl, true)]);
+        assert_eq!(games[0].start.last().unwrap(), "com.epicgames.launcher://apps/Fox?action=launch&silent=true");
+        write(dir.path(), "bottle.yml", "");
+        assert!(super::games(&epic(dir.path()), &mut Vec::new()).unwrap()[0].start.is_empty());
+        assert!(set_tool(&epic(dir.path()), games[0].app_id, None).is_err());
+    }
+
+    #[test]
     fn reads_every_heroic_store() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -311,7 +374,9 @@ mod tests {
         write(root, "config.json", r#"{"defaultSettings": {"winePrefix": "/p/all", "wineVersion": {"name": "Wine-1", "type": "wine"}}}"#);
         write(root, "GamesConfig/Fox.json", r#"{"Fox": {"winePrefix": "/p/fox", "wineVersion": {"name": "GE-1", "type": "proton"}}}"#);
         let heroic = Launcher::new(Kind::Heroic, "Heroic", "heroic", root.to_owned());
-        let games = games(&heroic).unwrap();
+        let mut problems = Vec::new();
+        let games = games(&heroic, &mut problems).unwrap();
+        assert_eq!(problems, [""; 0]);
         let seen: Vec<_> = games
             .iter()
             .map(|game| (game.name.as_str(), game.tool.as_deref(), game.folder.to_str().unwrap(), game.prefix.to_str().unwrap()))
@@ -331,7 +396,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "bottles/my-games/bottle.yml", "Name: My Games\nRunner: soda-9\nExternal_Programs:\n  a:\n    name: Fox\n    path: C:\\Fox\\fox.exe\n  b:\n    name: Old\n    path: /x/old.exe\n    removed: true\n  c:\n    name: Two\n    path: /x/1.exe\n  d:\n    name: Two\n    path: /x/2.exe\n");
         let bottles = Launcher::new(Kind::Bottles, "Bottles", "bottles", dir.path().to_owned());
-        let games = games(&bottles).unwrap();
+        let games = games(&bottles, &mut Vec::new()).unwrap();
         let names: Vec<_> = games.iter().map(|game| game.name.as_str()).collect();
         assert_eq!(names, ["Fox (My Games)", "Two (My Games)", "Two (My Games)"]);
         assert_eq!(games[0].start, ["bottles-cli", "run", "--bottle=My Games", "--program=Fox"]);
@@ -345,7 +410,7 @@ mod tests {
         write(dir.path(), "games.json", r#"[{"title": "Fox", "gameid": "fox", "runner": "GE-Proton9-1", "zeta": 1, "alpha": "é"},
             {"gameid": "owl", "title": "Owl", "runner": "Default"}, {"gameid": "nat", "title": "Pine", "runner": "Linux-Native"}]"#);
         let faugus = Launcher::new(Kind::Faugus, "Faugus", "faugus", dir.path().to_owned());
-        let list = games(&faugus).unwrap();
+        let list = games(&faugus, &mut Vec::new()).unwrap();
         assert_eq!(list.iter().map(|game| game.tool.as_deref()).collect::<Vec<_>>(), [Some("GE-Proton9-1"), None, Some("Linux-Native")]);
         set_tool(&faugus, list[1].app_id, Some("GE-Proton9-2")).unwrap();
         set_tool(&faugus, list[0].app_id, None).unwrap();
@@ -353,7 +418,7 @@ mod tests {
         let saved = fs::read_to_string(dir.path().join("games.json")).unwrap();
         let order: Vec<_> = ["title", "gameid", "runner", "zeta", "alpha"].iter().map(|key| saved.find(key).unwrap()).collect();
         assert!(order.is_sorted() && saved.contains("\"é\""), "{saved}");
-        let tools: Vec<_> = games(&faugus).unwrap().into_iter().map(|game| game.tool).collect();
+        let tools: Vec<_> = games(&faugus, &mut Vec::new()).unwrap().into_iter().map(|game| game.tool).collect();
         assert_eq!(tools, [None, Some("GE-Proton9-2".into()), Some("Linux-Native".into())]);
     }
 
@@ -363,7 +428,9 @@ mod tests {
         write(dir.path(), "games/fox.json", r#"{"path": "/g/fox.exe", "name": "Fox", "proton": "/old/GE-Proton9-1", "env": {"A": "1"}}"#);
         write(dir.path(), "games/broken.json", "{");
         let autogen = Launcher::new(Kind::ProtonAutogen, "Proton-Autogen", "proton-autogen", dir.path().to_owned());
-        let game = games(&autogen).unwrap().remove(0);
+        let mut problems = Vec::new();
+        let game = games(&autogen, &mut problems).unwrap().remove(0);
+        assert!(problems.len() == 1 && problems[0].contains("broken.json"), "{problems:?}");
         assert_eq!((game.tool.as_deref(), &game.start[..]), (Some("GE-Proton9-1"), &command(&["proton-autogen", "run", "/g/fox.exe"])[..]));
         set_tool(&autogen, game.app_id, Some("GE-Proton9-2")).unwrap();
         let saved = read_json(&dir.path().join("games/fox.json")).unwrap();
