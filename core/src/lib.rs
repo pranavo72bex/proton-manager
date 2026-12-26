@@ -845,36 +845,37 @@ pub fn quoted(line: &str) -> Vec<&str> {
 
 /// Makes a text safe to put between quotes in one of Steam's files.
 pub fn escape_vdf(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for c in value.chars() {
-        if matches!(c, '"' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
+    escaped(value).collect()
 }
 
 /// Reverses [`escape_vdf`].
 pub fn unescape_vdf(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
+    unescaped(value.chars()).collect()
+}
+
+// These two make no `String` and have no inner loop, as Kani cannot check those in a useful time.
+fn escaped(value: &str) -> impl Iterator<Item = char> {
     let mut chars = value.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            match chars.next() {
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(c);
+    let mut held = None;
+    std::iter::from_fn(move || {
+        if held.is_some() {
+            return held.take();
         }
-    }
-    out
+        let c = chars.next()?;
+        if matches!(c, '"' | '\\') {
+            held = Some(c);
+            return Some('\\');
+        }
+        Some(c)
+    })
+}
+
+fn unescaped(chars: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
+    let mut chars = chars.peekable();
+    std::iter::from_fn(move || match chars.next()? {
+        '\\' => Some(chars.next_if(|c| matches!(c, '"' | '\\')).unwrap_or('\\')),
+        c => Some(c),
+    })
 }
 
 #[cfg(test)]
@@ -1159,5 +1160,23 @@ mod proofs {
         let left = any_text(&mut left, in_a_name);
         let right = any_text(&mut right, in_a_name);
         assert!(same_version(left, right) == same_version(right, left));
+    }
+
+    /// What is written to one of Steam's files is read back unchanged.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn unescaping_reverses_escaping() {
+        let mut bytes = [0; 3];
+        let value = any_text(&mut bytes, |_| true);
+        assert!(unescaped(escaped(value)).eq(value.chars()));
+    }
+
+    /// No line of a damaged file can stop the app.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn any_line_can_be_split() {
+        let mut bytes = [0; 4];
+        let line = any_text(&mut bytes, |_| true);
+        assert!(quoted(line).len() <= line.len() / 2);
     }
 }

@@ -1,6 +1,7 @@
 //! The games of Heroic, Bottles, Faugus, Proton-Autogen and Epic Games, which keep them in plain files.
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -9,7 +10,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    launcher::{EPIC, Kind, Launcher},
+    launcher::{EPIC, EPIC_GAMES, Kind, Launcher},
     proton::{Files, Game, Result, folder_name, read_or_note},
 };
 
@@ -30,6 +31,7 @@ pub fn games(launcher: &Launcher, problems: &mut Vec<String>) -> Result<Vec<Game
         Kind::Faugus => faugus(launcher)?,
         Kind::ProtonAutogen => autogen(launcher, problems),
         Kind::Epic => epic(launcher, problems),
+        Kind::EpicLinux => epic_linux(launcher, problems),
         _ => Vec::new(),
     };
     games.sort_by_key(|game| game.name.to_lowercase());
@@ -224,6 +226,42 @@ fn epic(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
     games
 }
 
+/// The games of Epic's Linux program. Epic does not document its files, so what is unknown is passed over.
+fn epic_linux(launcher: &Launcher, problems: &mut Vec<String>) -> Vec<Game> {
+    let root = &launcher.root;
+    let list = root.join(EPIC_GAMES);
+    let lines = read_or_note(&list, problems, read).unwrap_or_default();
+    // It is a log: the last line about an installation is its state.
+    let mut installs = BTreeMap::new();
+    for (at, line) in lines.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
+        match serde_json::from_str::<Value>(line) {
+            Ok(install) => {
+                if let Some(id) = text(&install["installationId"]) {
+                    installs.insert(id.to_owned(), install);
+                }
+            }
+            Err(e) => problems.push(format!("{} line {}: {e}", list.display(), at + 1)),
+        }
+    }
+    // Only names come from this cache, so a game without one gets the name of its folder.
+    let catalog = read_json(&root.join("cache/prod/catalog-cache.json")).unwrap_or_default();
+    let mut games = Vec::new();
+    for install in installs.values() {
+        let [Some(space), Some(item), Some(id)] = ["namespace", "itemId", "artifactId"].map(|key| text(&install[key])) else { continue };
+        let folder = folder(&install["dir"]);
+        let addon = text(&install["parentInstallationId"]).is_some();
+        if addon || install["complete"] != true || ![space, item, id].into_iter().all(plain) || !folder.is_dir() {
+            continue;
+        }
+        let name = text(&catalog["items"][item]["item"]["title"]).map_or_else(|| folder_name(&folder), str::to_owned);
+        let prefix = root.join("compat/compatdata").join(id);
+        let start = command(&["xdg-open", &format!("com.epicgames.launcher://apps/{space}:{item}:{id}?action=launch")]);
+        let key = format!("{}/{id}", launcher.id);
+        games.push(Game { fixed_tool: true, ..game(&key, &name, None, folder, prefix, start) });
+    }
+    games
+}
+
 /// Where a Windows path of a prefix is on this computer.
 fn unix_path(prefix: &Path, path: &str) -> PathBuf {
     let path = path.replace('\\', "/");
@@ -355,6 +393,44 @@ mod tests {
         write(dir.path(), "bottle.yml", "");
         assert!(super::games(&epic(dir.path()), &mut Vec::new()).unwrap()[0].start.is_empty());
         assert!(set_tool(&epic(dir.path()), games[0].app_id, None).is_err());
+    }
+
+    #[test]
+    fn reads_the_games_of_the_linux_epic_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = |id: &str, folder: &str, more: Value| {
+            let place = dir.path().join(folder);
+            let mut line = serde_json::json!({"installationId": id, "complete": true, "dir": place, "namespace": "ns", "itemId": format!("i{id}"), "artifactId": format!("a{id}")});
+            line.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            line.to_string()
+        };
+        for folder in ["fox", "owl", "hat"] {
+            fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        let none = serde_json::json!({});
+        let lines = [
+            r#"{"version": 1, "entries": 0}"#.to_owned(),
+            line("1", "fox", serde_json::json!({"complete": false})),
+            line("1", "fox", none.clone()),
+            line("2", "owl", none.clone()),
+            line("3", "hat", serde_json::json!({"parentInstallationId": "1"})),
+            line("4", "hat", none.clone()),
+            line("4", "hat", serde_json::json!({"complete": false})),
+            line("5", "gone", none),
+            line("6", "hat", serde_json::json!({"artifactId": "a?b"})),
+            "{".to_owned(),
+        ];
+        write(dir.path(), EPIC_GAMES, &lines.join("\n"));
+        write(dir.path(), "cache/prod/catalog-cache.json", r#"{"items": {"i1": {"item": {"title": "Fox Game"}}}}"#);
+        let mut problems = Vec::new();
+        let epic = Launcher::new(Kind::EpicLinux, "Epic Games", "epic", dir.path().to_owned());
+        let games = games(&epic, &mut problems).unwrap();
+        assert_eq!(problems.len(), 1, "the broken line is named");
+        let seen: Vec<_> = games.iter().map(|game| (game.name.as_str(), game.folder.clone(), game.fixed_tool)).collect();
+        assert_eq!(seen, [("Fox Game", dir.path().join("fox"), true), ("owl", dir.path().join("owl"), true)]);
+        assert_eq!(games[0].start, ["xdg-open", "com.epicgames.launcher://apps/ns:i1:a1?action=launch"]);
+        assert_eq!(games[0].prefix, dir.path().join("compat/compatdata/a1"));
+        assert!(set_tool(&epic, games[0].app_id, None).is_err());
     }
 
     #[test]

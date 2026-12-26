@@ -101,7 +101,7 @@ flowchart LR
 | Feature | What happens |
 | --- | --- |
 | **Valve's Proton** | Experimental, Hotfix and 3.7 to 11.0. Shown when installed in any Steam library. Installed and removed through Steam itself. |
-| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles, WineZGUI and Faugus (native, Flatpak), Proton-Autogen, and the Epic Games Launcher in a Wine prefix. Pick one in the sidebar, which lists only launchers that are installed. |
+| **Launchers** | Steam (native, Flatpak, Snap), Lutris, Heroic, Bottles, WineZGUI and Faugus (native, Flatpak), Proton-Autogen, and the Epic Games Launcher (Linux preview, or in a Wine prefix). Pick one in the sidebar, which lists only launchers that are installed. |
 | **Proton** | GE-Proton, Proton-CachyOS and more, for every launcher except WineZGUI. |
 | **Wine** | Vanilla, Staging, Proton and Staging-TkG builds, for Lutris, Heroic, Bottles and WineZGUI. |
 | **DXVK and VKD3D** | DXVK for Lutris and Bottles, VKD3D for Lutris. |
@@ -300,7 +300,7 @@ src/status.rs    what stands in the way of a game
 src/runner.rs    runs a program in a game's prefix
 src/cleanup.rs   prefix backups, resets and leftovers
 src/gamepad.rs   reads game controllers
-src/library.rs   games of Heroic, Bottles, Faugus and Proton-Autogen
+src/library.rs   games of Heroic, Bottles, Faugus, Proton-Autogen and Epic Games
 src/download.rs  downloads that resume, retry and check SHA-256
 src/proton.rs    releases, install, uninstall, Steam's files
 src/launcher.rs  launchers and their folders

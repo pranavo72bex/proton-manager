@@ -25,6 +25,8 @@ pub enum Kind {
     ProtonAutogen,
     /// The Windows program of Epic Games inside a Wine prefix; `root` is that prefix.
     Epic,
+    /// Epic's own Linux program, which runs games with a Proton that it picks itself.
+    EpicLinux,
     /// A tool folder that the user added.
     Custom,
 }
@@ -55,7 +57,7 @@ impl Launcher {
             ],
             Kind::WineZgui => vec![(Wine, root.join("Runners"))],
             // The program that owns the prefix picks the tool.
-            Kind::Epic => Vec::new(),
+            Kind::Epic | Kind::EpicLinux => Vec::new(),
             Kind::Custom => vec![(Proton, root.clone()), (Wine, root.clone()), (Dxvk, root.clone())],
         };
         Self { kind, name, id, root, dirs }
@@ -117,7 +119,7 @@ impl Launcher {
             Kind::Faugus => vec![store::takes_files(&self.root)],
             Kind::ProtonAutogen => vec![store::takes_files(&self.root.join("games"))],
             // Their files are only read.
-            Kind::Heroic | Kind::Bottles | Kind::WineZgui | Kind::Epic | Kind::Custom => Vec::new(),
+            Kind::Heroic | Kind::Bottles | Kind::WineZgui | Kind::Epic | Kind::EpicLinux | Kind::Custom => Vec::new(),
         };
         why(checks)
     }
@@ -267,7 +269,10 @@ fn installed_launchers() -> Vec<Launcher> {
 /// The folder of the Epic Games Launcher in a prefix.
 pub const EPIC: &str = "drive_c/ProgramData/Epic/EpicGamesLauncher";
 
-/// The prefixes that have the Epic Games Launcher in them, in the places where launchers keep prefixes.
+/// The list of games that Epic's Linux program keeps in its folder.
+pub const EPIC_GAMES: &str = "installations.jsonl";
+
+/// Epic's Linux program, and the prefixes that have the Windows one in them, in the places where launchers keep prefixes.
 fn epic(home: &Path, data: &Path, launchers: &[Launcher]) -> Vec<Launcher> {
     let mut parents = vec![data.join("wineprefixes"), home.join("Games"), home.join("Games/Heroic/Prefixes"), home.join("Faugus")];
     parents.push(home.join("Games/Heroic/Prefixes/default"));
@@ -293,7 +298,10 @@ fn epic(home: &Path, data: &Path, launchers: &[Launcher]) -> Vec<Launcher> {
         let folder = own.and_then(Path::file_name).unwrap_or_default().to_string_lossy();
         Launcher::new(Kind::Epic, keep(&format!("Epic Games ({folder})")), keep(&format!("epic:{}", root.display())), root)
     };
-    roots.into_iter().map(named).collect()
+    // It is often an AppImage without a menu entry, so its list of games is the sign of it.
+    let linux = Some(data.join("com.epicgames.eglv2")).filter(|root| root.join(EPIC_GAMES).is_file());
+    let linux = linux.map(|root| Launcher::new(Kind::EpicLinux, "Epic Games", "epic", root));
+    linux.into_iter().chain(roots.into_iter().map(named)).collect()
 }
 
 /// A removed launcher leaves its files behind, so `installed` looks for its program or Flatpak ID.
@@ -492,9 +500,13 @@ mod tests {
         }
         fs::create_dir_all(root.join("Games/other/drive_c")).unwrap();
         std::os::unix::fs::symlink(root.join("Games/epic"), root.join("Games/link")).unwrap();
+        let linux = root.join("data/com.epicgames.eglv2");
+        fs::create_dir_all(&linux).unwrap();
+        assert_eq!(epic(&root, &root.join("data"), &[]).len(), 2, "a folder without a list of games does not count");
+        fs::write(linux.join(EPIC_GAMES), "").unwrap();
         let found = epic(&root, &root.join("data"), &[steam]);
         let names: Vec<_> = found.iter().map(|launcher| launcher.name).collect();
-        assert_eq!(names, ["Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]);
+        assert_eq!(names, ["Epic Games", "Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]);
         assert!(found.iter().all(|launcher| launcher.has_library() && launcher.dirs().is_empty()));
     }
 

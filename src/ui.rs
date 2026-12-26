@@ -141,7 +141,7 @@ fn launcher_icon(kind: Kind) -> &'static str {
         Kind::Steam => "icons/launcher-steam.svg",
         Kind::Lutris => "icons/launcher-lutris.svg",
         Kind::Heroic => "icons/launcher-heroic.svg",
-        Kind::Epic => "icons/launcher-epic.svg",
+        Kind::Epic | Kind::EpicLinux => "icons/launcher-epic.svg",
         Kind::Bottles => "icons/launcher-bottles.svg",
         Kind::WineZgui => "icons/launcher-winezgui.svg",
         Kind::Faugus => "icons/launcher-faugus.svg",
