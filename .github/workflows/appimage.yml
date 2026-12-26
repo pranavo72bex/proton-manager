@@ -87,7 +87,7 @@ jobs:
           "./$image" --version
 
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.arch }}
           path: dist/*
@@ -125,7 +125,7 @@ jobs:
           (cd pack && zip -r "Proton_Manager-$version-decky.zip" proton-manager)
 
       - name: Upload the plugin
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packages-decky
           path: integrations/decky/pack/*.zip
