@@ -159,7 +159,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
 | **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, GitHub token, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
 | **Your own tool sources** | Adds sources from a JSON file or an https address, set in Settings. See [Your own tool sources](#your-own-tool-sources). |
-| **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. **Clear release cache** in Settings removes them. |
+| **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. The last OptiScaler archive (about 70 MB) stays there too, so the next game does not download it again. **Clear release cache** in Settings removes both. |
 | **Search** | Finds versions by name or source, in every source at once. |
 | **Download progress** | A progress bar for each download, with a button to cancel. |
 | **Light and dark** | Follows your desktop's colour setting, or a theme picked in Settings. |

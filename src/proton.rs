@@ -252,7 +252,7 @@ pub fn size_of(dir: &Path) -> u64 {
     add(dir, &mut HashSet::new())
 }
 
-/// Removes cached release lists and unfinished downloads from the cache folder.
+/// Removes cached release lists, unfinished downloads and the kept OptiScaler archive from the cache folder.
 pub fn clear_cache() -> Result<()> {
     let Some(dir) = cache_dir() else {
         return Ok(());
@@ -893,6 +893,7 @@ pub fn games(root: &Path, problems: &mut Vec<String>) -> Result<Vec<Game>> {
     let mapped = compat_tools(&steam_config(root)?);
     let text = |path: &Path| Ok(fs::read_to_string(path)?);
     let local = localconfig(root).and_then(|path| read_or_note(&path, problems, text)).unwrap_or_default();
+    let mut options = launch_options(&local);
     let mut games = Vec::new();
     let mut seen = HashSet::new();
     for library in read_libraries(root, problems) {
@@ -929,7 +930,7 @@ pub fn games(root: &Path, problems: &mut Vec<String>) -> Result<Vec<Game>> {
             if name.is_empty() || folder.starts_with("SteamLinuxRuntime") {
                 continue;
             }
-            let launch_options = launch_options_text(&local, app_id).filter(|value| !value.is_empty());
+            let launch_options = options.remove(&app_id).filter(|value| !value.is_empty());
             games.push(Game {
                 app_id,
                 name: name.to_owned(),
@@ -1121,21 +1122,32 @@ pub fn shortcuts_file(root: &Path) -> Option<PathBuf> {
     Some(localconfig(root)?.with_file_name("shortcuts.vdf"))
 }
 
-/// The launch options of a game in a localconfig.vdf text.
-pub fn launch_options_text(text: &str, app_id: u32) -> Option<String> {
+/// The launch options of every game in a localconfig.vdf text.
+fn launch_options(text: &str) -> HashMap<u32, String> {
     let lines: Vec<&str> = text.lines().collect();
-    let root = find_child(&lines, "UserLocalConfigStore", 0, lines.len())?;
-    let software = find_child(&lines, "Software", root.0 + 1, root.1)?;
-    let valve = find_child(&lines, "Valve", software.0 + 1, software.1)?;
-    let steam = find_child(&lines, "Steam", valve.0 + 1, valve.1)?;
-    let apps = find_child(&lines, "apps", steam.0 + 1, steam.1)?;
-    let app = find_child(&lines, &app_id.to_string(), apps.0 + 1, apps.1)?;
-    (app.0 + 1..app.1).find_map(|index| {
-        let line = lines[index].trim();
-        (line.starts_with("\"LaunchOptions\""))
-            .then(|| quoted(line).get(1).map(|value| unescape_vdf(value)))
-            .flatten()
-    })
+    let path = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"];
+    let apps = path.iter().try_fold((0, lines.len()), |(from, to), key| {
+        find_child(&lines, key, from, to).map(|(header, end)| (header + 1, end))
+    });
+    let Some((from, to)) = apps else {
+        return HashMap::new();
+    };
+    let mut found = HashMap::new();
+    let (mut depth, mut app) = (0, None);
+    for line in lines[from..to].iter().map(|line| line.trim()) {
+        match line {
+            "{" => depth += 1,
+            "}" => depth -= 1,
+            _ if depth == 1 => app = quoted(line).first().and_then(|id| id.parse().ok()),
+            _ if line.starts_with("\"LaunchOptions\"") => {
+                if let (Some(app), Some(value)) = (app, quoted(line).get(1)) {
+                    found.entry(app).or_insert_with(|| unescape_vdf(value));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// Sets or clears a game's launch options in a localconfig.vdf text.
@@ -2260,6 +2272,10 @@ mod tests {
         assert_eq!(default_tool(root.path()).as_deref(), Some("GE-Proton11-14"));
         write(|files| set_game_tool(files, root.path(), 0, None));
         assert_eq!(default_tool(root.path()), None);
+    }
+
+    fn launch_options_text(text: &str, app_id: u32) -> Option<String> {
+        launch_options(text).remove(&app_id)
     }
 
     const LOCALCONFIG: &str = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"100\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid -fullscreen\"\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1700000000\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";

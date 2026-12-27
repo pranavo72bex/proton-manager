@@ -8,3 +8,5 @@ round,date,change,size_mb,ram_mb,cpu_ms,start_ms
 6,2026-12-27,Optimize across crates at link time,48.1,154,1.11,3.9
 7,2026-12-27,Say when a download reconnects,48.1,154,1.08,4.1
 8,2026-12-27,"Quiet controller loop, shared game checks and clearer errors",48.1,152,0.38,4.0
+9,2026-12-27,Read launch options once and keep the OptiScaler archive,48.1,153,0.38,4.0
+10,2026-12-27,Handle linked game folders in backup and reset,48.1,152,0.45,4.0

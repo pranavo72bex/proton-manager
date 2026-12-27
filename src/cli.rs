@@ -28,7 +28,7 @@ Without a command, the window opens.
   uninstall FOLDER       remove an installed version
   update [TOOL]          update every installed tool, or one
   cache                  where the release lists are kept, and their size
-  cache clear            remove release lists and unfinished downloads
+  cache clear            remove release lists and kept or unfinished downloads
   help                   this text
 
   --json                 with launchers, list, tools, search, outdated and

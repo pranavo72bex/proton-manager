@@ -561,7 +561,7 @@ impl Manager {
         self.notice = None;
         let work = cx.background_spawn(async move {
             match release {
-                Some(release) if !remove => optiscaler::download(&release, &net, progress)
+                Some(release) if !remove => optiscaler::download(&release, &net, &progress)
                     .and_then(|archive| optiscaler::install(&folder, dll, &release.version, archive)),
                 _ => optiscaler::remove(&folder),
             }

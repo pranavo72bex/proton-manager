@@ -14,7 +14,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::proton::{Metered, Net, Progress, Result, agent, download_url, save};
+use crate::{
+    download,
+    proton::{Net, Progress, Result, agent, cache_dir, save},
+};
 
 const RELEASE: &str = "https://api.github.com/repos/optiscaler/OptiScaler/releases/latest";
 const STATE: &str = ".proton-manager-optiscaler";
@@ -58,15 +61,29 @@ fn find_release(release: &serde_json::Value) -> Option<Release> {
     })
 }
 
-/// Downloads a release to a file without a name, and checks it.
-// shortcut: downloads the 70 MB again for each game, keep it in the cache folder if that is ever slow.
-pub fn download(release: &Release, net: &Net, progress: Arc<Progress>) -> Result<fs::File> {
-    let body = agent(net).get(download_url(&release.url, net.mirror.as_deref())).call()?.into_body();
-    progress.start(0, body.content_length().unwrap_or(0));
-    let mut file = tempfile::tempfile()?;
-    let sum = copy(&mut Metered::new(body.into_reader(), progress, net.limit_kb), &mut file)?;
-    if sum != release.sha256 {
-        return Err("the OptiScaler download does not match its checksum".into());
+/// The release's archive, checked. The newest one stays in the cache folder for the next game.
+pub fn download(release: &Release, net: &Net, progress: &Arc<Progress>) -> Result<fs::File> {
+    let kept = cache_dir().ok_or("no home folder")?.join("optiscaler.7z");
+    keep(&kept, &release.sha256, || download::fetch(&release.url, Some(&release.sha256), net, progress))
+}
+
+fn keep(kept: &Path, sha256: &str, fetch: impl FnOnce() -> Result<fs::File>) -> Result<fs::File> {
+    if let Ok(mut file) = fs::File::open(kept)
+        && copy(&mut file, &mut io::sink()).is_ok_and(|sum| sum == sha256)
+    {
+        file.rewind()?;
+        return Ok(file);
+    }
+    let mut file = fetch()?;
+    let save = |file: &mut fs::File| -> Result<()> {
+        let mut new = tempfile::NamedTempFile::new_in(kept.parent().ok_or("no folder")?)?;
+        io::copy(file, &mut new)?;
+        new.persist(kept)?;
+        Ok(())
+    };
+    // Without the copy, the next game only downloads it again.
+    if let Err(e) = save(&mut file) {
+        crate::log::note(e);
     }
     file.rewind()?;
     Ok(file)
@@ -419,7 +436,7 @@ mod tests {
     fn installs_the_newest_release() {
         let net = Net::default();
         let release = latest(&net).unwrap();
-        let archive = download(&release, &net, Arc::default()).unwrap();
+        let archive = download(&release, &net, &Arc::default()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         install(dir.path(), "dxgi", &release.version, archive).unwrap();
         for name in ["dxgi.dll", "OptiScaler.ini", "libxess.dll"] {
@@ -428,6 +445,30 @@ mod tests {
         assert!(!dir.path().join("OptiScaler.dll").exists());
         remove(dir.path()).unwrap();
         assert!(names(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_second_game_uses_the_kept_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("optiscaler.7z");
+        let sum = |text: &str| copy(&mut text.as_bytes(), &mut io::sink()).unwrap();
+        let fetch = |text: &'static str| {
+            move || {
+                let mut file = tempfile::tempfile()?;
+                file.write_all(text.as_bytes())?;
+                file.rewind()?;
+                Ok(file)
+            }
+        };
+        let read = |file: Result<fs::File>| io::read_to_string(file.unwrap()).unwrap();
+        assert_eq!(read(keep(&kept, &sum("one"), fetch("one"))), "one");
+        assert_eq!(read(keep(&kept, &sum("one"), || Err("asked again".into()))), "one");
+        // A newer release, or a damaged copy, takes its place.
+        assert_eq!(read(keep(&kept, &sum("two"), fetch("two"))), "two");
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "two");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        // A folder that cannot be written does not stop the install.
+        assert_eq!(read(keep(&dir.path().join("none/a.7z"), &sum("two"), fetch("two"))), "two");
     }
 
     #[test]
