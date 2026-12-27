@@ -2,7 +2,9 @@
 
 use std::{
     collections::HashSet,
+    ffi::OsStr,
     fs,
+    os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -113,7 +115,7 @@ pub fn restore(backup: &Path, prefix: &Path) -> Result<()> {
     let old = staging.path().join("old");
     let replaces = target.symlink_metadata().is_ok();
     if replaces {
-        if !is_prefix(&target) {
+        if !is_prefix(&target) && fs::read_dir(&target)?.next().is_some() {
             return Err("not a prefix".into());
         }
         fs::rename(&target, &old)?;
@@ -149,6 +151,10 @@ fn pack(prefix: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
     archive.append_dir_all(prefix.file_name().ok_or("no folder")?, prefix)?;
     archive.into_inner()?.finish()?;
     file.as_file().sync_all()?;
+    // The game can have started and changed files while they were packed.
+    if in_use(prefix) {
+        return Err("the game is running".into());
+    }
     let path = dir.join(name);
     file.persist_noclobber(&path)?;
     Ok(path)
@@ -156,8 +162,9 @@ fn pack(prefix: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
 
 /// True when a program of the user runs in this prefix.
 pub fn in_use(prefix: &Path) -> bool {
-    let path = prefix.as_os_str().as_encoded_bytes();
-    let matches = |value: &[u8]| value.strip_prefix(path).is_some_and(|rest| matches!(rest, [] | [b'/', ..]));
+    // The launcher can name the prefix by a link that leads to it.
+    let prefix = real(prefix);
+    let matches = |value: &[u8]| real(Path::new(OsStr::from_bytes(value))).starts_with(&prefix);
     fs::read_dir("/proc").into_iter().flatten().flatten().any(|entry| {
         fs::read(entry.path().join("environ")).is_ok_and(|text| {
             text.split(|byte| *byte == 0).any(|word| {
@@ -175,7 +182,13 @@ pub fn reset(prefix: &Path) -> Result<()> {
     if in_use(prefix) {
         return Err("the game is running".into());
     }
-    Ok(fs::remove_dir_all(prefix)?)
+    let target = real(prefix);
+    fs::remove_dir_all(&target)?;
+    // A link to another drive needs a folder to lead to, or the launcher cannot make the new prefix.
+    if prefix.is_symlink() {
+        fs::create_dir(&target)?;
+    }
+    Ok(())
 }
 
 /// The prefixes of Steam games that are not installed any more.
@@ -308,6 +321,31 @@ mod tests {
         assert_eq!(fs::read_to_string(&save).unwrap(), "level 4");
         assert!(restore(&backup.path, &dir.path().join("8")).is_err(), "the prefix of another game");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "left files behind");
+    }
+
+    #[test]
+    fn a_linked_prefix_is_the_folder_it_leads_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let (drive, link) = (dir.path().join("drive/7"), dir.path().join("7"));
+        fs::create_dir_all(drive.join("pfx/drive_c")).unwrap();
+        fs::write(drive.join("pfx/drive_c/save"), "level 3").unwrap();
+        std::os::unix::fs::symlink(&drive, &link).unwrap();
+        let backup = pack(&link, &dir.path().join("backups"), "a.tar.gz").unwrap();
+
+        // The game can name either path.
+        for (named, asked) in [(&link, &drive), (&drive, &link)] {
+            let mut game = Command::new("sleep").arg("60").env("WINEPREFIX", named.join("pfx/")).spawn().unwrap();
+            let refused = (in_use(asked), reset(asked).is_err());
+            game.kill().unwrap();
+            game.wait().unwrap();
+            assert_eq!(refused, (true, true));
+        }
+
+        reset(&link).unwrap();
+        assert_eq!(fs::read_dir(&link).unwrap().count(), 0, "the link must stay usable, and the files must go");
+        restore(&backup, &link).unwrap();
+        assert_eq!(fs::read_to_string(drive.join("pfx/drive_c/save")).unwrap(), "level 3");
+        assert!(link.is_symlink());
     }
 
     #[test]
