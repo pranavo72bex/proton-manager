@@ -36,6 +36,7 @@ Needs Ubuntu 22.04, Debian 12, or any system with glibc 2.35 or newer.
 - **Decky plugin:** it no longer waits for the AppImage to clean up after each command.
 - **Faster with large libraries:** launch options are read once, and the OptiScaler download is kept for the next game.
 - **Small screens:** the **Save** button stays in view when the window is low.
+- **New icon.**
 
 <details>
 <summary><strong>Check your download</strong></summary>
