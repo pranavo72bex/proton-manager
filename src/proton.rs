@@ -1865,6 +1865,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn finds_the_checksum_of_an_archive() {
         let (a, b) = ("A".repeat(64), "b".repeat(64));
         let list = format!("{a}  other.tar.gz\n{b} *./GE.tar.gz\nnot a line\n");
@@ -2096,6 +2097,7 @@ mod tests {
 
     /// A preview release is listed when the project says its notes hold the version.
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn a_bare_version_tag_is_listed_by_its_folder() {
         let provider = catalog::provider("luxtorpeda").unwrap();
         let text = r#"[{"tag_name":"v78.0.0","assets":[
@@ -2104,6 +2106,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn lists_cachyos_previews() {
         let cachy = proton_core::provider("proton-cachyos").unwrap();
         let releases = release_json(
@@ -2233,6 +2236,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn caches_release_lists_and_reads_the_default_tool() {
         let cache = tempfile::tempdir().unwrap();
         let ge = proton_core::provider("proton-ge").unwrap();
@@ -2313,6 +2317,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn a_preview_release_is_marked_as_preview() {
         let cachy = proton_core::provider("proton-cachyos").unwrap();
         let releases = release_json(
@@ -2331,6 +2336,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn reads_gitlab_releases_and_zst_archives() {
         let provider = proton_core::provider("dxvk-gplasync-ph42on").unwrap();
         let text = r#"[{"tag_name":"v2.7.1-1","description":null,"assets":{"count":1,"links":[
@@ -2449,6 +2455,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_arch = "aarch64", ignore = "its sample archives are for x86-64")]
     fn workflow_builds_become_versions() {
         let run = |number: u64, event: &str, branch: &str| {
             format!(r#"{{"id":{number}0,"run_number":{number},"head_sha":"abc","head_branch":"{branch}","event":"{event}","conclusion":"success"}}"#)

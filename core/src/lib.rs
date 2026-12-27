@@ -747,9 +747,8 @@ pub fn release_name(provider: &Provider, tag: &str, body: &str, preview: bool) -
 }
 
 /// The variant installed when the user picks nothing: the default one for this
-/// machine, or the only one this machine can run.
-pub fn select_variant(provider: &Provider) -> Option<&'static VariantSpec> {
-    let arch = host_arch();
+/// kind of machine, or the only one it can run.
+pub fn select_variant(provider: &Provider, arch: Arch) -> Option<&'static VariantSpec> {
     let for_machine = || provider.variants.iter().filter(move |variant| variant.arch == arch);
     for_machine()
         .clone()
@@ -775,7 +774,12 @@ fn find_asset<'a>(
 }
 
 /// Turns one release into a tool, or rejects it the way the reference does.
-pub fn compose(
+pub fn compose(provider: &'static Provider, tag: &str, body: &str, preview: bool, assets: &[Asset]) -> Option<Tool> {
+    compose_for(host_arch(), provider, tag, body, preview, assets)
+}
+
+fn compose_for(
+    arch: Arch,
     provider: &'static Provider,
     tag: &str,
     body: &str,
@@ -786,7 +790,7 @@ pub fn compose(
         return None;
     }
     let name = release_name(provider, tag, body, preview)?;
-    let spec = select_variant(provider)?;
+    let spec = select_variant(provider, arch)?;
     let asset = find_asset(provider, spec, &name, tag, assets).or_else(|| {
         // Some projects publish one archive that holds every variant.
         (provider.single_archive && assets.len() == 1).then(|| &assets[0])
@@ -944,7 +948,8 @@ mod tests {
     fn cachyos_previews_take_their_version_from_the_notes() {
         let cachy = provider("proton-cachyos").unwrap();
         let body = "Some notes\nVersion: cachyos-11.0-20261205-base-16-g7c7eb35b\r\nMore notes";
-        let tool = compose(
+        let tool = compose_for(
+            Arch::X86_64,
             cachy,
             "cachyos-11.0-20261205-base-16-g7c7eb35b",
             body,
@@ -972,7 +977,8 @@ mod tests {
     #[test]
     fn a_tag_archive_project_matches_its_tag() {
         let rtsp = provider("proton-ge-rtsp").unwrap();
-        let tool = compose(
+        let tool = compose_for(
+            Arch::X86_64,
             rtsp,
             "GE-Proton10-1",
             "",
@@ -988,7 +994,7 @@ mod tests {
     #[test]
     fn one_archive_projects_accept_the_only_file() {
         let em = provider("proton-em").unwrap();
-        let tool = compose(em, "11.0-1", "", false, &assets(&["proton-11.0-1.tar.gz", "proton-11.0-1.tar.gz.sha512"])).unwrap();
+        let tool = compose_for(Arch::X86_64, em, "11.0-1", "", false, &assets(&["proton-11.0-1.tar.gz", "proton-11.0-1.tar.gz.sha512"])).unwrap();
         assert_eq!(tool.folder, "11.0-1");
         assert_eq!(tool.url, "url/proton-11.0-1.tar.gz");
     }
@@ -996,7 +1002,8 @@ mod tests {
     #[test]
     fn titles_with_their_own_folder_keep_the_space() {
         let luxtorpeda = provider("luxtorpeda").unwrap();
-        let tool = compose(
+        let tool = compose_for(
+            Arch::X86_64,
             luxtorpeda,
             "v0.3.1",
             "",
@@ -1014,8 +1021,8 @@ mod tests {
         assert!(!eligible(wineland, "proton-11.0-beta-1"));
         assert!(eligible(wineland, "proton-11.0-1"));
         let hevc = provider("proton-hevc").unwrap();
-        assert!(compose(hevc, "1.0", "", false, &assets(&["1.0.tar.gz"])).is_some());
-        assert!(compose(hevc, "1.0", "", false, &assets(&["other.tar.gz"])).is_none());
+        assert!(compose_for(Arch::X86_64, hevc, "1.0", "", false, &assets(&["1.0.tar.gz"])).is_some());
+        assert!(compose_for(Arch::X86_64, hevc, "1.0", "", false, &assets(&["other.tar.gz"])).is_none());
     }
 
     #[test]
@@ -1048,7 +1055,8 @@ mod tests {
     #[test]
     fn rosemary_uses_the_steam_tool_archive_and_folder() {
         let rosemary = provider("rosemary").unwrap();
-        let tool = compose(
+        let tool = compose_for(
+            Arch::X86_64,
             rosemary,
             "v1.2.3",
             "",

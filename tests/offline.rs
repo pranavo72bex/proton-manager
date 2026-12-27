@@ -79,9 +79,11 @@ impl Computer {
             .iter()
             .map(|(tag, file)| {
                 let url = format!("http://127.0.0.1:{}/{file}", self.port);
+                let arm = cfg!(target_arch = "aarch64") && tag.starts_with("GE-Proton");
+                let name = if arm { file.replace(".tar.gz", "-aarch64.tar.gz") } else { file.to_string() };
                 serde_json::json!({
                     "tag_name": tag,
-                    "assets": [{ "name": file, "size": 1, "browser_download_url": url }],
+                    "assets": [{ "name": name, "size": 1, "browser_download_url": url }],
                 })
             })
             .collect();
@@ -267,6 +269,10 @@ fn installs_into_the_folder_each_launcher_reads() {
         ("bottles", "wine-vanilla", ".local/share/bottles/runners/kron4ek-wine-11.23-amd64/bin/wine"),
         ("bottles", "dxvk-doitsujin", ".local/share/bottles/dxvk/dxvk-3.2/x64/d3d11.dll"),
     ] {
+        // The other two only have builds for x86-64.
+        if cfg!(target_arch = "aarch64") && tool != "proton-ge" {
+            continue;
+        }
         computer.run(&["--launcher", launcher, "install", tool]).unwrap();
         assert!(computer.path(file).is_file(), "{launcher} {tool}");
         let path = computer.path(file);
