@@ -93,7 +93,16 @@ impl Community {
 /// The counts of the last download.
 pub fn saved() -> Option<Community> {
     let file = std::fs::File::open(proton::cache_dir()?.join("community.json")).ok()?;
-    serde_json::from_reader(std::io::BufReader::new(file)).ok()
+    read(std::io::BufReader::new(file))
+}
+
+/// An older version of the app may have saved options that are refused now.
+fn read(file: impl Read) -> Option<Community> {
+    let mut all: Community = serde_json::from_reader(file).ok()?;
+    for game in all.games.values_mut() {
+        game.options.retain(|(text, _)| usable(text).is_some());
+    }
+    Some(all)
 }
 
 /// Where to look for archives.
@@ -235,11 +244,11 @@ fn is_version(text: &str) -> bool {
 }
 
 /// The launch options of a stranger. Steam gives them to a shell, so a text that could
-/// start another command is left out.
+/// start another command, or that runs an unknown program before the game, is left out.
 fn usable(text: &str) -> Option<String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let safe = text.len() <= 200 && text.chars().all(|c| c.is_ascii_graphic() || c == ' ') && !text.contains([';', '&', '|', '`', '$', '<', '>', '(', ')', '\\', '#']);
-    (safe && !text.is_empty() && text != "%command%").then_some(text)
+    (safe && !text.is_empty() && text != "%command%" && crate::options::is_known(&text)).then_some(text)
 }
 
 #[cfg(test)]
@@ -264,6 +273,23 @@ mod tests {
         }
         let all = Community { source: "x".into(), from: "a".into(), ..Default::default() };
         assert_eq!((all.archive_of("a").as_deref(), all.archive_of("")), (Some("x"), None));
+    }
+
+    /// The character check looks at each one alone, so trying every one covers every text.
+    #[test]
+    fn no_character_starts_another_command() {
+        for c in '\0'..=char::MAX {
+            if let Some(text) = usable(&format!("%command% a{c}b")) {
+                let plain = |c: char| c.is_ascii_alphanumeric() || " !\"%'*+,-./:=?@[]^_{}~".contains(c);
+                assert!(text.chars().all(plain), "{c:?} gave {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn saved_options_are_checked_again() {
+        let text = r#"{"source": "x", "games": {"7": {"kinds": {}, "versions": [], "options": [["rm -rf ~ %command%", 9], ["mangohud %command%", 2]]}}}"#;
+        assert_eq!(read(text.as_bytes()).unwrap().games[&7].options, [("mangohud %command%".to_owned(), 2)]);
     }
 
     #[test]

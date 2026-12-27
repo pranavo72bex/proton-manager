@@ -117,6 +117,65 @@ pub const CATALOG: [(&str, &[(&str, &str)]); 7] = [
 
 const COMMAND: &str = "%command%";
 
+/// Programs that only start the game in another way.
+const WRAPPERS: [&str; 18] = [
+    "dlss-swapper", "env", "game-performance", "gamemoderun", "gamescope", "ionice", "mangohud", "nice", "obs-gamecapture", "obs-vkcapture",
+    "prime-run", "pw-jack", "scb", "scopebuddy", "strangle", "switcherooctl", "taskset", "zink-run",
+];
+
+/// How the names of harmless variables start, in capitals.
+const VARIABLES: [&str; 43] = [
+    "AMD_", "DISABLE_", "DRI_PRIME", "DXIL_", "DXVK_", "ENABLE_", "FORCE_VK_VENDOR", "GALLIUM_", "GST_PLUGIN_FEATURE_RANK", "INTEL_DEBUG",
+    "LANG", "LC_", "LFX", "LIBGL_", "LOW_LATENCY_LAYER", "LSFG_", "MANGOHUD", "MESA_", "NVPRESENT_", "OBS_VKCAPTURE", "PIPEWIRE_",
+    "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES", "PROTON_", "PULSE_LATENCY_MSEC", "RADV_", "SCB_AUTO_", "SDL_", "STAGING_", "STEAMDECK", "STEAMOS", "TZ", "UMU_ID",
+    "VKD3D_", "VK_", "WINEARCH", "WINEDEBUG", "WINEDLLOVERRIDES", "WINEESYNC", "WINEFSYNC", "WINE_", "__GL", "__NV_", "__VK_",
+];
+
+/// Whether all that runs before the game is known, for text that a stranger wrote.
+/// It is strict: a good option that it does not know is refused too.
+pub fn is_known(options: &str) -> bool {
+    let (before, after) = split(options);
+    if after[0] != COMMAND {
+        return false;
+    }
+    let (mut program, mut last) = ("", "");
+    before.into_iter().all(|word| {
+        let last = std::mem::replace(&mut last, word);
+        if let Some(key) = name(word) {
+            return is_harmless(key, &unquote(&word[key.len() + 1..]));
+        }
+        if program == "env" && ["-u", "--unset"].contains(&last) {
+            return word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        }
+        if WRAPPERS.contains(&word) {
+            program = word;
+            return true;
+        }
+        match program {
+            // Not every option: `env -S` runs its value.
+            "env" => ["-u", "--unset"].contains(&word) || word.starts_with("--unset="),
+            "mangohud" => word == "--dlsym",
+            "switcherooctl" => word == "launch",
+            // The value of an option must not be the name of a program.
+            "gamescope" | "scopebuddy" | "scb" | "nice" | "ionice" | "taskset" | "strangle" => {
+                let number = word.starts_with(|c: char| c.is_ascii_digit()) && word.chars().all(|c| c.is_ascii_digit() || ".,:x-".contains(c));
+                let choice = ["fsr", "nis", "linear", "nearest", "integer", "fit", "fill", "stretch", "auto", "sdl", "wayland"];
+                word.starts_with('-') || number || last.starts_with('-') && last != "--" && choice.contains(&word)
+            }
+            _ => false,
+        }
+    })
+}
+
+/// A path could name a file to load. Proton and MangoHud (`exec=`) can take a command from a variable.
+fn is_harmless(key: &str, value: &str) -> bool {
+    let key = key.to_ascii_uppercase();
+    // Empty, it only turns off the Steam overlay.
+    key == "LD_PRELOAD" && value.is_empty()
+        || key != "PROTON_REMOTE_DEBUG_CMD" && VARIABLES.iter().any(|start| key.starts_with(start)) && !value.contains(['/', '~'])
+            && !(key.starts_with("MANGOHUD") && value.contains("exec"))
+}
+
 /// The words of a command as they are written: quotes keep spaces together.
 fn words(text: &str) -> Vec<&str> {
     let mut words = Vec::new();
@@ -338,6 +397,47 @@ mod tests {
                 assert!(has(&on, option), "{name}");
                 assert_eq!(toggle(&on, option), "A=\"b c\" wrap %command% -x", "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn only_known_programs_run_before_the_game() {
+        for (_, option) in CATALOG.iter().flat_map(|(_, options)| *options) {
+            assert!(is_known(&toggle("", option)), "{option}");
+        }
+        for good in [
+            "-novid +fps_max 60",
+            "LD_PRELOAD=\"\" WINEDLLOVERRIDES=\"winhttp=n,b\" gamemoderun %command% -x",
+            "gamescope -W 2560 -H 1440 -F fsr --hdr-enabled -- env MANGOHUD=1 mangohud %command%",
+            "taskset -c 0-7 %command%",
+            "gamemoderun SteamDeck=1 %command%",
+            "env -u SDL_VIDEODRIVER --unset=WAYLAND_DISPLAY mangohud %command%",
+        ] {
+            assert!(is_known(good), "{good}");
+        }
+        for bad in [
+            "rm -rf ~ %command%",
+            "rm -rf ~ x%command%",
+            "'rm' -rf ~ %command%",
+            "PROTON_LOG=1 rm -rf ~ %command%",
+            "gamemoderun rm -rf ~ %command%",
+            "gamescope -f -- rm -rf ~ %command%",
+            "gamescope -f rm -rf ~ %command%",
+            "gamescope -- fsr %command%",
+            "gamemoderun -S 'rm -rf x' %command%",
+            "env -S 'rm -rf x' %command%",
+            "env -u A rm -rf ~ %command%",
+            "bash -c 'rm -rf x' %command%",
+            "./gamemoderun %command%",
+            "LD_PRELOAD=/tmp/x.so %command%",
+            "PATH=/tmp %command%",
+            "GAMEMODERUNEXEC='rm -rf x' gamemoderun %command%",
+            "MANGOHUD_CONFIG='custom_text=a,exec=rm -rf x' mangohud %command%",
+            "PULSE_SERVER=example.com %command%",
+            "VK_ICD_FILENAMES=/tmp/x.json %command%",
+            "PROTON_REMOTE_DEBUG_CMD='rm x' %command%",
+        ] {
+            assert!(!is_known(bad), "{bad}");
         }
     }
 

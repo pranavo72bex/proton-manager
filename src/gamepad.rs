@@ -22,7 +22,8 @@ pub enum Press {
 }
 
 const O_NONBLOCK: i32 = 0o4000;
-const SCAN_TIME: Duration = Duration::from_secs(2);
+/// How often to look for a new controller.
+pub const SCAN_TIME: Duration = Duration::from_secs(2);
 const HOLD_TIME: Duration = Duration::from_millis(400);
 const REPEAT_TIME: Duration = Duration::from_millis(110);
 const ECHO_TIME: Duration = Duration::from_millis(150);
@@ -215,6 +216,28 @@ mod tests {
         pad.read(event(2, 0, 0), now);
         pad.read(event(2, 4, 32767), now);
         assert!(matches!(pad.hold(now)[..], [Press::Scroll(down)] if down > 0.9));
+    }
+
+    /// Every kind and number with the values at the edges, then every value of every axis.
+    #[test]
+    fn no_event_panics() {
+        let (mut pad, now) = (Pad::default(), Instant::now());
+        for kind in 0..=u8::MAX {
+            for number in 0..=u8::MAX {
+                for value in [i16::MIN, -1, 0, 1, i16::MAX] {
+                    pad.read(event(kind, number, value), now);
+                    pad.hold(now + HOLD_TIME);
+                }
+            }
+        }
+        for number in 0..8 {
+            for kind in [0x82, 2] {
+                for value in i16::MIN..=i16::MAX {
+                    pad.read(event(kind, number, value), now);
+                    pad.hold(now + HOLD_TIME);
+                }
+            }
+        }
     }
 
     #[test]

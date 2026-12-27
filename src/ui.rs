@@ -8,7 +8,7 @@ use std::{
 
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, IntoElement, Keystroke, PathPromptOptions, PlatformInput,
-    Render, Rgba, SharedString, Stateful, Window, WindowBounds, div, point, prelude::*, px, relative, svg, uniform_list,
+    Render, Rgba, SharedString, Stateful, Task, Window, WindowBounds, div, point, prelude::*, px, relative, svg, uniform_list,
 };
 use gpui_component::{
     FocusTrapElement, TitleBar,
@@ -22,7 +22,7 @@ use crate::{
     catalog, cleanup,
     compat::{self, AntiCheat},
     folders,
-    gamepad::{Echo, Pads, Press},
+    gamepad::{Echo, Pads, Press, SCAN_TIME},
     help::{self, Setup},
     history,
     i18n::{self, LANGUAGES, t},
@@ -315,15 +315,17 @@ const AUTO_UPDATE_TIME: Duration = Duration::from_secs(60 * 60);
 const GAME_START_TIME: Duration = Duration::from_secs(60);
 
 /// Runs a program on its own, so it outlives this app and leaves no zombie.
-fn run(command: &[impl AsRef<std::ffi::OsStr>]) {
+fn run(command: &[impl AsRef<std::ffi::OsStr>]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     let mut process = std::process::Command::new(&command[0]);
-    process
+    let mut child = process
         .args(&command[1..])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .process_group(0);
-    std::thread::spawn(move || process.status());
+        .process_group(0)
+        .spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 pub struct Manager {
@@ -415,6 +417,7 @@ pub struct Manager {
     counting: Option<Arc<Progress>>,
     scaler: Option<optiscaler::Release>,
     window_active: bool,
+    gamepads: Task<()>,
     resized: bool,
     /// When a game was started from here; the controller belongs to it from then on.
     playing: Option<Instant>,
@@ -569,7 +572,10 @@ impl Manager {
                 this.read_installed(cx);
                 this.read_games();
                 this.read_badges(cx);
+                this.gamepads = Self::read_gamepads(window, cx);
                 cx.notify();
+            } else {
+                this.gamepads = Task::ready(());
             }
         })
         .detach();
@@ -657,6 +663,7 @@ impl Manager {
             counting: None,
             scaler: None,
             window_active: true,
+            gamepads: Task::ready(()),
             resized: false,
             playing: None,
             system: System::default(),
@@ -677,7 +684,7 @@ impl Manager {
         if this.settings.check_updates_on_start {
             this.check_app(cx);
         }
-        Self::watch_gamepads(window, cx);
+        this.watch_gamepads(window, cx);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(AUTO_UPDATE_TIME).await;
@@ -695,7 +702,7 @@ impl Manager {
         this
     }
 
-    fn watch_gamepads(window: &mut Window, cx: &mut Context<Self>) {
+    fn watch_gamepads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let manager = cx.weak_entity();
         cx.intercept_keystrokes(move |event, _, cx| {
             let press = match event.keystroke.key.as_str() {
@@ -709,33 +716,35 @@ impl Manager {
             }
         })
         .detach();
+        self.gamepads = Self::read_gamepads(window, cx);
+    }
+
+    /// Runs only while the window is active. Dropping it closes the devices, so nothing of a game's input is read here.
+    fn read_gamepads(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
-            let (mut pads, mut active) = (Pads::default(), true);
+            let mut pads = Pads::default();
             loop {
-                let wait = if active && pads.connected() { 16 } else { 500 };
-                cx.background_executor().timer(Duration::from_millis(wait)).await;
                 // A game that never opened its window must not keep the controller for ever.
-                let reads = |this: &Self, _: &App| this.window_active && this.playing.is_none_or(|start| start.elapsed() > GAME_START_TIME);
-                let Ok(now_active) = this.read_with(cx, reads) else {
+                let reads = |this: &Self, _: &App| this.playing.is_none_or(|start| start.elapsed() > GAME_START_TIME);
+                let Ok(reads) = this.read_with(cx, reads) else {
                     break;
                 };
-                active = now_active;
-                if !active {
-                    // Closes the devices, so nothing of a game's input is read here.
+                if reads {
+                    for press in pads.poll(Instant::now()) {
+                        // The manager must not be borrowed while the window handles a key.
+                        let _ = cx.update(|window, cx| {
+                            if let Some(this) = this.upgrade() {
+                                Self::press(&this, press, window, cx);
+                            }
+                        });
+                    }
+                } else {
                     pads = Pads::default();
-                    continue;
                 }
-                for press in pads.poll(Instant::now()) {
-                    // The manager must not be borrowed while the window handles a key.
-                    let _ = cx.update(|window, cx| {
-                        if let Some(this) = this.upgrade() {
-                            Self::press(&this, press, window, cx);
-                        }
-                    });
-                }
+                let wait = if pads.connected() { Duration::from_millis(16) } else { SCAN_TIME };
+                cx.background_executor().timer(wait).await;
             }
         })
-        .detach();
     }
 
     /// Does what a press on a controller means, mostly by typing the matching key.
@@ -1007,7 +1016,35 @@ impl Manager {
         let text = format!("{}: {why}", t(what));
         log::note(&text);
         let retry = matches!(what, "catalog_failed" | "load_failed" | "saved_list").then_some(Retry::Lists);
+        // Lists load by themselves, so their errors must not cover one the user has not read.
+        let unread = self.notice.as_ref().is_some_and(|notice| notice.error && !matches!(notice.retry, Some(Retry::Lists)));
+        if retry.is_some() && unread {
+            return;
+        }
         self.notice = Some(Notice { error: true, text, next: Some(next_step(what)), retry, ..Default::default() });
+    }
+
+    /// Runs a program and says so when it cannot start.
+    fn start_program(&mut self, command: &[impl AsRef<std::ffi::OsStr>]) -> bool {
+        let result = run(command);
+        if let Err(e) = &result {
+            self.fail("run_failed", format!("{}: {e}", command[0].as_ref().display()));
+        }
+        result.is_ok()
+    }
+
+    /// Steam installs and removes Valve's own versions.
+    fn ask_steam(&mut self, launcher: &Launcher, link: &str, tool: &Entry) {
+        if self.start_program(&[launcher.steam_command(), &[link]].concat()) {
+            self.say(format!("{}: {}", t("sent_to_steam"), tool.name));
+        }
+    }
+
+    fn start_game(&mut self, command: &[impl AsRef<std::ffi::OsStr>], cx: &mut Context<Self>) {
+        if self.start_program(command) {
+            self.game_started(cx);
+        }
+        cx.notify();
     }
 
     fn say(&mut self, text: String) {
@@ -1151,8 +1188,17 @@ impl Manager {
         let Some(launcher) = &self.launcher else {
             return self.problems.clear();
         };
-        let find = |game: &Game| status::problems(launcher, game, self.tool_of(game), &self.installed, &self.tool_names, &self.system);
-        self.problems = self.games.iter().map(|game| (game.app_id, find(game))).collect();
+        // The check reads the tool's files, so games with the same tool and options share one.
+        let mut found: HashMap<_, Vec<Problem>> = HashMap::new();
+        let mut problems = HashMap::new();
+        for game in &self.games {
+            let (tool, set) = (self.tool_of(game), game.launch_options.as_deref().unwrap_or_default());
+            let all = found.entry((tool, set)).or_insert_with(|| {
+                status::problems(launcher, set, tool, &self.installed, &self.tool_names, &self.system)
+            });
+            problems.insert(game.app_id, all.clone());
+        }
+        self.problems = problems;
     }
 
     /// The tool that the game runs with, its own or the default one.
@@ -1301,7 +1347,7 @@ impl Manager {
                 if let Some(steam) = steam
                     && this.reopen_steam.take().is_some()
                 {
-                    run(steam);
+                    this.start_program(steam);
                 }
                 this.save_pending(cx);
                 this.read_installed(cx);
@@ -1368,8 +1414,10 @@ impl Manager {
 
     fn close_steam(&mut self, cx: &mut Context<Self>) {
         if let Some((launcher, _)) = self.pending.iter().find(|(launcher, _)| launcher.kind == Kind::Steam) {
-            run(&[launcher.steam_command(), &["-shutdown"]].concat());
-            self.reopen_steam = Some(Instant::now());
+            let command = [launcher.steam_command(), &["-shutdown"]].concat();
+            if self.start_program(&command) {
+                self.reopen_steam = Some(Instant::now());
+            }
         }
         cx.notify();
     }
@@ -1390,7 +1438,9 @@ impl Manager {
         if offer.tool.is_none() {
             self.offer = None;
         }
-        run(&[steam.steam_command(), &["-shutdown"]].concat());
+        if !self.start_program(&[steam.steam_command(), &["-shutdown"]].concat()) {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             for _ in 0..60 {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -1398,7 +1448,7 @@ impl Manager {
                     // Edits can be saved only while Steam is closed.
                     let closed = this.pending.is_empty() && this.saving.is_empty() && !steam.running();
                     if closed {
-                        run(steam.steam_command());
+                        this.start_program(steam.steam_command());
                     }
                     closed
                 });
@@ -1551,10 +1601,7 @@ impl Manager {
             return;
         };
         match tool.origin {
-            Origin::Steam(id) => {
-                cx.open_url(&format!("steam://install/{id}"));
-                self.say(format!("{}: {}", t("sent_to_steam"), tool.name));
-            }
+            Origin::Steam(id) => self.ask_steam(&launcher, &format!("steam://install/{id}"), &tool),
             Origin::Url(_) | Origin::Release => {
                 self.notice = None;
                 let folder = if let Source::Provider(provider) = tool.source { launcher.dir(provider.category) } else { None };
@@ -1662,7 +1709,8 @@ impl Manager {
         self.read_installed(cx);
         self.start_next(cx);
         if let Some(text) = summary.filter(|_| !self.window_active && self.download.is_none()) {
-            run(&["notify-send", "Proton Manager", &text]);
+            // The notice in the window says the same.
+            run(&["notify-send", "Proton Manager", &text]).ok();
         }
         false
     }
@@ -1732,9 +1780,8 @@ impl Manager {
     }
 
     fn uninstall(&mut self, tool: Entry, cx: &mut Context<Self>) {
-        if let Origin::Steam(id) = tool.origin {
-            cx.open_url(&format!("steam://uninstall/{id}"));
-            self.say(format!("{}: {}", t("sent_to_steam"), tool.name));
+        if let (Origin::Steam(id), Some(launcher)) = (&tool.origin, self.launcher.clone()) {
+            self.ask_steam(&launcher, &format!("steam://uninstall/{id}"), &tool);
             return cx.notify();
         }
         let (Some(launcher), Some(path)) =
@@ -2080,6 +2127,15 @@ impl Manager {
         pill("try-again", t("try_again"), Look::Main, ready, p).when(ready, |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh(true, cx))))
     }
 
+    fn browse_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        pill("browse", t("browse_tools"), Look::Main, true, p).on_click(cx.listener(|this, _, window, cx| {
+            this.picker = None;
+            this.view = View::Tools;
+            this.place = Place::Overview;
+            this.clear_search(window, cx);
+        }))
+    }
+
     /// Why the list of versions is empty, and what helps.
     fn no_tools(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let failed = match self.place {
@@ -2097,11 +2153,7 @@ impl Manager {
         } else if failed {
             (t("empty_failed"), Some(self.try_again_button(p, cx)))
         } else if self.place == Place::Installed {
-            let browse = pill("browse", t("browse_tools"), Look::Main, true, p).on_click(cx.listener(|this, _, _, cx| {
-                this.place = Place::Overview;
-                cx.notify();
-            }));
-            (t("empty_installed"), Some(browse))
+            (t("empty_installed"), Some(self.browse_button(p, cx)))
         } else {
             (t("empty"), None)
         };
@@ -2302,6 +2354,7 @@ impl Manager {
             .flex()
             .items_center()
             .justify_between()
+            .gap_2()
             .h(px(52.))
             .px_2()
             .bg(p.sidebar)
@@ -2560,6 +2613,7 @@ impl Manager {
             div()
                 .flex_none()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .min_h(px(37.))
@@ -2571,52 +2625,60 @@ impl Manager {
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        // Below this width the buttons go under the text.
+                        .min_w(px(280.))
                         .child(notice.text.clone())
                         .children(notice.next.map(|next| div().text_size(px(12.)).text_color(p.muted).child(next))),
                 )
-                .when(!notice.undo.is_empty(), |bar| {
-                    bar.child(pill("undo", t("undo"), Look::Plain, true, p).on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(notice) = this.notice.take() {
-                            this.change_all(notice.undo, Some(t("undone").into()), cx);
-                        }
-                    })))
-                })
-                .when(notice.retry.is_some(), |bar| {
-                    bar.child(pill("try-notice-again", t("try_again"), Look::Main, true, p).on_click(cx.listener(|this, _, _, cx| {
-                        match this.notice.take().and_then(|notice| notice.retry) {
-                            Some(Retry::Download(job)) => {
-                                if !this.queue.iter().any(|other| other.is(Some(&job.launcher), &job.entry)) {
-                                    this.queue.push_back(*job);
-                                }
-                                this.start_next(cx);
-                            }
-                            Some(Retry::Lists) => this.refresh(true, cx),
-                            None => {}
-                        }
-                        cx.notify();
-                    })))
-                })
-                .when(notice.next.is_some(), |bar| {
-                    bar.child(
-                        pill("copy-details", t("copy_details"), Look::Plain, true, p)
-                            .on_click(cx.listener(|this, _, _, cx| this.copy_report(cx))),
-                    )
-                })
                 .child(
                     div()
-                        .id("hide-notice")
-                        .p_1()
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .tab_index(0)
-                        .focus_visible(move |s| s.bg(p.hover))
-                        .hover(move |s| s.bg(p.hover))
-                        .child(icon("icons/close.svg", 16., p.muted))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.notice = None;
-                            cx.notify();
-                        })),
+                        .ml_auto()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .when(!notice.undo.is_empty(), |bar| {
+                            bar.child(pill("undo", t("undo"), Look::Plain, true, p).on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(notice) = this.notice.take() {
+                                    this.change_all(notice.undo, Some(t("undone").into()), cx);
+                                }
+                            })))
+                        })
+                        .when(notice.retry.is_some(), |bar| {
+                            bar.child(pill("try-notice-again", t("try_again"), Look::Main, true, p).on_click(cx.listener(|this, _, _, cx| {
+                                match this.notice.take().and_then(|notice| notice.retry) {
+                                    Some(Retry::Download(job)) => {
+                                        if !this.queue.iter().any(|other| other.is(Some(&job.launcher), &job.entry)) {
+                                            this.queue.push_back(*job);
+                                        }
+                                        this.start_next(cx);
+                                    }
+                                    Some(Retry::Lists) => this.refresh(true, cx),
+                                    None => {}
+                                }
+                                cx.notify();
+                            })))
+                        })
+                        .when(notice.next.is_some(), |bar| {
+                            bar.child(
+                                pill("copy-details", t("copy_details"), Look::Plain, true, p)
+                                    .on_click(cx.listener(|this, _, _, cx| this.copy_report(cx))),
+                            )
+                        })
+                        .child(
+                            div()
+                                .id("hide-notice")
+                                .p_1()
+                                .rounded(px(6.))
+                                .cursor_pointer()
+                                .tab_index(0)
+                                .focus_visible(move |s| s.bg(p.hover))
+                                .hover(move |s| s.bg(p.hover))
+                                .child(icon("icons/close.svg", 16., p.muted))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.notice = None;
+                                    cx.notify();
+                                })),
+                        ),
                 ),
         )
     }
@@ -2912,8 +2974,7 @@ impl Manager {
                             .when(!start.is_empty(), |row| {
                                 row.child(
                                     pill(("play", nth), self.open_label(), Look::Plain, true, p).on_click(cx.listener(move |this, _, _, cx| {
-                                        run(&start);
-                                        this.game_started(cx);
+                                        this.start_game(&start, cx);
                                     })),
                                 )
                             })
@@ -3538,6 +3599,9 @@ impl Manager {
                     .into_any_element(),
             );
         }
+        if picker.options.iter().all(|(_, tool)| tool.is_none()) {
+            rows.push(div().py_6().child(empty_state(t("empty_installed"), Some(self.browse_button(p, cx)), p)).into_any_element());
+        }
         Some(self.panel(t("choose_proton"), picker.name.clone(), rows, p, cx))
     }
 
@@ -4127,8 +4191,11 @@ async fn pick_program(drive: &Path) -> proton::Result<Option<PathBuf>> {
     Ok(Some(path.ok_or("no file on this computer was chosen")?))
 }
 
-/// The speed of a download, and the time left.
+/// The speed of a download and the time left, or that it lost its connection.
 fn rate_text(progress: &Progress) -> Option<String> {
+    if progress.is_retrying() {
+        return Some(t("retrying").into());
+    }
     let (speed, left) = progress.rate()?;
     let speed = format!("{}/s", size_text(speed));
     Some(match left.map(|left| left.as_secs()) {

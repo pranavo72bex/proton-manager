@@ -73,6 +73,7 @@ fn fetch_in(dir: &Path, url: &str, sha256: Option<&str>, net: &Net, progress: &A
         if failures >= TRIES {
             return Err(why.into());
         }
+        progress.retry();
         let until = Instant::now() + Duration::from_secs(1 << (failures - 1));
         while Instant::now() < until && !progress.is_cancelled() {
             thread::sleep(Duration::from_millis(100));
@@ -266,10 +267,30 @@ mod tests {
         let file = fetch_in(dir.path(), &url, Some(SUM), &Net::default(), &progress).unwrap();
         assert_eq!(text(file), "hello world");
         assert_eq!(progress.fraction(), 1.);
+        assert!(!progress.is_retrying());
         let requests = server.join().unwrap();
         assert!(!requests[0].contains("range:"));
         assert!(requests[2].contains("range: bytes=6-") && requests[2].contains("if-range: \"v1\""), "{}", requests[2]);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn says_that_it_tries_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, server) = serve(vec![answer("503 Busy", "", 0, "")]);
+        let progress = Arc::<Progress>::default();
+        let seen = progress.clone();
+        let watch = thread::spawn(move || {
+            server.join().unwrap();
+            let end = Instant::now() + Duration::from_secs(5);
+            while !seen.is_retrying() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
+            seen.cancel();
+            seen.is_retrying()
+        });
+        assert!(fetch_in(dir.path(), &url, None, &Net::default(), &progress).is_err());
+        assert!(watch.join().unwrap());
     }
 
     #[test]

@@ -1474,6 +1474,8 @@ pub struct Progress {
     done: AtomicU64,
     total: AtomicU64,
     cancelled: AtomicBool,
+    /// The connection failed, and another try follows.
+    retrying: AtomicBool,
     /// The project states no checksum for this file.
     unverified: AtomicBool,
     /// When the download began, and how much of it was there; `None` while nothing is downloaded.
@@ -1493,6 +1495,15 @@ impl Progress {
         self.done.store(done, Relaxed);
         self.total.store(total, Relaxed);
         *self.clock() = Some((Instant::now(), done));
+        self.retrying.store(false, Relaxed);
+    }
+
+    pub fn retry(&self) {
+        self.retrying.store(true, Relaxed);
+    }
+
+    pub fn is_retrying(&self) -> bool {
+        self.retrying.load(Relaxed)
     }
 
     fn clock(&self) -> std::sync::MutexGuard<'_, Option<(Instant, u64)>> {

@@ -751,6 +751,7 @@ impl Manager {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().child(match busy {
+                        Some(progress) if progress.is_retrying() => t("retrying").into(),
                         Some(progress) => format!("{} {:.0}%", t("installing"), progress.fraction() * 100.),
                         None => status,
                     }))
@@ -1086,17 +1087,18 @@ impl Manager {
         };
         let buttons = game.map(|game| {
             let id = game.app_id;
-            let play = match game.program {
+            let address = match game.program {
                 _ if self.is_lutris() => format!("lutris:rungameid/{id}"),
                 Some(_) => format!("steam://rungameid/{}", (u64::from(id) << 32) | 0x0200_0000),
                 None => format!("steam://rungameid/{id}"),
             };
+            let steam = self.launcher.as_ref().filter(|_| !self.is_lutris()).map_or(&["xdg-open"][..], Launcher::steam_command);
+            let play: Vec<String> = steam.iter().map(|part| part.to_string()).chain([address]).collect();
             div()
                 .flex()
                 .gap_2()
                 .child(pill("play", self.open_label(), Look::Plain, true, p).on_click(cx.listener(move |this, _, _, cx| {
-                    cx.open_url(&play);
-                    this.game_started(cx);
+                    this.start_game(&play, cx);
                 })))
                 .when(!self.is_lutris() && game.program.is_none(), |row| {
                     let url = format!("https://www.protondb.com/app/{id}");

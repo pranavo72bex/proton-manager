@@ -33,6 +33,11 @@ url = "2"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+
 # The debug data of gpui makes each test program over 1 GB, which takes minutes to write.
 [profile.test]
 strip = "debuginfo"

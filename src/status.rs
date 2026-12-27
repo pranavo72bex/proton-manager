@@ -6,7 +6,7 @@ use crate::{
     folders,
     launcher::{Kind, Launcher},
     options,
-    proton::{self, Game, Installed},
+    proton::{self, Installed},
     system::{Fit, System},
 };
 
@@ -31,10 +31,10 @@ const AGAINST: [(&str, &str); 8] = [
     ("DRI_PRIME=1", "__NV_PRIME_RENDER_OFFLOAD=1"),
 ];
 
-/// `tool` is what the game runs with, and `names` how the launcher calls each installed folder.
+/// `set` is the launch options of the game, `tool` what it runs with, and `names` how the launcher calls each installed folder.
 pub fn problems(
     launcher: &Launcher,
-    game: &Game,
+    set: &str,
     tool: Option<&str>,
     installed: &Installed,
     names: &HashMap<PathBuf, String>,
@@ -51,7 +51,6 @@ pub fn problems(
         }
     }
 
-    let set = game.launch_options.as_deref().unwrap_or_default();
     // A sandbox has its own programs, which cannot be seen from here.
     let sandboxed = launcher.packaging().1 != Some("Native");
     for (label, option) in options::CATALOG.iter().flat_map(|(_, options)| *options).filter(|(_, option)| options::has(set, option)) {
@@ -106,8 +105,7 @@ mod tests {
         let names = HashMap::from([(broken, "Broken".to_owned())]);
         let system = System::default();
         let keys = |name, tool, set: &str| {
-            let game = Game { launch_options: Some(set.into()), ..Game::default() };
-            problems(&steam(name), &game, tool, &installed, &names, &system).iter().map(|p| (p.missing, p.key)).collect::<Vec<_>>()
+            problems(&steam(name), set, tool, &installed, &names, &system).iter().map(|p| (p.missing, p.key)).collect::<Vec<_>>()
         };
         assert_eq!(keys("Steam", None, "-novid"), []);
         assert_eq!(keys("Steam", Some("proton_9"), ""), []);
