@@ -33,6 +33,15 @@ installed, lets you search for a version, and downloads it into the right folder
 
 ## Why Proton Manager
 
+- **Helps when a game won't start.** It records the Proton log, explains the
+  errors it knows, offers a fix where it has one, and goes back to the last
+  version and options that worked.
+- **Keeps your saves safe.** Back up a game's prefix (its Windows files), and
+  restore or reset it later.
+- **Checks your system.** It finds missing Vulkan drivers and other things that
+  often break games, and shows the command that fixes them.
+- **Works in Gaming Mode.** A [Decky plugin](#decky-and-meta-package-manager)
+  finds and installs updates on a Steam Deck without leaving it.
 - **All your versions in one list.** Valve's builds and 27 other sources, side
   by side, with their source and size.
 - **Finds your launchers.** It looks in the usual places: native packages,
