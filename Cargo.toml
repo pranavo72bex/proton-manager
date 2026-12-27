@@ -30,7 +30,7 @@ toml_edit = "0.25.22"
 serde_norway = "0.9.42"
 regex = "1"
 url = "2"
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser"] }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [profile.release]
