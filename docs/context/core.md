@@ -4,5 +4,5 @@ Provider table and archive rules: names, variants and install folders. All in `c
 
 - No UI, file or network code here; the crate has no dependencies. Keep it so.
 - Kani proofs sit at the end of the file. They cover safe folder names, version comparison, escaping,
-  line splitting and archive dates. Keep them passing when you change those functions.
+  line splitting, archive extensions and archive dates. Keep them passing when you change those functions.
 - Quick check without a display: `cargo test -p proton-core`

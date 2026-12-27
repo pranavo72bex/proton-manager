@@ -683,8 +683,10 @@ const EXTENSIONS: [&str; 10] = [
 ];
 
 pub fn archive_extension(name: &str) -> Option<&'static str> {
-    let lower = name.to_ascii_lowercase();
-    EXTENSIONS.iter().copied().find(|extension| lower.ends_with(extension))
+    let name = name.as_bytes();
+    EXTENSIONS.iter().copied().find(|extension| {
+        name.len() >= extension.len() && name[name.len() - extension.len()..].eq_ignore_ascii_case(extension.as_bytes())
+    })
 }
 
 pub fn is_archive(name: &str) -> bool {
@@ -840,7 +842,7 @@ fn month_day_year(text: &str) -> Option<(u32, usize, u32)> {
     let end = text.bytes().position(|byte| byte == b'_')?;
     let (day, year) = (&text[..end], &text[end + 1..]);
     let digits = day.bytes().position(|byte| byte.is_ascii_digit())?;
-    let month = MONTHS.iter().position(|month| day[..digits].starts_with(month))?;
+    let month = MONTHS.iter().position(|month| day[..digits] == **month)?;
     Some((year.parse().ok()?, month, day[digits..].parse().ok()?))
 }
 
@@ -1080,7 +1082,7 @@ mod tests {
                 }
             }
         }
-        for wrong in ["README.md", "reports_x_y.tar.gz", "reports_é1_2026.tar.gz", "reports_sep1é_2026.tar.gz", "reports_1_2026.tar.gz", "reports_sep_.tar.gz"] {
+        for wrong in ["README.md", "reports_x_y.tar.gz", "reports_é1_2026.tar.gz", "reports_sep1é_2026.tar.gz", "reports_1_2026.tar.gz", "reports_sep_.tar.gz", "reports_jane1_2026.tar.gz", "reports_jann1_2026.tar.gz"] {
             assert_eq!(report_date(wrong), None, "{wrong}");
         }
     }
@@ -1220,6 +1222,18 @@ mod proofs {
         let mut bytes = [0; 4];
         let line = any_text(&mut bytes, |_| true);
         assert!(quoted(line).len() <= line.len() / 2);
+    }
+
+    /// A known archive extension is cut off exactly, and the rest stays a prefix.
+    #[kani::proof]
+    #[kani::unwind(13)]
+    fn any_archive_extension_is_known_and_cut_exactly() {
+        let mut bytes = [0; 8];
+        let name = any_text(&mut bytes, |_| true);
+        if let Some(extension) = archive_extension(name) {
+            assert!(EXTENSIONS.contains(&extension));
+            assert_eq!(strip_archive_extension(name), &name[..name.len() - extension.len()]);
+        }
     }
 
     /// No name in the list of archives can stop the app.
