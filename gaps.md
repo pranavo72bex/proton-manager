@@ -66,13 +66,17 @@ graphics driver. With 2000 games in Steam it was 4.4 s until the launch options 
 **RAM, CPU and disk**
 - A connected controller is read every 16 ms while the window is active (`read_gamepads` in `src/ui.rs`). Try waiting
   for its events instead. This needs a real controller to test.
-- Each return to the window reads the launchers, versions and games again on the main thread
-  (`watch_gamepads` in `src/ui.rs`): about 0.1 s with 2000 games in a release build on a fast disk. Time it on a
-  slow disk; if it stalls the window, read in the background.
+- Each return to the window reads the launchers, versions and games again on the main thread: about 20 ms with 200
+  installed games and 100 ms with 2000. Half of the latter is `epic` in `src/launcher.rs`, which looks for the Epic
+  launcher in every Steam prefix. Not worth a background task unless someone reports a stall.
+
+**Dependencies**
+- `zbus` 5.19 (through gpui, not our own code) has a denial-of-service advisory, GHSA-pw6x-mf6v-82h4: another program
+  of the same user can cut the app off from D-Bus. No data is at risk. The fix needs zbus 6.9, so wait for gpui.
 
 **UI**
-- None open. The pages were last checked at the smallest size on 2026-12-27, with the version picker
-  and the launch options; the other dialogs were not.
+- None open. The pages, the version picker, the welcome guide and every tab of the game options were last checked
+  at the smallest size, in Russian, on 2026-12-27; the language and download lists were not.
 
 ## Not planned
 

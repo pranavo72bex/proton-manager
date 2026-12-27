@@ -1193,9 +1193,13 @@ impl Manager {
                             )
                         })
                         // Each page has its own id, so that it opens at its top.
+                        // It shrinks in a low window, so that the buttons below stay in view.
                         .child(
                             div()
                                 .id(("editor-page", editor.page as usize))
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
                                 .child(div().h(px(300.)).min_h_0().overflow_y_scrollbar().child(page.pb_2())),
                         )
                         .when(editor.page == Page::Options, |panel| {
