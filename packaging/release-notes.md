@@ -32,10 +32,10 @@ Needs Ubuntu 22.04, Debian 12, or any system with glibc 2.35 or newer.
 
 ## What’s new
 
-- **More launchers:** Lutris, Heroic, Bottles, WineZGUI, Faugus and Proton-Autogen, next to Steam.
-- **More to install:** Wine, DXVK and VKD3D as well as Proton, with an **Update all** button.
-- **Steam Games:** choose the Proton version and launch options of each game, and see whether it is ready to run.
-- **Command line:** `proton-manager help` lists the commands.
+- **Safer prefixes:** backup, reset and restore now handle a prefix that is a link to another folder without harming that folder.
+- **Decky plugin:** it no longer waits for the AppImage to clean up after each command.
+- **Faster with large libraries:** launch options are read once, and the OptiScaler download is kept for the next game.
+- **Small screens:** the **Save** button stays in view when the window is low.
 
 <details>
 <summary><strong>Check your download</strong></summary>
