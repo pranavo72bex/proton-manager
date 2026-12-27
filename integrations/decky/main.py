@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import decky
@@ -63,15 +64,20 @@ class Plugin:
 
     async def _run(self, *args):
         home = Path(decky.DECKY_USER_HOME)
+        # Files, not pipes: the AppImage's cleanup process keeps a pipe open long after the command ends.
         async with self.lock:
-            self.process = await asyncio.create_subprocess_exec(
-                program(home), "--launcher", "steam", *args,
-                env=environment(home),
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            out, err = await self.process.communicate()
+            with tempfile.TemporaryFile() as out_file, tempfile.TemporaryFile() as err_file:
+                self.process = await asyncio.create_subprocess_exec(
+                    program(home), "--launcher", "steam", *args,
+                    env=environment(home),
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=out_file,
+                    stderr=err_file,
+                )
+                await self.process.wait()
+                out_file.seek(0)
+                err_file.seek(0)
+                out, err = out_file.read(), err_file.read()
         if self.process.returncode:
             lines = err.decode(errors="replace").strip().splitlines()
             raise RuntimeError(lines[-1] if lines else "Proton Manager stopped with an error.")

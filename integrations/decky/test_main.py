@@ -2,6 +2,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ case "$*" in
   "--launcher steam outdated --json") echo '[{"tool": "proton-ge", "installed": "a", "latest": "b"}]' ;;
   "--launcher steam update") echo "$HOME"; echo "libs:$LD_LIBRARY_PATH" ;;
 esac
+[ ! -e "$HOME/linger" ] || /bin/sleep 3 &
 [ ! -e "$HOME/fail" ] || { echo "first" >&2; echo "no network" >&2; exit 1; }
 """
 
@@ -69,6 +71,13 @@ class Backend(unittest.TestCase):
         (self.home / "fail").touch()
         with self.assertRaisesRegex(RuntimeError, "^no network$"):
             self.call("update")
+
+    def test_does_not_wait_for_a_process_the_command_leaves_behind(self):
+        self.add(".local/bin/proton-manager", 100)
+        (self.home / "linger").touch()
+        start = time.monotonic()
+        self.assertEqual(self.call("outdated")[0]["latest"], "b")
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_tells_about_an_update_once(self):
         self.add(".local/bin/proton-manager", 100)
