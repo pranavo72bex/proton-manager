@@ -37,6 +37,7 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 strip = true
 lto = "thin"
 codegen-units = 1
+panic = "abort"
 
 # The debug data of gpui makes each test program over 1 GB, which takes minutes to write.
 [profile.test]

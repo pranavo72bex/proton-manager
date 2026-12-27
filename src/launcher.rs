@@ -275,22 +275,54 @@ pub const EPIC: &str = "drive_c/ProgramData/Epic/EpicGamesLauncher";
 /// The list of games that Epic's Linux program keeps in its folder.
 pub const EPIC_GAMES: &str = "installations.jsonl";
 
+/// Where a prefix sits inside a folder: at the folder itself or in a `pfx` folder of its own.
+#[derive(Clone, Copy)]
+enum Place {
+    Direct,
+    Nested,
+    Both,
+}
+
+impl Place {
+    /// The prefix paths to check for one folder.
+    fn candidates(self, path: PathBuf) -> impl Iterator<Item = PathBuf> {
+        let nested = matches!(self, Self::Nested | Self::Both);
+        let direct = matches!(self, Self::Direct | Self::Both);
+        [nested.then(|| path.join("pfx")), direct.then_some(path)].into_iter().flatten()
+    }
+}
+
 /// Epic's Linux program, and the prefixes that have the Windows one in them, in the places where launchers keep prefixes.
 fn epic(home: &Path, data: &Path, launchers: &[Launcher]) -> Vec<Launcher> {
-    let mut parents = vec![data.join("wineprefixes"), home.join("Games"), home.join("Games/Heroic/Prefixes"), home.join("Faugus")];
-    parents.push(home.join("Games/Heroic/Prefixes/default"));
+    let mut parents = vec![
+        (data.join("wineprefixes"), Place::Both),
+        (home.join("Games"), Place::Both),
+        (home.join("Games/Heroic/Prefixes"), Place::Both),
+        (home.join("Faugus"), Place::Both),
+        (home.join("Games/Heroic/Prefixes/default"), Place::Both),
+    ];
     for launcher in launchers {
         match launcher.kind {
-            Kind::Steam => parents.extend(proton::libraries(&launcher.root).iter().map(|library| library.join("steamapps/compatdata"))),
-            Kind::Bottles => parents.push(launcher.root.join("bottles")),
+            // Steam keeps every prefix in a `pfx` folder, so do not look for one at the entry itself.
+            Kind::Steam => parents.extend(
+                proton::libraries(&launcher.root)
+                    .iter()
+                    .map(|library| (library.join("steamapps/compatdata"), Place::Nested)),
+            ),
+            Kind::Bottles => parents.push((launcher.root.join("bottles"), Place::Both)),
             _ => {}
         }
     }
-    let inside = parents.iter().flat_map(|parent| fs::read_dir(parent).into_iter().flatten().flatten()).map(|entry| entry.path());
-    let mut roots: Vec<PathBuf> = std::iter::once(home.join(".wine"))
+    let inside = parents.iter().flat_map(|(parent, place)| {
+        fs::read_dir(parent)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(move |entry| place.candidates(entry.path()))
+    });
+    let mut roots: Vec<PathBuf> = Place::Direct
+        .candidates(home.join(".wine"))
         .chain(inside)
-        // Proton keeps the prefix in a folder of its own.
-        .flat_map(|path| [path.join("pfx"), path])
         .filter(|prefix| prefix.join(EPIC).is_dir())
         .filter_map(|prefix| fs::canonicalize(prefix).ok())
         .collect();

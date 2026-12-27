@@ -48,8 +48,11 @@ numbers go to `docs/measurements.csv`. Compare only rounds from the same compute
 same build differed by 2 MB of RAM, 0.1 ms of CPU and 0.1 ms of start, and two later runs by 0.2 ms of CPU, so a
 smaller change is noise. Repeat a run whose result surprises you, and remove the row of the bad one.
 
-Of the 155 MB of RAM, about 35 MB is the app's program file and 20 MB its own data. Most of the rest is graphics
+Of the 151 MB of RAM, about 30 MB is the app's program file and 20 MB its own data. Most of the rest is graphics
 drivers, which the app cannot shrink.
+
+The release program stops unwinding on a panic (`panic = "abort"` in `Cargo.toml`), so a panic in any task ends
+the app instead of only that task. This made the program 5.4 MB smaller.
 
 Not in the graph: the CPU time to open the window, and CPU use with a controller connected, as that needs the
 controller. Of the 0.6 s to open, the app's own work is about 0.05 s; the rest is creating the window and the
@@ -67,8 +70,9 @@ graphics driver. With 2000 games in Steam it was 4.4 s until the launch options 
 - A connected controller is read every 16 ms while the window is active (`read_gamepads` in `src/ui.rs`). Try waiting
   for its events instead. This needs a real controller to test.
 - Each return to the window reads the launchers, versions and games again on the main thread: about 20 ms with 200
-  installed games and 100 ms with 2000. Half of the latter is `epic` in `src/launcher.rs`, which looks for the Epic
-  launcher in every Steam prefix. Not worth a background task unless someone reports a stall.
+  installed games and 100 ms with 2000. The `epic` scan in `src/launcher.rs` looks for the Epic launcher in every
+  Steam prefix, now one path per prefix: 5.6 ms less with 2000 prefixes. Not worth a background task unless someone
+  reports a stall.
 
 **Dependencies**
 - `zbus` 5.19 (through gpui, not our own code) has a denial-of-service advisory, GHSA-pw6x-mf6v-82h4: another program
