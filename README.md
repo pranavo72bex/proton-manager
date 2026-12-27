@@ -359,6 +359,11 @@ src/options.rs   the launch options catalog
 src/optiscaler.rs OptiScaler in a game's folder
 src/lsfg.rs      lsfg-vk profiles
 src/tinkergame.rs TinkerGame and SteamTinkerLaunch
+src/catalog.rs   tool sources the user adds
+src/community.rs what worked for other players
+src/profiles.rs  named setups of a game
+src/settings.rs  what the user picks in Settings
+src/log.rs       the app's own log
 src/cli.rs       the command line
 src/theme.rs     colours
 src/i18n.rs      translations (locales/)

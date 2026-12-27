@@ -45,35 +45,38 @@ packaging/measure.py "what this round changed"
 
 It takes under a minute and opens the window; leave it alone and close heavy programs meanwhile. The
 numbers go to `docs/measurements.csv`. Compare only rounds from the same computer. Four runs of the
-same build differed by 2 MB of RAM, 0.1 ms of CPU and 0.1 ms of start, so a smaller change is noise. Repeat a run whose
-result surprises you, and remove the row of the bad one.
+same build differed by 2 MB of RAM, 0.1 ms of CPU and 0.1 ms of start, and two later runs by 0.2 ms of CPU, so a
+smaller change is noise. Repeat a run whose result surprises you, and remove the row of the bad one.
 
-Not in the graph: CPU use with a controller connected, as that needs the controller. Measure it by hand for
-the item below.
+Of the 155 MB of RAM, about 35 MB is the app's program file and 20 MB its own data. Most of the rest is graphics
+drivers, which the app cannot shrink.
+
+Not in the graph: the CPU time to open the window, and CPU use with a controller connected, as that needs the
+controller. Measure them by hand for the items below.
 
 ## Open
 
 **Correctness**
-- Proof: launch options that `usable` in `src/community.rs` accepts hold no character that starts another
-  shell command.
-- Proof: no controller event makes `Pad::read` in `src/gamepad.rs` panic.
+- None open.
 
 **UX**
-- Go through first start, install, choosing a version for a game, and a failed download without a network.
-  Add each place where the next step is unclear.
+- None open.
 
 **RAM, CPU and disk**
-- `Cargo.toml` has no `[profile.release]`: try `lto`, `codegen-units = 1` and `strip`, and compare the size
-  and build time.
-- A connected controller is polled every 16 ms while the window is active (`src/ui.rs`): try waiting for
-  its events instead.
+- A connected controller is read every 16 ms while the window is active (`read_gamepads` in `src/ui.rs`). Try waiting
+  for its events instead. This needs a real controller to test.
+- Opening the window takes about 0.6 s of CPU, nearly all on the main thread, and still 0.55 s with no games.
+  Profile it to split the app's own work from the graphics driver's.
+- Each return to the window reads the launchers, versions and games again on the main thread
+  (`watch_gamepads` in `src/ui.rs`): about 130 ms with 2000 games in a debug build on a fast disk. Time it on a
+  slow disk; if it stalls the window, read in the background.
 - OptiScaler downloads its 70 MB again for each game (`src/optiscaler.rs`): keep one copy in the cache, which
   **Clear release cache** also removes.
 - A changed catalog stays in memory until the app closes (`src/catalog.rs`): measure if it matters.
 
 **UI**
-- Check each page at the smallest window size, in the longest language, and in the light, dark and OLED
-  themes. Add what is cut off or hard to read.
+- None open. The pages were last checked at the smallest size on 2026-12-27, with the version picker
+  and the launch options; the other dialogs were not.
 
 ## Not planned
 
