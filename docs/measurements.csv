@@ -15,3 +15,4 @@ round,date,change,size_mb,ram_mb,cpu_ms,start_ms
 13,2026-12-27,Stop unwinding on panic in release,42.7,151,0.40,4.0
 14,2026-12-27,Match month names exactly in archive dates,42.7,151,0.43,4.1
 15,2026-12-27,Check archive extensions without a copy and prove the rule,42.7,151,0.49,4.0
+16,2026-12-27,Keep copied profile names within the 60-character limit,42.7,151,0.44,4.0

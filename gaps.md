@@ -71,8 +71,9 @@ graphics driver. With 2000 games in Steam it was 4.4 s until the launch options 
   for its events instead. This needs a real controller to test.
 - Each return to the window reads the launchers, versions and games again on the main thread: about 20 ms with 200
   installed games and 100 ms with 2000. The `epic` scan in `src/launcher.rs` looks for the Epic launcher in every
-  Steam prefix, now one path per prefix: 5.6 ms less with 2000 prefixes. Not worth a background task unless someone
-  reports a stall.
+  Steam prefix, now one path per prefix: 5.6 ms less with 2000 prefixes. `find_launchers` also reruns `System::read`
+  (which can run `vulkaninfo` and `lspci`, about 46 ms for `lspci` here) each time. Not worth a background task unless
+  someone reports a stall.
 
 **Dependencies**
 - `zbus` 5.19 (through gpui, not our own code) has a denial-of-service advisory, GHSA-pw6x-mf6v-82h4: another program

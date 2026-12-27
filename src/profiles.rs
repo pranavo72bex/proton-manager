@@ -108,8 +108,10 @@ fn change(list: &mut Vec<Profile>, edit: Edit) -> Result<()> {
         }
         Edit::Remove(name) => drop(list.remove(place(list, &name)?)),
         Edit::Import(new) => {
-            for profile in new {
-                list.push(Profile { name: free_name(list, &profile.name), ..profile });
+            for mut profile in new {
+                profile.name = valid_name(&profile.name)?;
+                let name = free_name(list, &profile.name);
+                list.push(Profile { name, ..profile });
             }
         }
     }
@@ -126,8 +128,18 @@ fn valid_name(name: &str) -> Result<String> {
 
 fn free_name(list: &[Profile], name: &str) -> String {
     let taken = |name: &str| list.iter().any(|profile| profile.name == name);
-    let numbered = (2..).map(|number| format!("{name} {number}"));
-    std::iter::once(name.to_owned()).chain(numbered).find(|name| !taken(name)).expect("numbers do not end")
+    if !taken(name) {
+        return name.to_owned();
+    }
+    (2..)
+        .find_map(|number| {
+            let suffix = format!(" {number}");
+            let room = NAME.saturating_sub(suffix.chars().count());
+            let head: String = name.chars().take(room).collect();
+            let candidate = format!("{}{suffix}", head.trim_end());
+            (!taken(&candidate)).then_some(candidate)
+        })
+        .expect("numbers do not end")
 }
 
 pub fn export(path: &Path, profiles: &[Profile]) -> Result<()> {
@@ -182,6 +194,27 @@ mod tests {
         fs::write(&path, "{").unwrap();
         assert!(names(Edit::Save(profile("x", ""))).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{");
+    }
+
+    #[test]
+    fn copied_names_stay_within_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        let names = |edit| edit_in(&path, "steam/1".into(), edit).map(|list| list.into_iter().map(|p| p.name).collect::<Vec<_>>());
+        let long = "a".repeat(NAME);
+        assert_eq!(names(Edit::Save(profile(&long, ""))).unwrap(), [long.clone()]);
+        let copied = names(Edit::Duplicate(long.clone())).unwrap();
+        assert_eq!(copied, [long, format!("{} 2", "a".repeat(NAME - 2))]);
+        assert!(copied.iter().all(|name| name.chars().count() <= NAME));
+    }
+
+    #[test]
+    fn imported_names_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        let names = |edit| edit_in(&path, "steam/1".into(), edit).map(|list| list.into_iter().map(|p| p.name).collect::<Vec<_>>());
+        assert!(names(Edit::Import(vec![profile("", "x")])).is_err());
+        assert!(names(Edit::Import(vec![profile(&"b".repeat(NAME + 1), "x")])).is_err());
     }
 
     #[test]
