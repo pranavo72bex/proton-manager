@@ -335,6 +335,14 @@ mod tests {
         // The game can name either path.
         for (named, asked) in [(&link, &drive), (&drive, &link)] {
             let mut game = Command::new("sleep").arg("60").env("WINEPREFIX", named.join("pfx/")).spawn().unwrap();
+            // Linux fills in the environment a moment after the program starts.
+            let environ = format!("/proc/{}/environ", game.id());
+            for _ in 0..500 {
+                if fs::read(&environ).is_ok_and(|text| !text.is_empty()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
             let refused = (in_use(asked), reset(asked).is_err());
             game.kill().unwrap();
             game.wait().unwrap();
