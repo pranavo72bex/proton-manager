@@ -760,7 +760,7 @@ priv fn epic_linux_games(launcher: proton.core.models.Launcher, home: str) -> Ve
 }
 
 /// Games of any launcher that keeps them in plain files. Lutris uses a SQLite database.
-pub fn games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+pub fn games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out = match launcher.kind {
         .Heroic => heroic_games(launcher, home)
         .Bottles => bottles_games(launcher, home)
@@ -768,7 +768,7 @@ pub fn games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.cor
         .ProtonAutogen => autogen_games(launcher)
         .Epic => epic_games(launcher)
         .EpicLinux => epic_linux_games(launcher, home)
-        .Lutris => proton.core.lutris_sqlite.read_games(home, launcher.root.clone(), launcher.id.clone())
+        .Lutris => proton.core.lutris_sqlite.read_games(launcher.root.clone(), launcher.id.clone(), mut problems)
         _ => []
     }
     sort_games(move out)

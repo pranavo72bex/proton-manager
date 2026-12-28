@@ -1,0 +1,296 @@
+namespace proton.core.feeds
+
+/// One version that can be installed.
+pub struct Entry {
+    pub provider: str
+    pub category: proton.core.models.Category
+    pub name: str
+    pub folder: str
+    pub url: str
+    /// Zero when the host does not tell.
+    pub size: u64
+    pub sha256: Option<str>
+    /// The address of a checksum file, and the archive's name in it.
+    pub sums: Option<(str, str)>
+    pub preview: bool
+}
+
+struct File { name: str, url: str, size: u64, sha256: Option<str> }
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+fn text_at(v: std.json.Value, key: str) -> str {
+    let found = v.get(key) ?? return ""
+    (found.as_str() ?? "").clone()
+}
+
+fn number_at(v: std.json.Value, key: str) -> u64 {
+    let found = v.get(key) ?? return 0
+    found.as_u64() ?? 0
+}
+
+fn true_at(v: std.json.Value, key: str) -> bool {
+    let found = v.get(key) ?? return false
+    found.as_bool() ?? false
+}
+
+fn list_of(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items } { for item in items.view_of() { out.push(item.clone()) } }
+    out
+}
+
+pub fn category_of(c: proton.core.releases.Category) -> proton.core.models.Category {
+    match c { .Proton => .Proton, .Wine => .Wine, .Dxvk => .Dxvk, .Vkd3d => .Vkd3d }
+}
+
+/// TinkerGame and SteamTinkerLaunch have no release archive, only their source.
+pub fn is_script(provider: str) -> bool { provider == "tinkergame" || provider == "steamtinkerlaunch" }
+
+fn source_url(provider: str, tag: str) -> str {
+    let repository = if provider == "tinkergame" { "360900/tinkergame" } else { "sonic2kk/steamtinkerlaunch" }
+    "https://github.com/$repository/archive/refs/tags/$tag.zip"
+}
+
+/// The checksum file that covers `archive`.
+fn sums_for(files: Vec<File>, archive: str) -> Option<(str, str)> {
+    for file in files.view_of() {
+        let name = file.name.lower()
+        let own = name == "${archive.lower()}.sha256" || name == "${archive.lower()}.sha256sum"
+        if own || name == "sha256sums" || name == "sha256sums.txt" || name == "sha256sum.txt" { return .Some((file.url.clone(), archive.clone())) }
+    }
+    .None
+}
+
+fn starts_with_digit(name: str) -> bool {
+    let rest = name.clone()
+    while rest.starts_with("v") { rest = rest[1..].clone() }
+    let bytes = std.bytes.of_str(rest)
+    !bytes.is_empty() && bytes[0] >= '0' && bytes[0] <= '9'
+}
+
+/// Applies the rules of a provider to one release.
+fn entry(p: proton.core.releases.Provider, tag: str, body: str, prerelease: bool, files: Vec<File>) -> Option<Entry> {
+    let assets: Vec<proton.core.releases.Asset> = []
+    if is_script(p.id) {
+        assets.push(proton.core.releases.Asset { name: "${p.id}.zip", url: source_url(p.id, tag), size: 0 })
+    } else {
+        for file in files.view_of() {
+            if file.name.is_empty() || file.url.is_empty() || proton.core.versions.archive_extension(file.name) is .None { continue }
+            assets.push(proton.core.releases.Asset { name: file.name.clone(), url: file.url.clone(), size: file.size })
+        }
+    }
+    let tool = proton.core.releases.compose(p, tag, body, prerelease, assets) ?? return .None
+    let sha256: Option<str> = .None
+    let sums: Option<(str, str)> = .None
+    for file in files.view_of() {
+        if file.url == tool.url {
+            sha256 = file.sha256.clone()
+            sums = sums_for(files, file.name)
+        }
+    }
+    let proton_tool = p.category == .Proton
+    .Some(Entry {
+        provider: p.id.clone()
+        category: category_of(p.category)
+        // Tags such as `v3.2` do not say which tool they are; the folder does.
+        name: if proton_tool && !starts_with_digit(tool.name) { tool.name.clone() } else { tool.folder.clone() }
+        folder: tool.folder.clone()
+        url: tool.url.clone()
+        size: tool.size
+        sha256: sha256
+        sums: sums
+        // Wine builds do not flag release candidates, and workflows flag nothing.
+        preview: prerelease || tag.contains("-rc") || (p.api.kind == .Actions && !proton_tool)
+    })
+}
+
+fn files_of(release: std.json.Value) -> Vec<File> {
+    let out: Vec<File> = []
+    let assets = release.get("assets") ?? return out
+    // GitLab keeps its files one level deeper.
+    let items = if assets.is_object() { list_of(assets.get("links") ?? return out) } else { list_of(assets) }
+    for item in items.view_of() {
+        let url = text_at(item, "browser_download_url")
+        if url.is_empty() { url = text_at(item, "direct_asset_url") }
+        if url.is_empty() { url = text_at(item, "url") }
+        let digest = text_at(item, "digest")
+        let sha256: Option<str> = if digest.starts_with("sha256:") { .Some(digest[7..].clone()) } else { .None }
+        out.push(File { name: text_at(item, "name"), url: url, size: number_at(item, "size"), sha256: sha256 })
+    }
+    out
+}
+
+/// The newest builds of a workflow. GitHub gives artifacts only to signed-in users, so nightly.link serves them.
+fn runs(p: proton.core.releases.Provider, answer: std.json.Value) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    let used: u64 = 0
+    for run in list_of(answer.get("workflow_runs") ?? return out) {
+        let event = text_at(run, "event")
+        let own = event == "push" || event == "schedule" || event == "workflow_dispatch"
+        // A pull request from a fork can also come from a branch called master.
+        if !own || text_at(run, "head_branch") != "master" || text_at(run, "conclusion") != "success" { continue }
+        if used == 5 { break }
+        used += 1
+        let name = "${p.variants[0].format.replace("$$sha", text_at(run, "head_sha"))}.zip"
+        let project = p.repository.replace("https://github.com/", "https://nightly.link/")
+        let file = File { name: name.clone(), url: "$project/actions/runs/${number_at(run, "id")}/$name", size: 0, sha256: .None }
+        let files: Vec<File> = [file]
+        if entry(p, "${number_at(run, "run_number")}", "", false, files) is .Some(found) { out.push(found.clone()) }
+    }
+    out
+}
+
+/// Reads the answer of a host.
+pub fn parse(p: proton.core.releases.Provider, text: str) -> Vec<Entry> fails { proton.core.archive.Failure } {
+    let answer = try { std.json.Value.parse(text)? } catch { _ => fail failure("the server sent no release list") }
+    if p.api.kind == .Actions { return runs(p, answer) }
+    if !answer.is_array() { fail failure("the server sent no release list") }
+    let out: Vec<Entry> = []
+    for release in list_of(answer) {
+        let prerelease = true_at(release, "prerelease")
+        if true_at(release, "draft") || (prerelease && !p.previews) { continue }
+        let body = text_at(release, "body")
+        if body.is_empty() { body = text_at(release, "description") }
+        if entry(p, text_at(release, "tag_name"), body, prerelease, files_of(release)) is .Some(found) { out.push(found.clone()) }
+    }
+    out
+}
+
+/// One provider for each release list: several providers can share one.
+pub fn feeds() -> Vec<proton.core.releases.Provider> {
+    let seen: Vec<str> = []
+    let out: Vec<proton.core.releases.Provider> = []
+    for p in proton.core.releases.providers() {
+        if seen.contains(p.api.url) { continue }
+        seen.push(p.api.url.clone())
+        out.push(p.clone())
+    }
+    out
+}
+
+fn parse_shared(feed: proton.core.releases.Provider, text: str) -> Vec<Entry> fails { proton.core.archive.Failure } {
+    let out: Vec<Entry> = []
+    for p in proton.core.releases.providers() {
+        if p.api.url != feed.api.url { continue }
+        for found in parse(p, text)? { out.push(found.clone()) }
+    }
+    out
+}
+
+struct Answer { text: str, etag: str, same: bool }
+
+/// No list or checksum file is near this size; a larger answer is not one.
+const MAX_ANSWER: u64 = 33554432
+
+fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str) -> Answer needs { http.Client } fails { proton.core.archive.Failure } {
+    let request = try {
+        let request = proton.core.download.request(url, net)?.with_header("Accept", "application/vnd.github.v3+json")?
+        if github && !net.token.is_empty() { request = request.with_header("Authorization", "Bearer ${net.token}")? }
+        if !etag.is_empty() { request = request.with_header("If-None-Match", etag)? }
+        request
+    } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        _ => fail failure("not a valid request")
+    }
+    let opened = try { http.Client.open(request)? } catch { e => fail failure(http.ClientError.describe(e)) }
+    let (status, headers, body) = http.OpenedResponse.into_parts(move opened)
+    defer http.Client.close_body_quiet(move body)
+    if status == 304 { return Answer { text: "", etag: "", same: true } }
+    if github && (status == 403 || status == 429) { fail failure(proton.i18n.t("github_limit")) }
+    if status != 200 { fail failure("the server answered with status $status") }
+    let bytes: Vec<u8> = []
+    loop {
+        let chunk = try { http.Client.read_body(mut body, 65536)? } catch { e => fail failure(http.ClientError.describe(e)) }
+        for b in chunk.data.view_of() { bytes.push(b) }
+        if bytes.len() > MAX_ANSWER { fail failure("the answer of the server is too large") }
+        if chunk.done { break }
+    }
+    let text = try { std.text.from_utf8(bytes)? } catch { _ => fail failure("the answer of the server is not text") }
+    Answer { text: text, etag: (headers.get("etag") ?? "").clone(), same: false }
+}
+
+fn on_github(p: proton.core.releases.Provider) -> bool { p.api.kind == .GitHub || p.api.kind == .Actions }
+
+/// The text of a small file, such as a checksum list.
+pub fn small_file(url: str, net: proton.core.download.Net) -> str needs { http.Client } fails { proton.core.archive.Failure } {
+    ask(url, false, net, "")?.text
+}
+
+/// How long a release list is used without asking the host again.
+const FRESH_NS: i64 = 900000000000
+
+fn list_path(cache: str, p: proton.core.releases.Provider) -> str { proton.core.paths.join(cache, "${p.id}.json") }
+fn etag_path(cache: str, p: proton.core.releases.Provider) -> str { proton.core.paths.join(cache, "${p.id}.etag") }
+
+fn saved(cache: str, feed: proton.core.releases.Provider) -> Option<Vec<Entry>> needs { std.sys.Fs } {
+    try { parse_shared(feed, std.sys.Fs.read_text(list_path(cache, feed))?)? }
+}
+
+/// The release lists on this computer, however old, without asking the network.
+pub fn cached(cache: str) -> Vec<Entry> needs { std.sys.Fs } {
+    let out: Vec<Entry> = []
+    for feed in feeds() {
+        for found in saved(cache, feed) ?? continue { out.push(found.clone()) }
+    }
+    out
+}
+
+fn keep(cache: str, feed: proton.core.releases.Provider, answer: Answer) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(cache)?
+    // A tag must never stand beside the list of another answer.
+    if std.sys.Fs.exists(etag_path(cache, feed))? { std.sys.Fs.remove(etag_path(cache, feed))? }
+    std.sys.Fs.write(list_path(cache, feed), std.bytes.of_str(answer.text))?
+    if !answer.etag.is_empty() { std.sys.Fs.write(etag_path(cache, feed), std.bytes.of_str(answer.etag))? }
+}
+
+/// Reads a release list, for every provider that shares it. When a new list cannot be
+/// loaded, the saved one comes with the reason; a reason without a list is a failure.
+pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
+    let old = saved(cache, feed)
+    if !fresh && old is .Some(entries) {
+        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(list_path(cache, feed))? }
+        if stat is .Some(stat) {
+            let age = std.sys.Clock.wall().ns - stat.modified.ns
+            if age >= 0 && age < FRESH_NS { return (entries.clone(), "") }
+        }
+    }
+    let etag = if old is .Some(_) { std.sys.Fs.read_text(etag_path(cache, feed)) ?? "" } else { "" }
+    let query = if feed.api.kind == .Actions { "per_page=30&status=success&branch=master" } else { "per_page=100&page=1" }
+    try {
+        let answer = ask("${feed.api.url}?$query", on_github(feed), net, etag)?
+        if answer.same {
+            let entries = old ?? fail failure("the server sent no list")
+            // The saved list counts as new again.
+            std.sys.Fs.set_times(list_path(cache, feed), .Now, .Now) ?? ()
+            return (entries.clone(), "")
+        }
+        let entries = parse_shared(feed, answer.text)?
+        keep(cache, feed, answer) ?? ()
+        (entries, "")
+    } catch {
+        e => match old {
+            .Some(entries) => (entries.clone(), e.why)
+            .None => fail failure(e.why)
+        }
+    }
+}
+
+/// One release by its tag, for those too old for the release list.
+pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.download.Net) -> Entry needs { http.Client } fails { proton.core.archive.Failure } {
+    let plain = proton.core.paths.is_component(tag)
+    for b in std.bytes.of_str(tag) {
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if !letter && b != '.' && b != '-' && b != '_' && b != '+' { plain = false }
+    }
+    if !plain { fail failure("not a version name: $tag") }
+    let url = match p.api.kind {
+        .GitHub | .Forgejo => "${p.api.url}/tags/$tag"
+        .GitLab => "${p.api.url}/$tag"
+        .Actions => fail failure("no version $tag")
+    }
+    let answer = try { ask(url, on_github(p), net, "")? } catch { e => fail failure("no version $tag (${e.why})") }
+    let found = parse(p, "[${answer.text}]")?
+    if found.is_empty() { fail failure("$tag has no archive for this computer") }
+    found[0].clone()
+}

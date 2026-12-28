@@ -1,0 +1,140 @@
+namespace proton.core.folders
+
+priv fn has(path: str, names: Vec<str>) -> bool needs { std.sys.Fs } {
+    for name in names {
+        if std.sys.Fs.exists(proton.core.paths.join(path, name)) ?? false { return true }
+    }
+    false
+}
+
+/// A launcher's folder can be reached through links; the tool itself may be one.
+priv fn place(path: str) -> str needs { std.sys.Fs } {
+    let dir = std.sys.Fs.resolve(proton.core.paths.parent(path)) ?? return path.clone()
+    proton.core.paths.join(dir, proton.core.paths.basename(path))
+}
+
+priv fn file(dirs: proton.core.paths.Dirs) -> str { proton.core.paths.join(dirs.config.clone(), "installed.json") }
+
+/// The list of folders, or nothing when it did not begin yet.
+priv fn known(dirs: proton.core.paths.Dirs) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let value = proton.core.store.load(file(dirs)).0
+    if !value.is_array() { return .None }
+    let out: Vec<str> = []
+    let i: u64 = 0
+    match value {
+        .List { items } => while i < items.len() {
+            if items[i].as_str() is .Some(path) { out.push(path) }
+            i += 1
+        }
+        _ => {}
+    }
+    .Some(out)
+}
+
+priv fn save(dirs: proton.core.paths.Dirs, list: Vec<str>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    proton.core.store.save(file(dirs), std.json.encode_pretty(list))?
+}
+
+/// The folders that this app installed. It kept no list at first, so what was there when the list
+/// began counts too.
+pub fn own(dirs: proton.core.paths.Dirs, launchers: Vec<proton.core.models.Launcher>) -> Vec<str> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if known(dirs) is .Some(list) { return list }
+    let list: Vec<str> = []
+    for launcher in launchers {
+        for dir in proton.core.scan.tool_dirs(launcher) {
+            for entry in std.sys.Fs.list(dir.0.clone()) ?? [] {
+                let path = place(proton.core.paths.join(dir.0.clone(), entry.name.clone()))
+                if !list.contains(path) { list.push(path) }
+            }
+        }
+    }
+    save(dirs, list.clone())?
+    list
+}
+
+pub fn is_link(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.lstat(path) ?? return false
+    stat.kind == .Symlink
+}
+
+/// True for a folder that something else put there.
+pub fn is_external(path: str, own: Vec<str>) -> bool needs { std.sys.Fs } {
+    is_link(path.clone()) || !own.contains(place(path))
+}
+
+/// Remembers that the app installed this folder.
+pub fn add(dirs: proton.core.paths.Dirs, path: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    // Without a list there is nothing to add to: it begins with every folder that is there.
+    let old = known(dirs) ?? return
+    let list: Vec<str> = [place(path)]
+    for other in old {
+        if !list.contains(other) && (std.sys.Fs.exists(other.clone()) ?? false) { list.push(other.clone()) }
+    }
+    save(dirs, list)?
+}
+
+/// The next folder of this name can come from elsewhere.
+pub fn forget(dirs: proton.core.paths.Dirs, path: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let old = known(dirs) ?? return
+    let gone = place(path)
+    let list: Vec<str> = []
+    for other in old { if other != gone { list.push(other.clone()) } }
+    if list.len() < old.len() { save(dirs, list)? }
+}
+
+/// The value of a key in a file with one quoted pair per line.
+priv fn vdf_value(text: str, key: str) -> Option<str> {
+    for line in text.lines() {
+        let parts = line.split("\"")
+        if parts.len() > 3 && parts[1] == key { return .Some(parts[3].clone()) }
+    }
+    .None
+}
+
+priv fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) ?? return false
+    stat.kind == .File && (stat.mode & 0o111) != 0
+}
+
+/// Whether a tool has the files it needs to run; `.None` when the folder does not look like a tool.
+pub fn is_whole(path: str) -> Option<bool> needs { std.sys.Fs } {
+    if has(path, ["proton", "toolmanifest.vdf", "compatibilitytool.vdf"]) {
+        let tool = std.sys.Fs.read_text(proton.core.paths.join(path, "compatibilitytool.vdf")) ?? ""
+        // Such a file can point to a tool that lies elsewhere.
+        if (vdf_value(tool, "install_path") ?? "").starts_with("/") { return .Some(true) }
+        let manifest = std.sys.Fs.read_text(proton.core.paths.join(path, "toolmanifest.vdf")) ?? ""
+        let words = (vdf_value(manifest, "commandline") ?? "").split_whitespace()
+        if words.is_empty() { return .Some(false) }
+        let program = words[0].clone()
+        while program.starts_with("/") || program.starts_with(".") { program = program[1..].clone() }
+        // Older versions unpack their Wine at the first start.
+        return .Some(is_program("$path/$program")
+            && (!has(path, ["proton"]) || has(path, ["files", "dist", "proton_dist.tar"])))
+    }
+    if has(path, ["bin/wine", "bin/wine64", "files/bin/wine", "files/bin/wine64", "usr/bin/wine", "x64", "x32", "x86"]) {
+        return .Some(true)
+    }
+    if has(path, ["lib/wine", "lib64/wine", "share/wine"]) { .Some(false) } else { .None }
+}
+
+/// The options of the catalog that this Proton version never reads. A folder that cannot tell has none.
+pub fn unknown_options(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let script = std.sys.Fs.read_text(proton.core.paths.join(path, "proton")) ?? return out
+    // GE-Proton and Proton-CachyOS read some variables in the scripts beside `proton`.
+    for dir in [path.clone(), proton.core.paths.join(path, "protonfixes")] {
+        for entry in std.sys.Fs.list(dir.clone()) ?? [] {
+            if !entry.name.ends_with(".py") { continue }
+            script.push(std.sys.Fs.read_text(proton.core.paths.join(dir.clone(), entry.name.clone())) ?? "")
+        }
+    }
+    // A script that hands over to another one, or that is packed, names no variable at all.
+    if !script.contains("PROTON_") { return out }
+    for group in proton.core.options.catalog() {
+        for known in group.options {
+            let option = known.option.clone()
+            if option.starts_with("PROTON_") && !script.contains(option.split("=")[0]) { out.push(option) }
+        }
+    }
+    out
+}

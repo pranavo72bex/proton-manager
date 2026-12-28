@@ -1,37 +1,31 @@
 namespace proton.core.download
 
-@derive(Copy, Eq, Show)
-pub enum ResumeDecision {
-    Start
-    Resume(u64)
-    Restart
-    Complete
+/// Network options from Settings. An empty text means unset.
+pub struct Net {
+    pub token: str = ""
+    pub proxy: str = ""
+    pub mirror: str = ""
+    pub limit_kb: u64 = 0
 }
 
-@derive(Copy, Eq, Show)
-pub enum DownloadError {
-    HttpFailure
-    IoFailure
-    ChecksumMismatch
+pub fn net_of(s: proton.core.settings.Settings) -> Net {
+    Net { token: s.github_token.trim(), proxy: s.proxy.trim(), mirror: s.github_mirror.trim(), limit_kb: s.download_limit_kb }
 }
 
-/// Decide what to do with a partial download. A partial file is kept only when the server
-/// sent a strong ETag and supports byte ranges.
-pub fn plan_resume(have: u64, total: u64, has_etag: bool, ranges: bool) -> ResumeDecision {
-    if have == 0 {
-        return .Start
-    }
-    if total > 0 && have == total {
-        return .Complete
-    }
-    if total > 0 && have > total {
-        return .Restart
-    }
-    if !has_etag || !ranges {
-        return .Restart
-    }
-    .Resume(have)
+/// What a running job reports, and how it is stopped. Shared between the window and the worker.
+pub struct Progress {
+    pub done: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    pub total: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    pub unpacking: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    pub unverified: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    pub cancelled: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
 }
+
+pub fn is_cancelled(p: Progress) -> bool { p.cancelled.load(.Relaxed) }
+
+/// Failures in a row, without a new byte, that end a download.
+const TRIES: u32 = 5
+const KEEP_SECS: i64 = 604800
 
 /// Progress from 0 to 100. Unknown totals report 0.
 pub fn percent(received: u64, total: u64) -> u32 {
@@ -46,28 +40,197 @@ pub fn range_header(offset: u64) -> str {
     "bytes=$offset-"
 }
 
-/// Fetch a text document, such as a GitHub releases list.
-pub fn fetch_text(url: str) -> str needs { http.Client } fails { DownloadError } {
-    let response = try { http.Client.get(url)? } catch { _ => fail .HttpFailure }
-    if !response.is_ok() { fail .HttpFailure }
-    let text = try { response.text()? } catch { _ => fail .HttpFailure }
-    text
+/// Applies the GitHub download mirror to a GitHub asset URL.
+pub fn download_url(url: str, mirror: str) -> str {
+    let valid = mirror.starts_with("https://") && !mirror.contains("?") && !mirror.contains("#") && !mirror.contains("@")
+        && !mirror.contains(" ") && !mirror.contains("\t") && !mirror.contains("\n")
+    if !valid || !url.starts_with("https://github.com/") { return url.clone() }
+    let base = mirror.clone()
+    while base.ends_with("/") { base = base[..base.len() - 1].clone() }
+    "$base/$url"
 }
 
-/// Download a URL into `dest`, verifying SHA-256 when a checksum is given.
-/// The file is written atomically through the filesystem layer.
-pub fn download_to(url: str, dest: str, expected_sha256: str) -> u64 needs { http.Client, std.sys.Fs } fails { DownloadError } {
-    let response = try { http.Client.get(url)? } catch { _ => fail .HttpFailure }
-    if !response.is_ok() { fail .HttpFailure }
-    if !expected_sha256.is_empty() {
-        if !proton.core.archive.verify_sha256(response.body.view_of(), expected_sha256) {
-            fail .ChecksumMismatch
+/// The checksum of a file, from lines of a checksum and a name, or from a checksum alone.
+pub fn checksum(text: str, name: str) -> Option<str> {
+    for line in text.lines() {
+        let line = line.trim()
+        let words = line.split_whitespace()
+        if words.is_empty() { continue }
+        let sum = words[0].clone()
+        if sum.len() != 64 { continue }
+        let hex = true
+        for b in std.bytes.of_str(sum.lower()) { if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { hex = false } }
+        if !hex { continue }
+        let file = line[sum.len()..].trim().clone()
+        while file.starts_with("*") { file = file[1..].clone() }
+        if file.is_empty() || proton.core.paths.basename(file) == name { return .Some(sum.lower()) }
+    }
+    .None
+}
+
+/// A request with the headers every request of this app has.
+pub fn request(url: str, net: Net) -> http.ClientRequest fails { proton.core.archive.Failure } {
+    // shortcut: the http package has no proxy support, and going around a set proxy would be worse than stopping.
+    if !net.proxy.is_empty() { fail proton.core.archive.Failure { why: "a proxy is set, but this version cannot use one yet" } }
+    let timeout = http.ClientTimeout { connect_ms: 15000, headers_ms: 30000, total_ms: 0, idle_ms: 60000 }
+    try { http.ClientRequest.get(url).with_header("User-Agent", "proton-manager")?.with_timeout(timeout) } catch {
+        _ => fail proton.core.archive.Failure { why: "not a valid address: $url" }
+    }
+}
+
+/// Fails when the disk of `dir` tells that it has less than `needed` bytes free.
+pub fn has_space(dir: str, needed: u64) needs { std.sys.Process } fails { proton.core.archive.Failure } {
+    let df = std.sys.command("df")
+    df.args = ["--output=avail", "-B1", "--", dir.clone()]
+    let answer: Option<std.sys.Output> = try { std.sys.Process.run(df)? }
+    // Some file systems do not tell; writing then shows whether there is room.
+    let out = answer ?? return
+    let last = ""
+    for line in out.stdout.lines() { last = line.trim().clone() }
+    let free: Option<u64> = try { std.num.parse_u64(last)? }
+    if free is .Some(free) {
+        if free < needed {
+            fail proton.core.archive.Failure { why: "not enough space in $dir: ${free / 1000000 + 1} MB free, about ${needed / 1000000 + 1} MB needed" }
         }
     }
-    let parent = proton.core.paths.parent(dest)
-    if !parent.is_empty() && parent != "/" {
-        let _ = std.sys.Fs.make_dir_all(parent) ?? fail .IoFailure
+}
+
+/// Where the part of a download is kept: `<cache>/downloads/<hash of the address>.part`.
+pub fn part_path(cache: str, url: str) -> str {
+    proton.core.paths.join(cache, "downloads/${proton.core.archive.sha256_hex(std.bytes.of_str(url))}.part")
+}
+
+fn tag_path(part: str) -> str { "${part[..part.len() - 5]}.etag" }
+
+pub fn forget(part: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove(part) ?? ()
+    std.sys.Fs.remove(tag_path(part)) ?? ()
+}
+
+/// Whether a failed try can be repeated.
+struct Attempt { why: str, passing: bool }
+
+/// Downloads into `part`: resumes, retries and checks. The caller holds the lock of `part` and removes it after use.
+pub fn fetch(part: str, url: str, sha256: Option<str>, net: Net, progress: Progress) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    let from = download_url(url, net.mirror)
+    let failures: u32 = 0
+    let longest = length(part)
+    loop {
+        let result = try attempt(part, from, net, progress)
+        if is_cancelled(progress) {
+            forget(part)
+            fail proton.core.archive.Failure { why: "cancelled" }
+        }
+        let failed = match result {
+            .Ok(_) => break
+            .Err(e) => e
+        }
+        if !failed.passing { fail proton.core.archive.Failure { why: failed.why } }
+        // A server that cannot resume starts at zero again, so only a new record counts.
+        let now = length(part)
+        failures = if now > longest { 1 } else { failures + 1 }
+        longest = std.num.max(longest, now)
+        if failures >= TRIES { fail proton.core.archive.Failure { why: failed.why } }
+        for _ in 0..10 << (failures - 1) {
+            if is_cancelled(progress) { break }
+            std.tasks.sleep(std.time.millis(100)) ?? ()
+        }
     }
-    try { std.sys.Fs.write_atomic(dest, response.body.view_of())? } catch { _ => fail .IoFailure }
-    response.body.len()
+    if sha256 is .Some(wanted) {
+        if file_sha256(part)? != wanted.lower() {
+            forget(part)
+            fail proton.core.archive.Failure { why: "the download does not match its SHA-256 checksum" }
+        }
+    }
+}
+
+fn length(path: str) -> u64 needs { std.sys.Fs } {
+    let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+    match stat { .Some(s) => s.len, .None => 0 }
+}
+
+pub fn file_sha256(path: str) -> str needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let h = std.crypto.Sha256.new()
+        let buffer = std.bytes.Bytes.new()
+        let at: u64 = 0
+        loop {
+            buffer.clear()
+            let n = std.sys.Fs.read_at(fd, at, 1048576, mut buffer)?
+            if n == 0 { break }
+            h.update(buffer.view_of())
+            at += n
+        }
+        proton.core.archive.hex(h.finish())
+    } catch { e => fail proton.core.archive.io_failure(e) }
+}
+
+/// Asks for what is missing and adds it to the file.
+fn attempt(part: str, url: str, net: Net, progress: Progress) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { Attempt } {
+    let have = length(part)
+    let tag = tag_path(part)
+    let known: Option<str> = if have > 0 { try { std.sys.Fs.read_text(tag)? } } else { .None }
+    let ask = try {
+        // A compressed answer would have other byte positions.
+        let ask = request(url, net)?.with_header("Accept-Encoding", "identity")?
+        if known is .Some(tag) { ask.with_header("Range", range_header(have))?.with_header("If-Range", tag)? } else { ask }
+    } catch {
+        proton.core.archive.Failure { why } => fail Attempt { why: why, passing: false }
+        _ => fail Attempt { why: "not a valid request", passing: false }
+    }
+    let answer = try { http.Client.open(ask)? } catch { e => fail Attempt { why: http.ClientError.describe(e), passing: http.ClientError.is_retryable(e) } }
+    let (status, headers, body) = http.OpenedResponse.into_parts(move answer)
+    defer http.Client.close_body_quiet(move body)
+    if status == 416 && known.is_some() {
+        forget(part)
+        fail Attempt { why: "the server cannot resume this download", passing: true }
+    }
+    if status != 200 && status != 206 {
+        fail Attempt { why: "the server answered with status $status", passing: status >= 500 || status == 408 || status == 429 }
+    }
+    let resumed = status == 206
+    if resumed && !(headers.get("content-range") ?? "").starts_with("bytes $have-") {
+        forget(part)
+        fail Attempt { why: "the server sent another part of the file", passing: true }
+    }
+    let start = if resumed { have } else { 0 }
+    let size: Option<u64> = match headers.get("content-length") { .Some(n) => try { std.num.parse_u64(n.trim())? }, .None => .None }
+    let total = match size { .Some(n) => start + n, .None => 0 }
+    if total > 0 { try { has_space(proton.core.paths.parent(part), total - start)? } catch { e => fail Attempt { why: e.why, passing: false } } }
+    try {
+        let fd = std.sys.Fs.open(part, .ReadWriteCreate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if !resumed {
+            std.sys.Fs.truncate(fd, 0)?
+            // A weak tag does not promise the same bytes.
+            let etag = headers.get("etag") ?? ""
+            if etag.starts_with("\"") { std.sys.Fs.write(tag, std.bytes.of_str(etag))? } else { std.sys.Fs.remove(tag) ?? () }
+        }
+        progress.done.store(start, .Relaxed)
+        progress.total.store(total, .Relaxed)
+        let at = start
+        let began = std.sys.Clock.now()
+        loop {
+            if is_cancelled(progress) { fail Attempt { why: "cancelled", passing: false } }
+            let chunk = try { http.Client.read_body(mut body, 65536)? } catch { e => fail Attempt { why: http.ClientError.describe(e), passing: true } }
+            let sent: u64 = 0
+            while sent < chunk.data.len() {
+                sent += std.sys.Fs.write_at(fd, at + sent, chunk.data.view_of()[sent..])?
+            }
+            at += sent
+            progress.done.store(at, .Relaxed)
+            if chunk.done { break }
+            if net.limit_kb > 0 {
+                let due = (at - start) * 1000000 / net.limit_kb
+                let spent = std.sys.Clock.now() - began
+                if due > spent { std.tasks.sleep(std.time.nanos(due - spent)) ?? () }
+            }
+        }
+        if total > 0 && at != total { fail Attempt { why: "the connection was closed early", passing: true } }
+    } catch {
+        Attempt { why, passing } => fail Attempt { why: why, passing: passing }
+        std.sys.IoError { kind, path } => fail Attempt { why: proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }).why, passing: false }
+    }
 }

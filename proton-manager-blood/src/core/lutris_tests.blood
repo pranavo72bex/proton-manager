@@ -1,0 +1,50 @@
+namespace proton.core.lutris_sqlite
+
+const CONFIG: str = "# mine\ngame:\n  exe: drive_c/Game/game.exe\n  prefix: /games/one\nsystem:\n  env:\n    MANGOHUD: '1'\n    NAME: a b\n  prefix_command: gamemoderun\nwine:\n  dxvk: false\n  overrides:\n    winhttp: n,b\n  version: GE-Proton9-5\nx: |\n  wine:\n    dxvk: true\n"
+
+fn one(section: str, key: str, value: std.json.Value) -> Edit {
+    Edit { section: section.clone(), key: key.clone(), value: value.clone() }
+}
+
+test "reads a game" {
+    let game = game_from_yaml(3, "One", "/games/one", proton.core.yaml.parse(CONFIG)?, "lutris")
+    assert game.program == .Some("/games/one/drive_c/Game/game.exe")
+    assert game.runner == .Some("GE-Proton9-5")
+    assert game.launch_options == .Some("MANGOHUD=1 NAME=\"a b\" gamemoderun %command%")
+}
+
+test "edits one key and keeps the rest" {
+    let text = edit(CONFIG, one("wine", "version", .Str { value: "GE-Proton10-1" }))?
+    assert text == CONFIG.replace("GE-Proton9-5", "\"GE-Proton10-1\"")
+    text = edit(CONFIG, one("system", "env", .Null))?
+    assert !text.contains("MANGOHUD") && text.contains("prefix_command: gamemoderun")
+    assert edit(CONFIG, one("wine", "dxvk", .Bool { value: false }))? == CONFIG
+    assert edit(CONFIG, one("wine", "dxvk", .Null))? == CONFIG.replace("  dxvk: false\n", "")
+    text = edit("game: {}\n", one("wine", "dxvk", .Bool { value: true }))?
+    assert text == "game: {}\nwine:\n  dxvk: true\n"
+    assert edit(text, one("wine", "dxvk", .Null))? == "game: {}\nwine: {}\n"
+    assert edit("wine: {}\n", one("wine", "esync", .Bool { value: true }))? == "wine:\n  esync: true\n"
+    assert (try edit("wine: {\"a\": 1}\n", one("wine", "b", .Bool { value: true }))) is .Err(_)
+}
+
+test "launch options are written to a library" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-lutris")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        std.sys.Fs.make_dir_all("$root/games")?
+        std.sys.Fs.write("$root/games/one-1.yml", std.bytes.of_str(CONFIG))?
+        let db = bsqlite.Database.open_rw("$root/pga.db")?
+        defer db.close()
+        let _ = db.exec("CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, runner TEXT, directory TEXT, installed INTEGER, configpath TEXT)")?
+        let _ = db.exec("INSERT INTO games VALUES (1, 'One', 'one', 'wine', '/games/one', 1, 'one-1'), (2, 'Lost', 'lost', 'wine', '', 1, 'lost')")?
+        let files = proton.core.store.files()
+        set(mut files, root, 1, launch_option_edits(.Some("A=1 B=\"x y\" gamescope -f -- %command% -novid")))?
+        proton.core.store.save_all(files)?
+        let problems: Vec<str> = []
+        let games = read_games(root, "lutris", mut problems)
+        assert games.len() == 1 && problems.len() == 1
+        assert games[0].launch_options == .Some("A=1 B=\"x y\" gamescope -f -- %command% -novid")
+        assert std.sys.Fs.exists("$root/games/one-1.yml.proton-manager.bak")?
+    }
+}

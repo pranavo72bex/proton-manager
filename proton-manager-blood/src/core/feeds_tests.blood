@@ -1,0 +1,64 @@
+namespace proton.core.feeds
+
+const LIST: str = "[{\"tag_name\":\"GE-Proton9-20\",\"body\":null,\"prerelease\":false,\"assets\":[{\"name\":\"GE-Proton9-20-x86_64.tar.gz\",\"browser_download_url\":\"https://github.com/x/GE-Proton9-20-x86_64.tar.gz\",\"size\":5,\"digest\":\"sha256:ab\"},{\"name\":\"GE-Proton9-20.sha256sum\",\"browser_download_url\":\"https://github.com/x/sum\",\"size\":1}]},{\"tag_name\":\"GE-Proton9-19\",\"draft\":true,\"assets\":[]}]"
+
+fn ge() -> proton.core.releases.Provider { proton.core.releases.providers()[0].clone() }
+
+fn stub(status: u16, etag: str, body: str) -> http.StubRoute fails { http.InvalidHeader } {
+    let headers = http.ClientHeaders.new()
+    if !etag.is_empty() { headers.set("etag", etag)? }
+    http.StubRoute.ok(.Get, .Any, status, headers, std.bytes.of_str(body))
+}
+
+fn load(move route: http.StubRoute, have: bool) -> (u64, str, str) fails { std.sys.IoError } {
+    provide { std.sys.MemFs, std.tasks.SimClock } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move route)) } {
+            std.sys.Fs.make_dir_all("/c")?
+            if have { std.sys.Fs.write("/c/proton-ge.json", std.bytes.of_str(LIST))? }
+            let none: Vec<Entry> = []
+            let (entries, why) = try { releases(ge(), "/c", proton.core.download.Net {}, true)? } catch { e => (none, "failed: ${e.why}") }
+            (entries.len(), why, std.sys.Fs.read_text("/c/proton-ge.etag") ?? "")
+        }
+    }
+}
+
+test "a release list becomes entries without drafts" {
+    let found = parse(ge(), LIST)?
+    assert found.len() == 1
+    assert found[0].name == "GE-Proton9-20"
+    assert found[0].folder.starts_with("GE-Proton9-20")
+    assert found[0].size == 5
+    assert found[0].sha256 == .Some("ab")
+    assert !found[0].preview
+}
+
+test "a checksum file covers its own archive or all of them" {
+    let own: Vec<File> = [File { name: "a.tar.gz.sha256", url: "u", size: 0, sha256: .None }]
+    assert sums_for(own, "a.tar.gz") == .Some(("u", "a.tar.gz"))
+    assert sums_for(own, "b.tar.gz") == .None
+}
+
+fn run(event: str, result: str) -> str {
+    "{\"id\":7,\"run_number\":3,\"head_sha\":\"abc\",\"head_branch\":\"master\",\"event\":\"$event\",\"conclusion\":\"$result\"}"
+}
+
+test "a workflow offers only successful builds of its own branch" {
+    let p = proton.core.releases.provider("dxvk-async") ?? ge()
+    for one in proton.core.releases.providers() { if one.api.kind == .Actions && one.category == .Dxvk { p = one.clone() } }
+    let found = parse(p, "{\"workflow_runs\":[${run("push", "success")},${run("pull_request", "success")},${run("push", "failure")}]}")?
+    assert found.len() == 1
+    assert found[0].url.starts_with("https://nightly.link/doitsujin/dxvk/actions/runs/7/")
+    assert found[0].preview
+}
+
+test "a list is saved, kept when unchanged, and used when the host fails" {
+    let (count, why, etag) = load(stub(200, "\"v1\"", LIST)?, false)?
+    assert why == ""
+    assert count == 1
+    assert etag == "\"v1\""
+    assert load(stub(304, "", "")?, true)? == (1, "", "")
+    let (count, why, _) = load(stub(500, "", "")?, true)?
+    assert (count, why) == (1, "the server answered with status 500")
+    let (count, why, _) = load(stub(500, "", "")?, false)?
+    assert (count, why) == (0, "failed: the server answered with status 500")
+}

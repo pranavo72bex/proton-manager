@@ -1,0 +1,103 @@
+namespace proton.core.cleanup
+
+fn game(id: u64, folder: str, prefix: str) -> proton.core.models.Game {
+    proton.core.models.Game { app_id: id, name: "One: 1", launcher_id: "steam", runner: .None, folder: folder.clone(), prefix: prefix.clone(), launch_options: .None }
+}
+
+test "resets only a prefix that holds nothing else" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/compatdata/1/pfx/drive_c/Game")?
+        std.sys.Fs.make_dir_all("/s/common/One")?
+        let own = game(1, "/s/common/One", "/s/compatdata/1")
+        assert can_replace(own, [own.clone()], "/home/u")
+        // The game is installed in its prefix.
+        assert !can_replace(game(1, "/s/compatdata/1/pfx/drive_c/Game", "/s/compatdata/1"), [], "/home/u")
+        // Two games share it.
+        assert !can_replace(own, [own.clone(), game(2, "/s/common/One", "/s/compatdata/1")], "/home/u")
+        assert !can_replace(game(1, "/x", "/home/u/.wine"), [], "/home/u")
+        assert !can_replace(game(1, "/x", "/home"), [], "/home/u")
+        assert (try reset("/s/common/One")) is .Err(_)
+        assert std.sys.Fs.exists("/s/common/One")?
+        reset("/s/compatdata/1")?
+        assert !std.sys.Fs.exists("/s/compatdata/1")?
+        assert std.sys.Fs.exists("/s/common/One")?
+    }
+}
+
+test "a backup brings the prefix back" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-cleanup")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let base = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$base/real/pfx/drive_c/saves")?
+        std.sys.Fs.make_dir_all("$base/real/pfx/dosdevices")?
+        std.sys.Fs.symlink("/", "$base/real/pfx/dosdevices/z:")?
+        std.sys.Fs.symlink("$base/real", "$base/42")?
+        // More than one step, so that the file has several gzip members.
+        let big: Vec<u8> = []
+        let i: u64 = 0
+        while i < 9000000 {
+            big.push((i * 31 % 251).to_u8())
+            i += 1
+        }
+        let save = "$base/42/pfx/drive_c/saves/one\\two é"
+        std.sys.Fs.write(save, big.clone())?
+        let old = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1000000000000000000 } }
+        std.sys.Fs.set_times(save, old, old)?
+
+        let kept = back_up("One: 1", "$base/42", "$base/backups")?
+        let all = backups("$base/backups")
+        assert all.len() == 1
+        assert all[0].path == kept
+        assert is_of(all[0], game(42, "", ""))
+        assert all[0].name == "One_ 1"
+
+        reset("$base/42")?
+        assert std.sys.Fs.list("$base/real")?.is_empty()
+        restore(kept, "$base/42")?
+        assert std.sys.Fs.read(save)? == big
+        assert std.sys.Fs.stat(save)?.modified.ns == 1000000000000000000
+        assert std.sys.Fs.read_link("$base/42/pfx/dosdevices/z:")? == "/"
+
+        // Another game's backup changes nothing.
+        std.sys.Fs.make_dir_all("$base/7/drive_c/own")?
+        assert (try restore(kept, "$base/7")) is .Err(_)
+        assert std.sys.Fs.exists("$base/7/drive_c/own")?
+        // A damaged one neither.
+        std.sys.Fs.write("$base/backups/bad.tar.gz", std.bytes.of_str("no"))?
+        assert (try restore("$base/backups/bad.tar.gz", "$base/42")) is .Err(_)
+        assert std.sys.Fs.read(save)? == big
+        for entry in std.sys.Fs.list(base)? { assert !entry.name.starts_with(".proton-manager-") }
+    }
+}
+
+test "reads the name and the time of a backup" {
+    provide { std.sys.MemFs } {
+        for name in ["Half-Life 2-2026-01-02-030405.tar.gz", "A-2026-01-03-030405.tar.gz", "notes.tar.gz", "A-2026-01-03-0304.tar.gz"] {
+            std.sys.Fs.make_dir_all("/b")?
+            std.sys.Fs.write("/b/$name", std.bytes.of_str("abc"))?
+        }
+        let all = backups("/b")
+        assert all.len() == 2
+        assert all[0].name == "A"
+        assert all[1].name == "Half-Life 2"
+        assert all[1].time == "2026-01-02 03:04"
+        assert file_name("../a/b") == "_a_b"
+    }
+}
+
+test "finds only prefixes without a game" {
+    provide { std.sys.MemFs } {
+        for id in ["1", "2", "0", "x"] { std.sys.Fs.make_dir_all("/s/steamapps/compatdata/$id/pfx/drive_c")? }
+        std.sys.Fs.make_dir_all("/s/steamapps/compatdata/3")?
+        std.sys.Fs.write("/s/steamapps/appmanifest_1.acf", std.bytes.of_str(""))?
+        assert leftovers("/s")? == ["/s/steamapps/compatdata/2"]
+        assert (try remove_leftover("/s", "/s/steamapps/compatdata/1")) is .Err(_)
+        remove_leftover("/s", "/s/steamapps/compatdata/2")?
+        assert leftovers("/s")?.is_empty()
+        // A drive that is not connected can hold the game.
+        std.sys.Fs.make_dir_all("/s/steamapps/compatdata/2/pfx/drive_c")?
+        std.sys.Fs.write("/s/steamapps/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\" { \"1\" { \"path\" \"/gone\" } }"))?
+        assert (try leftovers("/s")) is .Err(_)
+    }
+}

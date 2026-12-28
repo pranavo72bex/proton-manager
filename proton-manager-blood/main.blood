@@ -1,18 +1,27 @@
 namespace proton_manager
 
-pub fn greet() -> str {
-    "hello from proton_manager\n"
-}
-
+/// The window without a command; the command line otherwise.
 pub fn main() -> u8 {
+    let rest: Vec<str> = []
     provide { std.sys.Host } {
-        provide { ui.WindowHost } {
-            let s = proton.app.bootstrap(proton.app.home_dir(), [])
-            ui.app.run("Proton Manager", 1060.0, 680.0, s, proton.ui.draw, proton.ui.update)
+        for arg in std.os.args() { rest.push(arg.clone()) }
+    }
+    let code: u8 = 0
+    provide { http.Client.Host } {
+        provide { http.Client.Redirects(http.RedirectConfig {}) } {
+            if rest.is_empty() {
+                provide { ui.WindowHost } {
+                    code = proton.app.window(proton.core.paths.dirs(), std.sys.Env.var("XDG_DATA_HOME") ?? "", std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
+                }
+            } else {
+                try { proton.cli.run(rest)? } catch {
+                    e => {
+                        std.sys.Stdio.eprintln("proton-manager: ${e.why}")
+                        code = 1
+                    }
+                }
+            }
         }
     }
-}
-
-test "greets" {
-    assert greet() == "hello from proton_manager\n"
+    code
 }

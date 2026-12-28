@@ -1,183 +1,130 @@
 namespace proton.app
 
-/// A small built-in catalog used before live release lists are loaded.
-pub fn catalog() -> Vec<proton.core.models.Runner> {
-    let out: Vec<proton.core.models.Runner> = []
-    let items: [(str, str, proton.core.models.RunnerSource); 6] = [
-        ("GE-Proton9-20", "Proton-GE", .ProtonGe),
-        ("GE-Proton9-19", "Proton-GE", .ProtonGe),
-        ("Proton 9.0", "Valve Proton", .Valve),
-        ("Wine-GE-Proton8-26", "Wine-GE", .WineGe),
-        ("Boxtron 0.6.0", "Boxtron", .Boxtron),
-        ("Luxtorpeda 66", "Luxtorpeda", .Luxtorpeda),
-    ]
-    for item in items {
-        let name = item.0
-        let folder = proton.core.releases.safe_folder(name)
-        let url = ""
-        if name.contains("GE-Proton") {
-            url = "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$folder/$folder.tar.gz"
-        }
-        out.push(proton.core.models.Runner {
-            id: "catalog:$folder"
-            name: name.clone()
-            version: name.clone()
-            source: item.2
-            category: .Proton
-            installed: false
-            folder: folder.clone()
-            url: url
-            sha256: ""
-            size: 0
-            notes: item.1.clone()
-            launcher_id: ""
-        })
-    }
-    out
-}
-
-/// Read every detected launcher, its games, tools and diagnostics.
-pub fn bootstrap(home: str, customs: [proton.core.models.Launcher]) -> proton.state.State needs { std.sys.Fs } {
+/// The first state, from what is on this computer. Releases are asked for by the window loop.
+pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> proton.state.State needs { std.sys.Fs } {
     let s = proton.state.initial()
-    let settings_path = proton.core.settings.path_in(home, "")
-    let (loaded, _) = proton.core.settings.load(settings_path)
+    let (loaded, problem) = proton.jobs.settings(dirs)
     s.settings = loaded
-    // Build custom launchers from settings.
-    let custom_launchers: Vec<proton.core.models.Launcher> = []
-    for folder in s.settings.custom_folders {
-        custom_launchers.push(proton.core.models.Launcher {
-            id: "custom-${s.custom_counter}"
-            name: folder.clone()
-            kind: .Custom
-            root: folder.clone()
-            packaging: proton.core.paths.packaging_for(folder)
-        })
-        s.custom_counter += 1
-    }
-    for custom in customs {
-        custom_launchers.push(custom.clone())
-    }
-    s.launchers = proton.core.scan.detect_launchers(home, custom_launchers)
-    let launchers = s.launchers.clone()
-    for launcher in launchers.view_of() {
-        let found_games = proton.core.scan.games(launcher, home)
-        for game in found_games { s.games.push(game.clone()) }
-        let found_tools = proton.core.scan.installed_tools(launcher)
-        for tool in found_tools { s.tools.push(tool.clone()) }
-        let found_problems = proton.core.scan.problems(launcher)
-        for problem in found_problems { s.diagnostics.push(problem.clone()) }
-    }
-    merge_catalog(mut s)
-    if s.launchers.len() == 0 {
-        s.banner = "No launcher found. Use + Add Custom Target to add one."
+    let world = proton.jobs.load(dirs, customs, data, config)
+    s.launchers = world.launchers.clone()
+    s.games = world.games.clone()
+    s.tools = world.tools.clone()
+    s.diagnostics = world.diagnostics.clone()
+    if !problem.is_empty() {
+        s.banner = problem
+    } else if s.launchers.is_empty() {
+        s.banner = "${proton.i18n.t("no_launcher")} ${proton.i18n.t("add_target")}."
     } else {
-        s.banner = "Detected ${s.launchers.len()} launcher folders."
+        s.banner = "${proton.i18n.t("detected")} ${s.launchers.len()} ${proton.i18n.t("launcher_folders")}."
     }
+    if proton.state.target(s) is .Some(launcher) { s.outbox.push(.Releases { launcher: launcher.clone() }) }
     s
 }
 
-/// Add catalog entries that are not already installed and mark matching folders as installed.
-pub fn merge_catalog(mut s: proton.state.State) -> () {
-    let merged: Vec<proton.core.models.Runner> = []
-    for tool in s.tools.view_of() {
-        if tool.installed { merged.push(tool.clone()) }
-    }
-    for candidate in catalog() {
-        let installed = false
-        let folder = candidate.folder.clone()
-        for existing in s.tools.view_of() {
-            if existing.installed && proton.core.versions.same_version(existing.version, candidate.version) {
-                installed = true
-                folder = existing.folder.clone()
-                break
+/// Runs the window. Local changes run on one task, downloads and release lists on two more.
+pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let state = bootstrap(dirs, [], data, config)
+    let files: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
+    let net: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
+    let reports: std.sync.Channel<proton.jobs.Report> = std.sync.Channel.unbounded()
+    let first = proton.core.download.Progress {}
+    let second = proton.core.download.Progress {}
+    let code: u8 = 0
+    scope {
+        let a = fork { files_task(files, reports, dirs, data, config) }
+        let b = fork { net_task(net, reports, dirs, 0, first) }
+        let c = fork { net_task(net, reports, dirs, 1, second) }
+        dispatch(mut state, files, net)
+        let r = ui.app.Runner.open<ui.app.Main, proton.msg.Msg>()
+        let opened = false
+        while r.next(mut state, { _: proton.state.State, mut sh: ui.app.Shell<ui.app.Main, proton.msg.Msg> =>
+            sh.window(ui.app.MAIN, "Proton Manager", 1060.0, 680.0)
+            sh.every("jobs", std.time.millis(100), proton.msg.Msg.Tick)
+        }, { _: ui.app.Main, s: proton.state.State, mut v: ui.View<proton.msg.Msg> => proton.ui.draw(s, mut v) }, { mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg> =>
+            if msg is .Tick {
+                while reports.try_recv() is .Ok(report) { proton.ui.update(mut s, .Report(report), mut cmds) }
+                read_progress(mut s, 0, first)
+                read_progress(mut s, 1, second)
+            } else {
+                proton.ui.update(mut s, move msg, mut cmds)
             }
+            dispatch(mut s, files, net)
+            stop_cancelled(s, 0, first)
+            stop_cancelled(s, 1, second)
+        }) {
+            // A window that cannot open would otherwise be asked for again and again.
+            if !r.is_open(ui.app.MAIN) { break }
+            opened = true
         }
-        if installed {
-            let already = false
-            for m in merged.view_of() {
-                if m.installed && proton.core.versions.same_version(m.version, candidate.version) { already = true }
-            }
-            if !already {
-                merged.push(proton.core.models.Runner {
-                    id: candidate.id.clone()
-                    name: candidate.name.clone()
-                    version: candidate.version.clone()
-                    source: candidate.source
-                    category: candidate.category
-                    installed: true
-                    folder: folder
-                    url: candidate.url.clone()
-                    sha256: candidate.sha256.clone()
-                    size: candidate.size
-                    notes: candidate.notes.clone()
-                    launcher_id: ""
-                })
-            }
+        r.close()
+        if !opened { code = 2 }
+        first.cancelled.store(true, .Relaxed)
+        second.cancelled.store(true, .Relaxed)
+        files.close()
+        net.close()
+        std.tasks.Task.join(move a)
+        std.tasks.Task.join(move b)
+        std.tasks.Task.join(move c)
+    }
+    files.release()
+    net.release()
+    reports.release()
+    code
+}
+
+fn dispatch(mut s: proton.state.State, files: std.sync.Channel<proton.jobs.Job>, net: std.sync.Channel<proton.jobs.Job>) {
+    for job in s.outbox {
+        if job is .Install { .. } || job is .Releases { .. } {
+            let _ = net.send(job.clone())
         } else {
-            let exists = false
-            for existing in merged.view_of() {
-                if !existing.installed && proton.core.versions.same_version(existing.version, candidate.version) { exists = true }
-            }
-            if !exists { merged.push(candidate.clone()) }
+            let _ = files.send(job.clone())
         }
     }
-    s.tools = merged
+    s.outbox = []
 }
 
-/// Load GitHub releases for a repository and merge them with installed tools.
-/// Network or JSON failures keep the current state.
-pub fn refresh_tools(mut s: proton.state.State, owner_repo: str) -> proton.state.State needs { http.Client } {
-    let json = try { proton.core.download.fetch_text(proton.core.releases.releases_api(owner_repo))? } catch {
-        _ => return s.clone()
-    }
-    let releases = try { proton.core.releases.parse(json)? } catch {
-        std.json.Bad { .. } => return s.clone()
-    }
-    let merged: Vec<proton.core.models.Runner> = []
-    let steam_root = ""
-    let found_steam = false
-    for launcher in s.launchers.view_of() {
-        if launcher.kind == .Steam && !found_steam {
-            steam_root = launcher.root.clone()
-            found_steam = true
+fn read_progress(mut s: proton.state.State, slot: u64, progress: proton.core.download.Progress) {
+    let i: u64 = 0
+    while i < s.downloads.len() {
+        if s.downloads[i].running && s.downloads[i].slot == slot && s.downloads[i].status != .Cancelled {
+            s.downloads[i].received = progress.done.load(.Relaxed)
+            let total = progress.total.load(.Relaxed)
+            if total > 0 { s.downloads[i].total = total }
+            s.downloads[i].status = if progress.unpacking.load(.Relaxed) { .Extracting } else { .Downloading }
         }
+        i += 1
     }
-    for tool in s.tools.view_of() {
-        if tool.installed { merged.push(tool.clone()) }
-    }
-    for release in releases.view_of() {
-        let installed = false
-        let folder = "${steam_root}/compatibilitytools.d/${release.folder}"
-        let existing_folder = ""
-        for existing in s.tools.view_of() {
-            if existing.installed && proton.core.versions.same_version(existing.version, release.version) {
-                installed = true
-                existing_folder = existing.folder.clone()
-                break
-            }
-        }
-        if installed { folder = existing_folder }
-        merged.push(proton.core.models.Runner {
-            id: "github:${release.folder}"
-            name: release.name.clone()
-            version: release.version.clone()
-            source: .ProtonGe
-            category: .Proton
-            installed: installed
-            folder: folder
-            url: release.url.clone()
-            sha256: release.sha256.clone()
-            size: release.size
-            notes: release.notes.clone()
-            launcher_id: steam_root.clone()
-        })
-    }
-    s.tools = merged
-    s.banner = "Loaded ${releases.len()} releases."
-    s.clone()
 }
 
-/// The home folder from the environment, or the current folder.
-pub fn home_dir() -> str needs { std.sys.Env } {
-    std.sys.Env.var("HOME") ?? "."
+fn stop_cancelled(s: proton.state.State, slot: u64, progress: proton.core.download.Progress) {
+    for item in s.downloads {
+        if item.running && item.slot == slot && item.status == .Cancelled { progress.cancelled.store(true, .Relaxed) }
+    }
+}
+
+fn files_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, data: str, config: str) needs { std.sys.Fs, std.sys.Process } {
+    loop {
+        let job = jobs.recv() ?? break
+        for report in proton.jobs.files(job, dirs, data, config) { let _ = reports.send(report.clone()) }
+    }
+}
+
+fn net_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, slot: u64, progress: proton.core.download.Progress) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    loop {
+        let job = jobs.recv() ?? break
+        match job {
+            .Releases { launcher } => for report in proton.jobs.releases(launcher, dirs) { let _ = reports.send(report.clone()) }
+            .Install { id, launcher, entry } => {
+                progress.done.store(0, .Relaxed)
+                progress.total.store(0, .Relaxed)
+                progress.unpacking.store(false, .Relaxed)
+                progress.unverified.store(false, .Relaxed)
+                // shortcut: a cancel of the previous item that lands just now stops this one too; give each job its own flag if seen.
+                progress.cancelled.store(false, .Relaxed)
+                let _ = reports.send(.Started { id: id.clone(), slot: slot })
+                let _ = reports.send(proton.jobs.install(id, launcher, entry, dirs, progress))
+            }
+            _ => ()
+        }
+    }
 }

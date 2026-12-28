@@ -1,0 +1,74 @@
+namespace proton.core.processes
+
+/// The process folders that this user can see.
+priv fn list() -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for entry in std.sys.Fs.list("/proc") ?? [] {
+        if (std.num.parse_u64(entry.name.clone()) ?? 0) > 0 { out.push("/proc/${entry.name}") }
+    }
+    out
+}
+
+/// The parts of a file that separates them with zero bytes. Bytes that are not text are replaced.
+priv fn words(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) ?? []
+    let out: Vec<str> = []
+    for part in std.text.from_utf8_lossy(bytes).split("\0") { out.push(part.clone()) }
+    out
+}
+
+priv fn base_at(command: Vec<str>, i: u64) -> str {
+    if i < command.len() { proton.core.paths.basename(command[i].clone()) } else { "" }
+}
+
+/// True when a command line runs a launcher that is a script.
+pub fn is_script(command: Vec<str>, name: str) -> bool {
+    let program = base_at(command, 0)
+    let shell = program == "sh" || program == "bash" || program == "env"
+    if !program.starts_with("python") && !shell { return program.starts_with(name) }
+    let script = base_at(command, 1)
+    if script == "-m" { base_at(command, 2).starts_with(name) } else { script.starts_with(name) }
+}
+
+priv fn runs_script(name: str) -> bool needs { std.sys.Fs } {
+    for process in list() {
+        if is_script(words("$process/cmdline"), name) { return true }
+    }
+    false
+}
+
+/// shortcut: does not tell two running Steam installs apart, match the process root if that is ever reported.
+priv fn runs(program: str) -> bool needs { std.sys.Fs } {
+    for process in list() {
+        if (std.sys.Fs.read_text("$process/comm") ?? "").trim() == program { return true }
+    }
+    false
+}
+
+/// True while this launcher runs and may write over edits to its files.
+pub fn running(launcher: proton.core.models.Launcher) -> bool needs { std.sys.Fs } {
+    match launcher.kind {
+        .Steam => runs("steam")
+        .Lutris => runs("lutris")
+        .Heroic => runs("heroic")
+        .Faugus => runs_script("faugus")
+        .ProtonAutogen => runs_script("proton-autogen") || runs_script("proton_autogen")
+        .Bottles => runs_script("bottles")
+        _ => false
+    }
+}
+
+/// True when a program of the user runs in this prefix.
+pub fn in_use(prefix: str) -> bool needs { std.sys.Fs } {
+    let real = proton.core.paths.canonicalize(prefix)
+    for process in list() {
+        for word in words("$process/environ") {
+            for key in ["WINEPREFIX=", "STEAM_COMPAT_DATA_PATH="] {
+                if !word.starts_with(key) { continue }
+                let value = word[key.len()..].clone()
+                if !value.is_empty() && proton.core.paths.is_under(proton.core.paths.canonicalize(value), real) { return true }
+            }
+        }
+    }
+    false
+}

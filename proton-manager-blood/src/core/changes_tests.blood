@@ -1,0 +1,105 @@
+namespace proton.core.changes
+
+fn launcher(kind: proton.core.models.LauncherKind, id: str, root: str) -> proton.core.models.Launcher {
+    proton.core.models.Launcher { id: id.clone(), name: id.clone(), kind: kind, root: root.clone(), packaging: .Native }
+}
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(proton.core.paths.parent(path))?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+const CONFIG: str = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"10\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"Old\"\n\t\t\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\t\t\"priority\"\t\t\"250\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+
+fn edit(launcher: proton.core.models.Launcher, change: Change) -> Edit { Edit { launcher: launcher.clone(), change: change.clone() } }
+
+test "retires a version that a Steam game uses" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-changes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let dirs = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        let steam = launcher(.Steam, "steam", "$root/steam")
+        let old = "$root/steam/compatibilitytools.d/Old"
+        put("$old/proton", "x")?
+        put("$root/steam/config/config.vdf", CONFIG)?
+        let all: Vec<proton.core.models.Launcher> = [steam.clone()]
+        let found = users(all.clone(), root.clone(), old.clone())?
+        assert found.len() == 1
+        assert found[0].name == "App 10"
+
+        // A game still uses it, so removal alone is refused and nothing is lost.
+        assert (try apply([edit(steam, .Remove { path: old.clone() })], all.clone(), dirs)) is .Err(_)
+        assert std.sys.Fs.exists("$old/proton")?
+
+        apply(retire(steam, old.clone(), found, [])?, all.clone(), dirs)?
+        assert !std.sys.Fs.exists(old.clone())?
+        assert users(all, root.clone(), old)?.is_empty()
+        assert (try uninstall(steam, "$root/steam/config", dirs)) is .Err(_)
+        assert (try uninstall(steam, "$root/steam/compatibilitytools.d/../config", dirs)) is .Err(_)
+        assert std.sys.Fs.exists("$root/steam/config/config.vdf")?
+    }
+}
+
+test "removes a linked version without its target" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-changes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let dirs = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        put("$root/shared/Tool/proton", "x")?
+        std.sys.Fs.make_dir_all("$root/steam/compatibilitytools.d")?
+        std.sys.Fs.symlink("$root/shared/Tool", "$root/steam/compatibilitytools.d/Tool")?
+        uninstall(launcher(.Steam, "steam", "$root/steam"), "$root/steam/compatibilitytools.d/Tool", dirs)?
+        assert std.sys.Fs.exists("$root/shared/Tool/proton")?
+        assert std.sys.Fs.list("$root/steam/compatibilitytools.d")?.is_empty()
+    }
+}
+
+test "edits wait for their launcher, and removals wait for them" {
+    let steam = launcher(.Steam, "steam", "/s")
+    let heroic = launcher(.Heroic, "heroic", "/h")
+    let edits: Vec<Edit> = [
+        edit(steam, .Tool { app_id: 1, tool: .Some("New") }),
+        edit(heroic, .Tool { app_id: 2, tool: .None }),
+        edit(heroic, .Remove { path: "/h/tools/proton/Old" }),
+    ]
+    let split = split_waiting(edits, ["steam"])
+    assert split.waiting.len() == 2
+    assert split.ready.len() == 1
+    let list = edits.clone()
+    add(mut list, edit(steam, .Tool { app_id: 1, tool: .None }))
+    assert list.len() == 3
+}
+
+test "sets the tool of a game in the other launchers" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-changes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let dirs = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+
+        let faugus = launcher(.Faugus, "faugus", "$root/faugus")
+        put("$root/faugus/games.json", "[{\"gameid\": \"one\", \"runner\": \"Default\", \"mine\": 1}, {\"gameid\": \"two\", \"runner\": \"Steam\"}]")?
+        let set = tool_edit(faugus, proton.core.library.number("one"), "GE-Proton10-1")
+        apply([set], [], dirs)?
+        let text = std.sys.Fs.read_text("$root/faugus/games.json")?
+        assert text.contains("\"runner\": \"GE-Proton10-1\"") && text.contains("\"mine\": 1")
+        assert (try apply([tool_edit(faugus, proton.core.library.number("two"), "x")], [], dirs)) is .Err(_)
+
+        let heroic = launcher(.Heroic, "heroic", "$root/heroic")
+        put("$root/heroic/sideload_apps/library.json", "{\"games\": [{\"app_name\": \"abc\", \"title\": \"Game\", \"is_installed\": true, \"install\": {\"platform\": \"windows\", \"executable\": \"/g/a.exe\"}}]}")?
+        put("$root/heroic/tools/proton/GE-Proton10-1/proton", "x")?
+        let games = proton.core.library.heroic_games(heroic, root.clone())
+        assert games.len() == 1
+        apply([tool_edit(heroic, games[0].app_id, "GE-Proton10-1")], [], dirs)?
+        assert proton.core.library.heroic_games(heroic, root.clone())[0].runner == .Some("GE-Proton10-1")
+        assert (try apply([tool_edit(heroic, games[0].app_id, "Missing")], [], dirs)) is .Err(_)
+        apply([edit(heroic, .Tool { app_id: games[0].app_id, tool: .None })], [], dirs)?
+        assert !std.sys.Fs.read_text("$root/heroic/GamesConfig/abc.json")?.contains("wineVersion")
+    }
+}
+
+fn tool_edit(launcher: proton.core.models.Launcher, app_id: u64, tool: str) -> Edit {
+    edit(launcher, .Tool { app_id: app_id, tool: .Some(tool.clone()) })
+}

@@ -31,19 +31,22 @@ fn add_epic_prefix(prefix: str, mut roots: Vec<str>) needs { std.sys.Fs } {
     }
 }
 
-fn is_digits(text: str) -> bool {
-    if text.is_empty() { return false }
-    for c in text.chars() {
-        if c < '0' || c > '9' { return false }
+/// A folder that the user added as a place for tools.
+pub fn custom_launcher(folder: str) -> proton.core.models.Launcher needs { std.sys.Fs } {
+    proton.core.models.Launcher {
+        id: "folder:$folder"
+        name: proton.core.paths.basename(folder)
+        kind: .Custom
+        root: folder.clone()
+        packaging: proton.core.paths.packaging_for(folder)
     }
-    true
 }
 
 /// Launchers that exist on disk, de-duplicated by kind and canonical root.
-pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher]) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data: str = "", config: str = "") -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Launcher> = []
     let seen: Vec<(proton.core.models.LauncherKind, str)> = []
-    for candidate in proton.core.paths.candidates(home) {
+    for candidate in proton.core.paths.candidates_xdg(home, if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }) {
         let canon = proton.core.paths.canonicalize(candidate.root.clone())
         let duplicate = false
         for old in seen.view_of() {
@@ -318,18 +321,30 @@ fn is_valve_or_not_game(id: u64) -> bool {
     false
 }
 
+/// The profile that Steam used last: its settings file is the newest one.
+pub fn localconfig(root: str) -> Option<str> needs { std.sys.Fs } {
+    let userdata = proton.core.paths.join(root, "userdata")
+    let newest: i64 = 0
+    let found: Option<str> = .None
+    for entry in list_opt(userdata.clone()) {
+        let path = proton.core.paths.join(userdata.clone(), "${entry.name}/config/localconfig.vdf")
+        let stat = try { std.sys.Fs.stat(path.clone())? } catch { _ => continue }
+        let modified = stat.modified.ns
+        if stat.kind != .File || (found is .Some(_) && modified < newest) { continue }
+        newest = modified
+        found = .Some(path)
+    }
+    found
+}
+
+pub fn shortcuts_file(root: str) -> Option<str> needs { std.sys.Fs } {
+    let config = localconfig(root)?
+    .Some(proton.core.paths.join(proton.core.paths.parent(config), "shortcuts.vdf"))
+}
+
 fn steam_launch_options(root: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
     let out: Vec<(u64, str)> = []
-    let userdata = proton.core.paths.join(root, "userdata")
-    let best = ""
-    for entry in list_opt(userdata.clone()) {
-        let dir = entry.name
-        if is_digits(dir.clone()) {
-            if dir > best { best = dir.clone() }
-        }
-    }
-    if best.is_empty() { return out }
-    let path = proton.core.paths.join(userdata, "${best}/config/localconfig.vdf")
+    let path = localconfig(root) ?? return out
     let text = read_opt(path) ?? ""
     for pair in proton.core.vdf.parse(text) {
         if pair.key != "LaunchOptions" { continue }
@@ -397,16 +412,7 @@ pub fn steam_games(launcher: proton.core.models.Launcher) -> Vec<proton.core.mod
         }
     }
     // Read non-Steam games from the shortcuts.vdf file.
-    let userdata = proton.core.paths.join(launcher.root.clone(), "userdata")
-    let best = ""
-    for entry in list_opt(userdata.clone()) {
-        let dir = entry.name
-        if is_digits(dir.clone()) {
-            if dir > best { best = dir.clone() }
-        }
-    }
-    if !best.is_empty() {
-        let shortcuts_path = proton.core.paths.join(userdata, "${best}/config/shortcuts.vdf")
+    if shortcuts_file(launcher.root.clone()) is .Some(shortcuts_path) {
         let bytes = try { std.sys.Fs.read(shortcuts_path)? } catch { std.sys.IoError { .. } => [] }
         if bytes.len() > 0 {
             let shortcuts = try { proton.core.shortcuts.games(bytes, launcher.root.clone(), launcher.id.clone())? } catch { proton.core.shortcuts.ShortcutError.Broken => [] }
@@ -445,10 +451,10 @@ pub fn steam_games(launcher: proton.core.models.Launcher) -> Vec<proton.core.mod
 }
 
 /// Games of any launcher: Steam reads its libraries; the rest read their own files.
-pub fn games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+pub fn games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     match launcher.kind {
         .Steam => steam_games(launcher)
-        .Heroic | .Bottles | .Lutris | .Faugus | .ProtonAutogen | .Epic | .EpicLinux => proton.core.library.games(launcher, home)
+        .Heroic | .Bottles | .Lutris | .Faugus | .ProtonAutogen | .Epic | .EpicLinux => proton.core.library.games(launcher, home, mut problems)
         _ => []
     }
 }

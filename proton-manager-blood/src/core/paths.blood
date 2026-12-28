@@ -200,3 +200,27 @@ pub fn candidates_xdg(home: str, data: str, config: str) -> Vec<proton.core.mode
     }
     out
 }
+
+/// The folders of this user that the app works in.
+pub struct Dirs {
+    pub home: str
+    /// Holds the files of the app itself.
+    pub config: str
+    pub cache: str
+}
+
+/// The folders that the environment names.
+pub fn dirs() -> Dirs needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    Dirs {
+        home: home.clone()
+        config: join(xdg("XDG_CONFIG_HOME", home.clone(), ".config"), "proton-manager")
+        cache: join(xdg("XDG_CACHE_HOME", home.clone(), ".cache"), "proton-manager")
+    }
+}
+
+/// The specification ignores a value that is not absolute.
+priv fn xdg(name: str, home: str, standard: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.starts_with("/") { value } else { join(home, standard) }
+}

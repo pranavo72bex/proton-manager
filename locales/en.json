@@ -462,5 +462,11 @@
   "window_windowed": "Windowed",
   "wine_hint": "Environment variables and command prefixes belong to the launch options below.",
   "wine_settings": "Wine settings",
-  "write_log": "Write a Proton log: turn on, save, start the game once, then come back here"
+  "write_log": "Write a Proton log: turn on, save, start the game once, then come back here",
+  "target_needs_name": "A custom target needs a name and a folder.",
+  "added_target": "Added custom target",
+  "tools": "tools",
+  "active_downloads": "active downloads",
+  "proton_version": "PROTON VERSION",
+  "default_runner": "Using the default runner."
 }

@@ -1,21 +1,5 @@
 namespace proton.core.download
 
-test "fresh download starts from zero" {
-    assert plan_resume(0, 1000, true, true) == .Start
-}
-
-test "complete file is not downloaded again" {
-    assert plan_resume(1000, 1000, true, true) == .Complete
-}
-
-test "partial file resumes only with a strong etag and ranges" {
-    assert plan_resume(400, 1000, true, true) == .Resume(400)
-    assert plan_resume(400, 1000, false, true) == .Restart
-    assert plan_resume(400, 1000, true, false) == .Restart
-    assert plan_resume(1200, 1000, true, true) == .Restart
-    assert plan_resume(400, 0, true, true) == .Resume(400)
-}
-
 test "percent is clamped" {
     assert percent(0, 100) == 0
     assert percent(50, 100) == 50
@@ -23,15 +7,81 @@ test "percent is clamped" {
     assert percent(50, 0) == 0
 }
 
-test "resume decision is stable for any total" (seed: u64, mut random: std.Tape) {
-    let total = random.pick(100000) + 1
-    let have = random.pick(total + 1)
-    let decision = plan_resume(have, total, true, true)
-    if have == 0 {
-        assert decision == .Start
-    } else if have == total {
-        assert decision == .Complete
-    } else {
-        assert decision == .Resume(have)
+test "a mirror is used only for GitHub files and only when it is a plain address" {
+    let url = "https://github.com/a/b/releases/download/1/x.tar.gz"
+    assert download_url(url, "https://m.example/") == "https://m.example/$url"
+    assert download_url(url, "http://m.example") == url
+    assert download_url(url, "https://m.example/?q=") == url
+    assert download_url("https://gitlab.com/x", "https://m.example") == "https://gitlab.com/x"
+}
+
+test "a checksum is read from a list of files or alone" {
+    let a = std.text.repeat("A", 64)
+    let b = std.text.repeat("b", 64)
+    assert checksum("$a  one.tar.gz\n$b *dir/two.tar.gz\n", "two.tar.gz") == .Some(b.clone())
+    assert checksum("$a\n", "one.tar.gz") == .Some(a.lower())
+    assert checksum("$a  other\nshort x\n", "one.tar.gz") == .None
+}
+
+const URL: str = "https://example.org/x.tar.gz"
+
+fn reply(status: u16, fields: [(str, str)], body: str) -> http.StubRoute fails { http.InvalidHeader } {
+    let headers = http.ClientHeaders.new()
+    for f in fields { headers.set(f.0, f.1)? }
+    http.StubRoute.ok(.Get, .Any, status, headers, std.bytes.of_str(body))
+}
+
+/// Runs one download against `route` with `have` already on disk, and returns the file or the reason.
+fn run(move route: http.StubRoute, have: str, sha256: Option<str>) -> (str, str, u64) fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move route)) } {
+            let part = part_path("/c", URL)
+            std.sys.Fs.make_dir_all("/c/downloads")?
+            if !have.is_empty() {
+                std.sys.Fs.write(part, std.bytes.of_str(have))?
+                std.sys.Fs.write(tag_path(part), std.bytes.of_str("\"v1\""))?
+            }
+            let why = try { fetch(part, URL, sha256, Net {}, Progress {})?; "" } catch { e => e.why }
+            let text = if std.sys.Fs.exists(part)? { std.sys.Fs.read_text(part)? } else { "" }
+            (text, why, http.ClientStubCtrl.request_count())
+        }
+    }
+}
+
+test "a download starts, resumes and starts again as the server allows" {
+    let sum = proton.core.archive.sha256_hex(std.bytes.of_str("hello world"))
+    let (text, why, _) = run(reply(200, [("content-length", "11")], "hello world")?, "", .Some(sum.clone()))?
+    assert (text, why) == ("hello world", "")
+    let (text, why, _) = run(reply(206, [("content-range", "bytes 6-10/11"), ("content-length", "5")], "world")?, "hello ", .Some(sum.clone()))?
+    assert (text, why) == ("hello world", "")
+    let (text, why, _) = run(reply(200, [("content-length", "11")], "hello world")?, "other bytes that are longer", .Some(sum.clone()))?
+    assert (text, why) == ("hello world", "")
+}
+
+test "a wrong checksum removes the file" {
+    let (text, why, _) = run(reply(200, [], "hello")?, "", .Some(std.text.repeat("0", 64)))?
+    assert text == ""
+    assert why == "the download does not match its SHA-256 checksum"
+}
+
+test "a missing file ends at once and a busy server is asked five times" {
+    let (_, why, asked) = run(reply(404, [], "")?, "", .None)?
+    assert why == "the server answered with status 404"
+    assert asked == 1
+    let (_, why, asked) = run(reply(503, [], "")?, "", .None)?
+    assert why == "the server answered with status 503"
+    assert asked == 5
+}
+
+test "a cancelled download leaves nothing" {
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(reply(200, [], "hello")?)) } {
+            std.sys.Fs.make_dir_all("/c/downloads")?
+            let progress = Progress {}
+            progress.cancelled.store(true, .Relaxed)
+            let why = try { fetch(part_path("/c", URL), URL, .None, Net {}, progress)?; "" } catch { e => e.why }
+            assert why == "cancelled"
+            assert std.sys.Fs.list("/c/downloads")?.is_empty()
+        }
     }
 }

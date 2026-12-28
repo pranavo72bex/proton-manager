@@ -349,6 +349,7 @@ proton-manager-blood/
   src/state.blood     state reducer
   src/msg.blood       messages
   src/ui.blood        user interface
+  src/i18n.blood      translations
   src/ui_tests.blood  UI tests
   src/app_tests.blood app tests
   src/state_tests.blood state tests

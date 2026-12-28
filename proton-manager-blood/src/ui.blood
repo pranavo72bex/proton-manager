@@ -160,12 +160,13 @@ fn footer_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
     )
 }
 
-fn tab_label(tab: proton.state.Tab) -> str {
-    match tab {
-        .Games => "Games"
-        .CompatibilityTools => "Compatibility Tools"
-        .Downloads => "Downloads"
-        .Diagnostics => "Diagnostics"
+fn view_label(view: proton.state.View) -> str {
+    match view {
+        .All => proton.i18n.t("all")
+        .Tools => proton.i18n.t("compat_tools")
+        .Games => proton.i18n.t("games")
+        .System => proton.i18n.t("system")
+        .Settings => proton.i18n.t("settings")
     }
 }
 
@@ -193,6 +194,7 @@ fn selected_filter(s: proton.state.State, idx: u64) -> bool {
 }
 
 fn matches_launcher(s: proton.state.State, launcher_id: str) -> bool {
+    if launcher_id.is_empty() { return true }
     match proton.state.selected_launcher_id(s) {
         .Some(id) => launcher_id == id
         .None => true
@@ -220,7 +222,7 @@ fn draw_title(mut v: ui.View<proton.msg.Msg>) {
     v.col("titlebar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: st }) {
         mut v => {
             let ts = title_style(mut v)
-            v.text("title", "Proton Manager", ts)
+            v.text("title", proton.i18n.t("title"), ts)
         }
     }
 }
@@ -232,29 +234,29 @@ fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
             let fs = field_style(mut v)
             v.field(
                 "search",
-                "Search",
+                proton.i18n.t("search"),
                 s.query.clone(),
                 ui.FieldSpec { w: ui.Sizing.fixed(280.0), style: fs },
                 { move q => proton.msg.Msg.Query(q) },
             )
-            let tabs: [proton.state.Tab; 4] = [.Games, .CompatibilityTools, .Downloads, .Diagnostics]
+            let views: [proton.state.View; 5] = [.All, .Tools, .Games, .System, .Settings]
             let i: u64 = 0
-            while i < tabs.len() {
-                let tab = tabs[i]
-                let label = tab_label(tab)
-                let chosen = s.tab == tab
+            while i < views.len() {
+                let view = views[i]
+                let label = view_label(view)
+                let chosen = s.view == view
                 let ts = tab_style(mut v, chosen)
-                v.button_styled("tab-${i}", label.clone(), ts, proton.msg.Msg.PickTab(i))
+                v.button_styled("tab-${i}", label.clone(), ts, proton.msg.Msg.PickView(i))
                 i += 1
             }
             v.spacer("grow", .Fill, .Hug)
             let bs = button_style(mut v, false)
-            v.button_styled("refresh", "Refresh", bs, proton.msg.Msg.Refresh)
-            v.button_styled("add-target", "+ Add Custom Target", bs, proton.msg.Msg.AddTarget)
+                            v.button_styled("refresh", proton.i18n.t("refresh"), bs, proton.msg.Msg.Refresh)
+                            v.button_styled("add-target", proton.i18n.t("add_target"), bs, proton.msg.Msg.AddTarget)
             let dl_label = if s.downloads.len() > 0 {
-                "Downloads (${s.downloads.len()})"
+                "${proton.i18n.t("downloads")} (${s.downloads.len()})"
             } else {
-                "Downloads"
+                proton.i18n.t("downloads")
             }
             v.button_styled("open-downloads", dl_label, bs, proton.msg.Msg.OpenDownloads)
         }
@@ -266,13 +268,21 @@ fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     v.col("sidebar", ui.Box { w: .Fixed { pt: 230.0 }, h: .Fill, gap: 2.0, style: st }) {
         mut v => {
             let sec = sidebar_section_style(mut v)
-            v.text("launchers-header", "LAUNCHERS", sec)
+            v.text("places-header", proton.i18n.t("places_header"), sec)
+            let ov_selected = s.place == .Overview
+            let ov_st = sidebar_row_style(mut v, ov_selected)
+            v.button_styled("place-overview", proton.i18n.t("overview"), ov_st, proton.msg.Msg.PickPlace(0))
+            let ins_selected = s.place == .Installed
+            let ins_st = sidebar_row_style(mut v, ins_selected)
+            v.button_styled("place-installed", proton.i18n.t("installed_place"), ins_st, proton.msg.Msg.PickPlace(1))
+            let sec2 = sidebar_section_style(mut v)
+            v.text("launchers-header", proton.i18n.t("launchers_header"), sec2)
             let all_selected = match s.filter {
                 .AllLaunchers => true
                 _ => false
             }
             let row_st = sidebar_row_style(mut v, all_selected)
-            v.button_styled("filter-all", "All Launchers", row_st, proton.msg.Msg.PickFilter(-1))
+            v.button_styled("filter-all", proton.i18n.t("all_launchers"), row_st, proton.msg.Msg.PickFilter(-1))
             let i: u64 = 0
             while i < s.launchers.len() {
                 let launcher = s.launchers[i].clone()
@@ -283,10 +293,10 @@ fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
                 i += 1
             }
             v.spacer("sidebar-grow", .Fill, .Fill)
-            let sec2 = sidebar_section_style(mut v)
-            v.text("custom-header", "CUSTOM FOLDERS", sec2)
+            let sec3 = sidebar_section_style(mut v)
+            v.text("custom-header", proton.i18n.t("custom_folders"), sec3)
             let plus_st = sidebar_row_style(mut v, false)
-            v.button_styled("sidebar-add", "+ Add Custom Target", plus_st, proton.msg.Msg.AddTarget)
+            v.button_styled("sidebar-add", proton.i18n.t("add_target"), plus_st, proton.msg.Msg.AddTarget)
         }
     }
 }
@@ -302,7 +312,7 @@ fn draw_banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
             v.text("banner-text", text, ts)
             v.spacer("banner-grow", .Fill, .Hug)
             let bs = button_style(mut v, false)
-            v.button_styled("banner-close", "Close", bs, proton.msg.Msg.DismissBanner)
+            v.button_styled("banner-close", proton.i18n.t("close"), bs, proton.msg.Msg.DismissBanner)
         }
     }
 }
@@ -311,9 +321,9 @@ fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     let header = header_cell_style(mut v)
     v.row("games-head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, style: header }) {
         mut v => {
-            v.text_box("gh-game", "GAME", .Fill, .Hug, header)
-            v.text_box("gh-appid", "APP ID", .Fixed { pt: 90.0 }, .Hug, header)
-            v.text_box("gh-runner", "PROTON VERSION", .Fixed { pt: 180.0 }, .Hug, header)
+            v.text_box("gh-game", proton.i18n.t("game"), .Fill, .Hug, header)
+            v.text_box("gh-appid", proton.i18n.t("app_id"), .Fixed { pt: 90.0 }, .Hug, header)
+            v.text_box("gh-runner", proton.i18n.t("proton_version"), .Fixed { pt: 180.0 }, .Hug, header)
             v.text_box("gh-action", "", .Fixed { pt: 140.0 }, .Hug, header)
         }
     }
@@ -328,7 +338,7 @@ fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
     if shown.len() == 0 {
         let ts = plain_text_style(mut v, muted_color())
-        v.text("games-empty", "No games found.", ts)
+        v.text("games-empty", proton.i18n.t("no_games"), ts)
         return
     }
     let list_st = panel_style(mut v)
@@ -346,12 +356,12 @@ fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
                         v.text_box("game-id-${idx}", "${game.app_id}", .Fixed { pt: 90.0 }, .Hug, ms)
                         let runner_text = match game.runner {
                             .Some(name) => name.clone()
-                            .None => "Using the default runner."
+                            .None => proton.i18n.t("default_runner")
                         }
                         let runner_style = if game.runner is .Some(_) { ts } else { ms }
                         v.text_box("game-runner-${idx}", runner_text, .Fixed { pt: 180.0 }, .Hug, runner_style)
                         let bs = button_style(mut v, false)
-                        v.button_styled("game-switch-${idx}", "Change version", bs, proton.msg.Msg.SwitchRunner(idx))
+                        v.button_styled("game-switch-${idx}", proton.i18n.t("change_version"), bs, proton.msg.Msg.SwitchRunner(idx))
                     }
                 }
             }
@@ -363,10 +373,10 @@ fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     let header = header_cell_style(mut v)
     v.row("tools-head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, style: header }) {
         mut v => {
-            v.text_box("th-name", "VERSION", .Fill, .Hug, header)
-            v.text_box("th-source", "SOURCE", .Fixed { pt: 120.0 }, .Hug, header)
-            v.text_box("th-size", "SIZE", .Fixed { pt: 90.0 }, .Hug, header)
-            v.text_box("th-status", "STATUS", .Fixed { pt: 90.0 }, .Hug, header)
+            v.text_box("th-name", proton.i18n.t("version"), .Fill, .Hug, header)
+            v.text_box("th-source", proton.i18n.t("source"), .Fixed { pt: 120.0 }, .Hug, header)
+            v.text_box("th-size", proton.i18n.t("size"), .Fixed { pt: 90.0 }, .Hug, header)
+            v.text_box("th-status", proton.i18n.t("status"), .Fixed { pt: 90.0 }, .Hug, header)
             v.text_box("th-actions", "", .Fixed { pt: 190.0 }, .Hug, header)
         }
     }
@@ -374,14 +384,14 @@ fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     let i: u64 = 0
     while i < s.tools.len() {
         let tool = s.tools[i].clone()
-        if proton.state.matches(s.query, tool.name) || proton.state.matches(s.query, tool.version) {
+        if matches_launcher(s, tool.launcher_id) && (proton.state.matches(s.query, tool.name) || proton.state.matches(s.query, tool.version)) {
             shown.push((i, tool))
         }
         i += 1
     }
     if shown.len() == 0 {
         let ts = plain_text_style(mut v, muted_color())
-        v.text("tools-empty", "No compatibility tools found.", ts)
+        v.text("tools-empty", proton.i18n.t("no_tools"), ts)
         return
     }
     let list_st = panel_style(mut v)
@@ -398,16 +408,16 @@ fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
                         v.text_box("tool-name-${idx}", tool.name.clone(), .Fill, .Hug, ts)
                         v.text_box("tool-source-${idx}", proton.core.models.runner_source_label(tool.source), .Fixed { pt: 120.0 }, .Hug, ms)
                         v.text_box("tool-size-${idx}", size_text(tool.size), .Fixed { pt: 90.0 }, .Hug, ms)
-                        let status = if tool.installed { "Installed" } else { "Available" }
+                        let status = if tool.installed { proton.i18n.t("installed") } else { proton.i18n.t("available") }
                         let ss = small_text_style(mut v, if tool.installed { success_color() } else { muted_color() })
                         v.text_box("tool-status-${idx}", status, .Fixed { pt: 90.0 }, .Hug, ss)
                         let bs = button_style(mut v, !tool.installed)
                         let bs2 = button_style(mut v, false)
                         if tool.installed {
-                            v.button_styled("tool-verify-${idx}", "Verify", bs2, proton.msg.Msg.VerifyTool(idx))
-                            v.button_styled("tool-remove-${idx}", "Uninstall", bs2, proton.msg.Msg.RemoveTool(idx))
+                            v.button_styled("tool-verify-${idx}", proton.i18n.t("verify"), bs2, proton.msg.Msg.VerifyTool(idx))
+                            v.button_styled("tool-remove-${idx}", proton.i18n.t("uninstall"), bs2, proton.msg.Msg.RemoveTool(idx))
                         } else {
-                            v.button_styled("tool-install-${idx}", "Install", bs, proton.msg.Msg.InstallTool(idx))
+                            v.button_styled("tool-install-${idx}", proton.i18n.t("install"), bs, proton.msg.Msg.InstallTool(idx))
                         }
                     }
                 }
@@ -419,7 +429,7 @@ fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
 fn draw_downloads(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     if s.downloads.len() == 0 {
         let ts = plain_text_style(mut v, muted_color())
-        v.text("downloads-empty", "No downloads.", ts)
+        v.text("downloads-empty", proton.i18n.t("no_downloads"), ts)
         return
     }
     let list_st = panel_style(mut v)
@@ -438,14 +448,14 @@ fn draw_downloads(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
                         v.text_box("dl-status-${i}", status_text, .Fixed { pt: 190.0 }, .Hug, ms)
                         let bs = button_style(mut v, false)
                         if download_active(item) {
-                            v.button_styled("dl-cancel-${i}", "Cancel", bs, proton.msg.Msg.CancelDownload(i))
+                            v.button_styled("dl-cancel-${i}", proton.i18n.t("cancel"), bs, proton.msg.Msg.CancelDownload(i))
                         }
                         let can_retry = match item.status {
                             .Failed | .Cancelled => true
                             _ => false
                         }
                         if can_retry {
-                            v.button_styled("dl-retry-${i}", "Retry", bs, proton.msg.Msg.RetryDownload(i))
+                            v.button_styled("dl-retry-${i}", proton.i18n.t("retry"), bs, proton.msg.Msg.RetryDownload(i))
                         }
                     }
                 }
@@ -462,7 +472,7 @@ fn draw_downloads(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
 fn draw_diagnostics(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     if s.diagnostics.len() == 0 {
         let ts = plain_text_style(mut v, muted_color())
-        v.text("diagnostics-empty", "No problems found.", ts)
+        v.text("diagnostics-empty", proton.i18n.t("no_diagnostics"), ts)
         return
     }
     let list_st = panel_style(mut v)
@@ -486,17 +496,65 @@ fn draw_diagnostics(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
+fn draw_view_all(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+    draw_games(s, mut v)
+}
+
+fn draw_view_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+    draw_diagnostics(s, mut v)
+}
+
+fn draw_view_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+    let header = header_cell_style(mut v)
+    let list_st = panel_style(mut v)
+    v.row("settings-head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, style: header }) {
+        mut v => {
+            v.text_box("st-key", proton.i18n.t("setting"), .Fill, .Hug, header)
+            v.text_box("st-val", proton.i18n.t("value"), .Fixed { pt: 240.0 }, .Hug, header)
+        }
+    }
+    v.col("settings-list", ui.Box { w: .Fill, h: .Hug, gap: 0.0, style: list_st }) {
+        mut v => {
+            let ts = plain_text_style(mut v, text_color())
+            let ms = small_text_style(mut v, muted_color())
+            v.row("setting-theme", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: row_style(mut v) }) {
+                mut v => {
+                    v.text_box("st-theme", "theme", .Fill, .Hug, ts)
+                    v.text_box("st-theme-val", s.settings.theme.clone(), .Fixed { pt: 240.0 }, .Hug, ms)
+                }
+            }
+            v.row("setting-language", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: row_style(mut v) }) {
+                mut v => {
+                    v.text_box("st-language", "language", .Fill, .Hug, ts)
+                    let lang = match s.settings.language {
+                        .Some(l) => l.clone()
+                        .None => "system"
+                    }
+                    v.text_box("st-language-val", lang, .Fixed { pt: 240.0 }, .Hug, ms)
+                }
+            }
+            v.row("setting-badges", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: row_style(mut v) }) {
+                mut v => {
+                    v.text_box("st-badges", "badges", .Fill, .Hug, ts)
+                    v.text_box("st-badges-val", "${s.settings.badges}", .Fixed { pt: 240.0 }, .Hug, ms)
+                }
+            }
+        }
+    }
+}
+
 fn draw_content(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     let st = content_style(mut v)
     v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: st }) {
         mut v => {
             draw_banner(s, mut v)
             v.scroll("content-scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) {
-                mut v => match s.tab {
+                mut v => match s.view {
+                    .All => draw_view_all(s, mut v)
+                    .Tools => draw_tools(s, mut v)
                     .Games => draw_games(s, mut v)
-                    .CompatibilityTools => draw_tools(s, mut v)
-                    .Downloads => draw_downloads(s, mut v)
-                    .Diagnostics => draw_diagnostics(s, mut v)
+                    .System => draw_view_system(s, mut v)
+                    .Settings => draw_view_settings(s, mut v)
                 }
             }
         }
@@ -506,7 +564,7 @@ fn draw_content(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
 fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     let st = footer_style(mut v)
     let active = proton.state.active_downloads(s)
-    let text = "${s.launchers.len()} launchers · ${s.games.len()} games · ${s.tools.len()} tools · ${active} active downloads"
+    let text = "${s.launchers.len()} ${proton.i18n.t("launchers")} · ${s.games.len()} ${proton.i18n.t("games").lower()} · ${s.tools.len()} ${proton.i18n.t("tools")} · ${active} ${proton.i18n.t("active_downloads")}"
     v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, style: st }) {
         mut v => {
             v.text("footer-text", text, st)
@@ -522,11 +580,11 @@ fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) 
             v.col("add-target-modal", ui.Box { w: .Fixed { pt: 460.0 }, h: .Hug, gap: 12.0, style: ms }) {
                 mut v => {
                     let hs = strong_style(mut v, text_color())
-                    v.text("modal-title", "Add Custom Target", hs)
+                    v.text("modal-title", proton.i18n.t("add_target"), hs)
                     let fs = field_style(mut v)
                     v.field(
                         "target-name",
-                        "Name",
+                        proton.i18n.t("name"),
                         s.target_name.clone(),
                         ui.FieldSpec { w: ui.Sizing.Fill, style: fs },
                         { move name => proton.msg.Msg.TargetName(name) },
@@ -534,7 +592,7 @@ fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) 
                     let fs2 = field_style(mut v)
                     v.field(
                         "target-path",
-                        "Folder path",
+                        proton.i18n.t("folder_path"),
                         s.target_path.clone(),
                         ui.FieldSpec { w: ui.Sizing.Fill, style: fs2 },
                         { move path => proton.msg.Msg.TargetPath(path) },
@@ -547,8 +605,8 @@ fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) 
                         mut v => {
                             let bs2 = button_style(mut v, false)
                             let bs = button_style(mut v, true)
-                            v.button_styled("modal-cancel", "Cancel", bs2, proton.msg.Msg.CloseModal)
-                            v.button_styled("modal-save", "Save Target", bs, proton.msg.Msg.SaveTarget)
+                            v.button_styled("modal-cancel", proton.i18n.t("cancel"), bs2, proton.msg.Msg.CloseModal)
+                            v.button_styled("modal-save", proton.i18n.t("save_target"), bs, proton.msg.Msg.SaveTarget)
                         }
                     }
                 }
@@ -558,8 +616,8 @@ fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) 
 }
 
 fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, game_index: u64, new_runner: Option<str>, new_launch_options: Option<str>) {
-    let new_runner = new_runner.clone();
-    let new_launch_options = new_launch_options.clone();
+    let runner_val = new_runner.clone();
+    let options_val = new_launch_options.clone();
     let backdrop = backdrop_style(mut v)
     v.col("modal-backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop }) {
         mut v => {
@@ -567,25 +625,25 @@ fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, g
             v.col("edit-game-modal", ui.Box { w: .Fixed { pt: 460.0 }, h: .Hug, gap: 12.0, style: ms }) {
                 mut v => {
                     let hs = strong_style(mut v, text_color())
-                    v.text("modal-title", "Edit Game", hs)
+                    v.text("modal-title", proton.i18n.t("edit_game"), hs)
                     if game_index < s.games.len() {
                         let game = s.games[game_index].clone()
                         let ts = plain_text_style(mut v, text_color())
                         v.text("game-name", game.name.clone(), ts)
-                        v.button_styled("game-switch", "Change runner", button_style(mut v, true), proton.msg.Msg.SwitchRunner(game_index))
+                        v.button_styled("game-switch", proton.i18n.t("change_runner"), button_style(mut v, true), proton.msg.Msg.SwitchRunner(game_index))
                     }
                     v.row("modal-actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) {
                         mut v => {
                             let bs2 = button_style(mut v, false)
                             let bs = button_style(mut v, true)
-                            v.button_styled("modal-cancel", "Cancel", bs2, proton.msg.Msg.CloseModal)
-                            v.button_styled("modal-save", "Save", bs, proton.msg.Msg.EditGame {
+                            v.button_styled("modal-cancel", proton.i18n.t("cancel"), bs2, proton.msg.Msg.CloseModal)
+                            v.button_styled("modal-save", proton.i18n.t("save"), bs, proton.msg.Msg.EditGame {
                                 game_index: game_index,
-                                new_runner: new_runner,
-                                new_launch_options: new_launch_options,
+                                new_runner: runner_val,
+                                new_launch_options: options_val,
                             })
-                            v.button_styled("modal-backup", "Backup prefix", bs2, proton.msg.Msg.BackupPrefix { game_index: game_index })
-                            v.button_styled("modal-reset", "Reset prefix", bs, proton.msg.Msg.ResetPrefix { game_index: game_index })
+                            v.button_styled("modal-backup", proton.i18n.t("backup_prefix"), bs2, proton.msg.Msg.BackupPrefix { game_index: game_index })
+                            v.button_styled("modal-reset", proton.i18n.t("reset_prefix"), bs, proton.msg.Msg.ResetPrefix { game_index: game_index })
                         }
                     }
                 }
@@ -602,7 +660,7 @@ fn draw_download_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
             v.col("downloads-modal", ui.Box { w: .Fixed { pt: 620.0 }, h: .Hug, gap: 12.0, style: ms }) {
                 mut v => {
                     let hs = strong_style(mut v, text_color())
-                    v.text("downloads-title", "Downloads", hs)
+                    v.text("downloads-title", proton.i18n.t("downloads_title"), hs)
                     v.col("downloads-modal-body", ui.Box { w: .Fill, h: .Hug }) {
                         mut v => {
                             draw_downloads(s, mut v)
@@ -611,7 +669,7 @@ fn draw_download_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
                     v.row("downloads-actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) {
                         mut v => {
                             let bs = button_style(mut v, false)
-                            v.button_styled("downloads-close", "Close", bs, proton.msg.Msg.CloseModal)
+                            v.button_styled("downloads-close", proton.i18n.t("close"), bs, proton.msg.Msg.CloseModal)
                         }
                     }
                 }

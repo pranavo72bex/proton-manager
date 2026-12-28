@@ -1,0 +1,34 @@
+namespace proton.core.store
+
+test "a batch writes each file once, keeps the first content and the permissions" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-store")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = proton.core.paths.join(dir.path(), "config.vdf")
+        std.sys.Fs.write(path.clone(), std.bytes.of_str("one"))?
+        let batch = files()
+        put_text(mut batch, path.clone(), "two")?
+        assert text_of(mut batch, path.clone())? == "two"
+        assert std.sys.Fs.read_text(path.clone())? == "one"
+        save_all(batch)?
+        assert std.sys.Fs.read_text(path.clone())? == "two"
+        assert std.sys.Fs.read_text("${path}.proton-manager.bak")? == "one"
+        let again = files()
+        put_text(mut again, path.clone(), "three")?
+        std.sys.Fs.write(path.clone(), std.bytes.of_str("steam"))?
+        assert (try save_all(again)) is .Err(_)
+        assert std.sys.Fs.read_text(path)? == "steam"
+    }
+}
+
+test "own files are saved into folders that do not exist yet" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-store")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = proton.core.paths.join(dir.path(), "new/deep/list.json")
+        save(path.clone(), "[1]")?
+        save(path.clone(), "[2]")?
+        assert std.sys.Fs.read_text(path)? == "[2]"
+        assert nearest(proton.core.paths.join(dir.path(), "none/here")) == dir.path()
+    }
+}

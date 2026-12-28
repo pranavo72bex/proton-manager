@@ -1,0 +1,27 @@
+namespace proton.core.history
+
+test "a game can go back to the setup before a change" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        std.sys.Fs.make_dir_all("/faugus")?
+        std.sys.Fs.write("/faugus/games.json", std.bytes.of_str("[{\"title\": \"Fox\", \"gameid\": \"fox\", \"runner\": \"one\"}]"))?
+        let faugus = proton.core.models.Launcher { id: "faugus", name: "Faugus", kind: .Faugus, root: "/faugus", packaging: .Native }
+        let unread: Vec<str> = []
+        let game = proton.core.scan.games(faugus, "/home/u", mut unread)[0].clone()
+        let edits: Vec<proton.core.changes.Edit> = [proton.core.changes.Edit { launcher: faugus.clone(), change: .Tool { app_id: game.app_id, tool: .Some("two") } }]
+        assert record(dirs, edits, "12:00")? == ""
+        // The same setup is kept once.
+        assert record(dirs, edits, "12:01")? == ""
+        let kept = snapshots(dirs, faugus, game.app_id)?
+        assert kept.len() == 1
+        assert kept[0].time == "12:00"
+        assert kept[0].tool == .Some("one")
+        assert changes(kept[0], faugus, game).is_empty()
+        game.runner = .Some("two")
+        assert changes(kept[0], faugus, game).len() == 1
+
+        std.sys.Fs.write(file(dirs), std.bytes.of_str("[]"))?
+        assert record(dirs, edits, "12:02")?.contains("damaged")
+        assert std.sys.Fs.exists("${file(dirs)}.damaged")?
+    }
+}

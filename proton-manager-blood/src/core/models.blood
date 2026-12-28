@@ -178,6 +178,10 @@ pub struct DownloadItem {
     pub status: DownloadStatus
     pub error: str
     pub checksum_ok: bool
+    pub launcher_id: str = ""
+    /// Set while a download task works on this item, which then holds `slot`.
+    pub running: bool = false
+    pub slot: u64 = 0
 }
 
 /// What a finished install changed and how to undo it.

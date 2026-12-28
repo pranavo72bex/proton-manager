@@ -1,0 +1,29 @@
+namespace proton.core.shortcuts
+
+fn sample() -> Vec<u8> {
+    let out: Vec<u8> = []
+    let game: Vec<(Vec<u8>, Value)> = [
+        (std.bytes.of_str("appid"), .Other(2, [1, 0, 0, 128])),
+        (std.bytes.of_str("AppName"), .Text(std.bytes.of_str("Doom"))),
+        (std.bytes.of_str("Exe"), .Text(std.bytes.of_str("\"/g/doom.exe\""))),
+    ]
+    let list: Vec<(Vec<u8>, Value)> = [(std.bytes.of_str("0"), .Map(game))]
+    write_map([(std.bytes.of_str("shortcuts"), .Map(list))], mut out)
+    out.push(8)
+    out
+}
+
+test "launch options of a shortcut are added, replaced and the rest stays" {
+    let id: u64 = 0x80000001
+    let one = set_launch_options(sample(), id, " MANGOHUD=1 %command% ")?
+    let listed = games(one.clone(), "/steam", "steam")?
+    assert listed.len() == 1
+    assert listed[0].name == "Doom"
+    assert listed[0].launch_options == .Some("MANGOHUD=1 %command%")
+    assert one[one.len() - 1] == 8
+    let two = set_launch_options(one.clone(), id, "")?
+    assert games(two.clone(), "/steam", "steam")?[0].launch_options == .None
+    assert set_launch_options(two, id, "MANGOHUD=1 %command%")? == one
+    assert (try set_launch_options(sample(), 5, "x")) is .Err(_)
+    assert (try set_launch_options(sample(), id, "a\nb")) is .Err(_)
+}

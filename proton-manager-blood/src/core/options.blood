@@ -1,0 +1,467 @@
+namespace proton.core.options
+
+/// A known launch option.
+pub struct Known {
+    /// The name on the button.
+    pub label: str
+    /// What goes into the command: a variable, a wrapper, or a game argument that
+    /// starts with `-`. It is also the translation key of the description.
+    pub option: str
+}
+
+pub struct Group {
+    /// The translation key of the heading.
+    pub title: str
+    pub options: Vec<Known>
+}
+
+fn known(label: str, option: str) -> Known {
+    Known { label: label.clone(), option: option.clone() }
+}
+
+pub fn catalog() -> Vec<Group> {
+    [
+        Group {
+            title: "options_performance"
+            options: [
+                known("GameMode", "gamemoderun"),
+                known("game-performance", "game-performance"),
+                known("NTSync off", "PROTON_NO_NTSYNC=1"),
+                known("FSync off", "PROTON_NO_FSYNC=1"),
+                known("ESync off", "PROTON_NO_ESYNC=1"),
+                known("Local shader cache", "PROTON_LOCAL_SHADER_CACHE=1"),
+                known("AMD Anti-Lag 2 (Mesa)", "ENABLE_LAYER_MESA_ANTI_LAG=1"),
+                known("Low latency layer", "LOW_LATENCY_LAYER=1"),
+                known("Low latency layer: Reflex", "LOW_LATENCY_LAYER_REFLEX=1"),
+                known("DXVK low latency", "PROTON_DXVK_LOWLATENCY=1"),
+                known("VKD3D low latency", "PROTON_VKD3D_LOWLATENCY=1"),
+                known("No write watch", "PROTON_NO_WRITE_WATCH=1"),
+                known("60 FPS limit", "DXVK_FRAME_RATE=60"),
+            ]
+        },
+        Group {
+            title: "options_display"
+            options: [
+                known("Wayland", "PROTON_ENABLE_WAYLAND=1"),
+                known("HDR", "PROTON_ENABLE_HDR=1"),
+                known("Force HDR", "PROTON_FORCE_HDR=1"),
+                known("DXVK HDR off", "DXVK_NO_HDR=1"),
+                known("No window decoration", "PROTON_NO_WM_DECORATION=1"),
+                known("vkBasalt", "ENABLE_VKBASALT=1"),
+                known("OBS capture", "obs-gamecapture"),
+            ]
+        },
+        Group {
+            title: "options_upscaling"
+            options: [
+                known("FSR 4 upgrade", "PROTON_FSR4_UPGRADE=1"),
+                known("FSR 3 upgrade", "PROTON_FSR3_UPGRADE=1"),
+                known("FSR frame generation (ML)", "PROTON_MLFG_UPGRADE=1"),
+                known("FSR indicator", "PROTON_FSR4_INDICATOR=1"),
+                known("DLSS upgrade", "PROTON_DLSS_UPGRADE=1"),
+                known("DLSS indicator", "PROTON_DLSS_INDICATOR=1"),
+                known("Streamline upgrade", "PROTON_STREAMLINE_UPGRADE=1"),
+                known("NGX updater", "PROTON_ENABLE_NGX_UPDATER=1"),
+                known("XeSS upgrade", "PROTON_XESS_UPGRADE=1"),
+                known("GE OptiScaler", "PROTON_USE_OPTISCALER=1"),
+                known("Wine FSR", "WINE_FULLSCREEN_FSR=1"),
+            ]
+        },
+        Group {
+            title: "options_graphics"
+            options: [
+                known("WineD3D", "PROTON_USE_WINED3D=1"),
+                known("D7VK off", "PROTON_NO_D7VK=1"),
+                known("D8VK off", "PROTON_NO_D8VK=1"),
+                known("D3D11 off", "PROTON_NO_D3D11=1"),
+                known("D3D12 off", "PROTON_NO_D3D12=1"),
+                known("NVAPI", "PROTON_ENABLE_NVAPI=1"),
+                known("Hide NVIDIA GPU", "PROTON_HIDE_NVIDIA_GPU=1"),
+                known("Hide Intel GPU", "PROTON_HIDE_INTEL_GPU=1"),
+                known("Hide APU", "PROTON_HIDE_APU=1"),
+                known("NVIDIA libraries", "PROTON_NVIDIA_LIBS=1"),
+                known("NVIDIA Smooth Motion", "NVPRESENT_ENABLE_SMOOTH_MOTION=1"),
+                known("Second GPU (PRIME)", "DRI_PRIME=1"),
+                known("NVIDIA PRIME offload", "__NV_PRIME_RENDER_OFFLOAD=1"),
+                known("NVIDIA PRIME: Vulkan", "__VK_LAYER_NV_optimus=NVIDIA_only"),
+                known("NVIDIA PRIME: OpenGL", "__GLX_VENDOR_LIBRARY_NAME=nvidia"),
+                known("Old GL strings", "PROTON_OLD_GL_STRING=1"),
+            ]
+        },
+        Group {
+            title: "options_input_audio"
+            options: [
+                known("SDL input", "PROTON_USE_SDL=1"),
+                known("Steam Input off", "PROTON_NO_STEAMINPUT=1"),
+                known("DualSense as DualShock 4", "PROTON_SONY_DUALSENSE_AS_DUALSHOCK4=1"),
+                known("PlayStation pad as XInput", "PROTON_SONY_HIDRAW_XINPUT=1"),
+                known("Xbox prompts", "PROTON_STEAM_INPUT_XBOX_PROMPTS=1"),
+                known("X input method off", "PROTON_NO_XIM=1"),
+                known("PipeWire audio", "PROTON_USE_PIPEWIRE=1"),
+                known("Audio latency 60 ms", "PULSE_LATENCY_MSEC=60"),
+            ]
+        },
+        Group {
+            title: "options_compatibility"
+            options: [
+                known("WoW64", "PROTON_USE_WOW64=1"),
+                known("Large address aware", "PROTON_FORCE_LARGE_ADDRESS_AWARE=1"),
+                known("Delay heap free", "PROTON_HEAP_DELAY_FREE=1"),
+                known("Seccomp filter", "PROTON_USE_SECCOMP=1"),
+                known("Media converter", "PROTON_ENABLE_MEDIACONV=1"),
+                known("Keep Ubisoft Connect", "PROTON_KEEP_UBISOFT_LAUNCHER=1"),
+                known("Skip launcher", "-skiplauncher"),
+                known("Windowed", "-windowed"),
+                known("DirectX 11", "-dx11"),
+                known("DirectX 12", "-dx12"),
+                known("Vulkan", "-vulkan"),
+            ]
+        },
+        Group {
+            title: "options_diagnostics"
+            options: [
+                known("Proton log", "PROTON_LOG=1"),
+                known("DXVK HUD", "DXVK_HUD=fps"),
+                known("Full DXVK HUD", "DXVK_HUD=full"),
+                known("DXVK log off", "DXVK_LOG_LEVEL=none"),
+                known("VKD3D log off", "VKD3D_DEBUG=none"),
+            ]
+        },
+    ]
+}
+
+const COMMAND: str = "%command%"
+
+fn one_of(list: Vec<str>, word: str) -> bool { list.contains(word) }
+
+/// Programs that only start the game in another way.
+fn is_wrapper(word: str) -> bool {
+    one_of(["dlss-swapper", "env", "game-performance", "gamemoderun", "gamescope", "ionice", "mangohud", "nice", "obs-gamecapture", "obs-vkcapture", "prime-run", "pw-jack", "scb", "scopebuddy", "strangle", "switcherooctl", "taskset", "zink-run"], word)
+}
+
+/// How the names of harmless variables start, in capitals.
+fn variables() -> Vec<str> {
+    ["AMD_", "DISABLE_", "DRI_PRIME", "DXIL_", "DXVK_", "ENABLE_", "FORCE_VK_VENDOR", "GALLIUM_", "GST_PLUGIN_FEATURE_RANK", "INTEL_DEBUG", "LANG", "LC_", "LFX", "LIBGL_", "LOW_LATENCY_LAYER", "LSFG_", "MANGOHUD", "MESA_", "NVPRESENT_", "OBS_VKCAPTURE", "PIPEWIRE_", "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES", "PROTON_", "PULSE_LATENCY_MSEC", "RADV_", "SCB_AUTO_", "SDL_", "STAGING_", "STEAMDECK", "STEAMOS", "TZ", "UMU_ID", "VKD3D_", "VK_", "WINEARCH", "WINEDEBUG", "WINEDLLOVERRIDES", "WINEESYNC", "WINEFSYNC", "WINE_", "__GL", "__NV_", "__VK_"]
+}
+
+/// The state of a reader outside of quotes.
+const OPEN: std.text.Char = '\0'
+
+/// The words of a command as they are written: quotes keep spaces together.
+fn words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let quote = OPEN
+    let escaped = false
+    for c in text.chars() {
+        let code = c
+        if quote == 0 && !escaped && std.text.is_whitespace(c) {
+            if !word.is_empty() { out.push(word.clone()) }
+            word = ""
+            continue
+        }
+        word.push(std.text.from_scalar(c))
+        if escaped { escaped = false }
+        else if code == 92 && quote != 39 { escaped = true }
+        else if quote == code { quote = OPEN }
+        else if quote == 0 && (code == 34 || code == 39) { quote = code }
+    }
+    if !word.is_empty() { out.push(word) }
+    out
+}
+
+fn unquote(word: str) -> str {
+    let text = ""
+    let quote = OPEN
+    let escaped = false
+    for c in word.chars() {
+        let code = c
+        if escaped {
+            escaped = false
+            // In double quotes the shell keeps a backslash before ordinary characters.
+            if quote != 0 && code != 34 && code != 92 && code != 36 && code != 96 { text.push("\\") }
+            text.push(std.text.from_scalar(c))
+        }
+        else if code == 92 && quote != 39 { escaped = true }
+        else if quote == code { quote = OPEN }
+        else if quote == 0 && (code == 34 || code == 39) { quote = code }
+        else { text.push(std.text.from_scalar(c)) }
+    }
+    if escaped && quote != 0 { text.push("\\") }
+    text
+}
+
+fn is_word_char(code: std.text.Char) -> bool {
+    (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || code == 95
+}
+
+fn quote(value: str) -> str {
+    let plain = !value.is_empty()
+    for c in value.chars() {
+        if !is_word_char(c) && !"-./:,+=@".contains(std.text.from_scalar(c)) { plain = false }
+    }
+    if plain { return value.clone() }
+    let text = "\""
+    for c in value.chars() {
+        let code = c
+        if code == 34 || code == 92 || code == 36 || code == 96 { text.push("\\") }
+        text.push(std.text.from_scalar(c))
+    }
+    text.push("\"")
+    text
+}
+
+/// The words before and from `%command%`. Without it Steam passes the whole text
+/// to the game as arguments.
+fn split(options: str) -> (Vec<str>, Vec<str>) {
+    let before: Vec<str> = []
+    let after: Vec<str> = []
+    for word in words(options) {
+        if after.is_empty() && !word.contains(COMMAND) { before.push(word.clone()) } else { after.push(word.clone()) }
+    }
+    if !after.is_empty() { return (before, after) }
+    after.push(COMMAND.clone())
+    for word in before.view_of() { after.push(word.clone()) }
+    ([], after)
+}
+
+fn join(before: Vec<str>, after: Vec<str>) -> str {
+    let all = before.clone()
+    for word in after.view_of() { all.push(word.clone()) }
+    if all.len() == 1 && all[0] == COMMAND { "" } else { std.text.join(all, " ") }
+}
+
+fn assigns(word: str, key: str) -> bool { word.starts_with("${key}=") }
+
+/// The name of the variable that a word sets.
+fn name(word: str) -> Option<str> {
+    let at = try { word.find("=")? } catch { _ => return .None }
+    if at == 0 || (word.byte(0) >= 48 && word.byte(0) <= 57) { return .None }
+    for c in word[..at].chars() {
+        if !is_word_char(c) { return .None }
+    }
+    .Some(word[..at].clone())
+}
+
+fn assignments(before: Vec<str>) -> u64 {
+    let count: u64 = 0
+    while count < before.len() && name(before[count].clone()) is .Some(_) { count += 1 }
+    count
+}
+
+pub struct Parts {
+    pub env: Vec<(str, str)>
+    pub prefix: str
+    pub args: str
+}
+
+fn tail(list: Vec<str>, from: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = from
+    while i < list.len() { out.push(list[i].clone()); i += 1 }
+    out
+}
+
+/// The variables, the command prefix and the arguments of the game, for launchers
+/// that keep them apart.
+pub fn parts(options: str) -> Parts {
+    let halves = split(options)
+    let count = assignments(halves.0)
+    let env: Vec<(str, str)> = []
+    let i: u64 = 0
+    while i < count {
+        let word = halves.0[i].clone()
+        if name(word) is .Some(key) { env.push((key.clone(), unquote(word[key.len() + 1..]))) }
+        i += 1
+    }
+    Parts { env: env, prefix: std.text.join(tail(halves.0, count), " "), args: std.text.join(tail(halves.1, 1), " ") }
+}
+
+fn whole(text: str) -> bool {
+    if text.contains(COMMAND) { return false }
+    let all = words("$text $COMMAND")
+    all[all.len() - 1] == COMMAND
+}
+
+/// Replaces the command prefix and the arguments of the game, and keeps the variables.
+/// Nothing for a text that is not finished, such as one with an open quote.
+pub fn with_custom(options: str, prefix: str, args: str) -> Option<str> {
+    if !whole(prefix) || !whole(args) { return .None }
+    let halves = split(options)
+    let before: Vec<str> = []
+    let count = assignments(halves.0)
+    let i: u64 = 0
+    while i < count { before.push(halves.0[i].clone()); i += 1 }
+    for word in words(prefix) { before.push(word.clone()) }
+    let after: Vec<str> = [halves.1[0].clone()]
+    for word in words(args) { after.push(word.clone()) }
+    .Some(join(before, after))
+}
+
+/// Reverses `parts`.
+pub fn compose(env: Vec<(str, str)>, prefix: str, args: str) -> str {
+    let all: Vec<str> = []
+    for pair in env.view_of() { all.push("${pair.0}=${quote(pair.1)}") }
+    if !prefix.trim().is_empty() { all.push(prefix.trim().clone()) }
+    let after: Vec<str> = [COMMAND]
+    if !args.trim().is_empty() { after.push(args.trim().clone()) }
+    join(all, after)
+}
+
+/// Lets the game folder's copy of a DLL win over the one of Wine, or undoes it.
+pub fn override_dll(options: str, dll: str, on: bool) -> str {
+    let ours = "${dll}=n,b"
+    let entries: Vec<str> = []
+    for part in (variable(options, "WINEDLLOVERRIDES") ?? "").split(";") {
+        let entry = part.trim()
+        if !entry.is_empty() && entry != ours { entries.push(entry.clone()) }
+    }
+    // The last entry for a DLL wins.
+    if on { entries.push(ours) }
+    set_variable(options, "WINEDLLOVERRIDES", if entries.is_empty() { .None } else { .Some(std.text.join(entries, ";")) })
+}
+
+/// The value the game gets for a variable.
+pub fn variable(options: str, key: str) -> Option<str> {
+    let found: Option<str> = .None
+    // The shell lets the last assignment win.
+    for word in split(options).0 {
+        if assigns(word, key) { found = .Some(unquote(word[key.len() + 1..])) }
+    }
+    found
+}
+
+/// Sets a variable, or removes it.
+pub fn set_variable(options: str, key: str, value: Option<str>) -> str {
+    let halves = split(options)
+    let before: Vec<str> = []
+    if value is .Some(text) { before.push("${key}=${quote(text)}") }
+    for word in halves.0.view_of() {
+        if !assigns(word, key) { before.push(word.clone()) }
+    }
+    join(before, halves.1)
+}
+
+fn position(list: Vec<str>, option: Vec<str>) -> Option<u64> {
+    let at: u64 = 0
+    while at + option.len() <= list.len() {
+        let same = true
+        let i: u64 = 0
+        while i < option.len() {
+            if list[at + i] != option[i] { same = false }
+            i += 1
+        }
+        if same { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+fn assignment(option: str) -> Option<(str, str)> {
+    if option.contains(" ") { return .None }
+    let at = try { option.find("=")? } catch { _ => return .None }
+    .Some((option[..at].clone(), option[at + 1..].clone()))
+}
+
+/// True when a launch option is part of the command.
+pub fn has(options: str, option: str) -> bool {
+    if assignment(option) is .Some(pair) { return variable(options, pair.0) == .Some(pair.1) }
+    let halves = split(options)
+    position(if option.starts_with("-") { halves.1 } else { halves.0 }, words(option)) is .Some(_)
+}
+
+/// Adds a launch option, or removes it: variables first, then wrappers, then the
+/// game and its arguments.
+pub fn toggle(options: str, option: str) -> str {
+    if assignment(option) is .Some(pair) {
+        return set_variable(options, pair.0, if has(options, option) { .None } else { .Some(pair.1.clone()) })
+    }
+    let halves = split(options)
+    let is_arg = option.starts_with("-")
+    let place = if is_arg { halves.1.clone() } else { halves.0.clone() }
+    let wanted = words(option)
+    let changed: Vec<str> = []
+    match position(place, wanted) {
+        .Some(at) => {
+            let i: u64 = 0
+            while i < place.len() {
+                if i < at || i >= at + wanted.len() { changed.push(place[i].clone()) }
+                i += 1
+            }
+        }
+        .None => {
+            for word in place.view_of() { changed.push(word.clone()) }
+            for word in wanted.view_of() { changed.push(word.clone()) }
+        }
+    }
+    if is_arg { join(halves.0, changed) } else { join(changed, halves.1) }
+}
+
+/// The command Steam runs, with the game in place of `%command%`.
+pub fn preview(options: str, game: str) -> str {
+    let halves = split(options)
+    let all = halves.0.clone()
+    for word in halves.1.view_of() { all.push(word.clone()) }
+    std.text.join(all, " ").replace(COMMAND, "‹$game›")
+}
+
+/// A path could name a file to load. Proton and MangoHud (`exec=`) can take a command from a variable.
+fn is_harmless(name: str, value: str) -> bool {
+    let key = name.upper()
+    // Empty, it only turns off the Steam overlay.
+    if key == "LD_PRELOAD" { return value.is_empty() }
+    if key == "PROTON_REMOTE_DEBUG_CMD" || value.contains("/") || value.contains("~") { return false }
+    if key.starts_with("MANGOHUD") && value.contains("exec") { return false }
+    for start in variables() {
+        if key.starts_with(start) { return true }
+    }
+    false
+}
+
+fn only(text: str, others: str) -> bool {
+    for c in text.chars() {
+        let code = c
+        if !(code >= 48 && code <= 57) && !others.contains(std.text.from_scalar(c)) { return false }
+    }
+    true
+}
+
+/// Whether all that runs before the game is known, for text that a stranger wrote.
+/// It is strict: a good option that it does not know is refused too.
+pub fn is_known(options: str) -> bool {
+    let halves = split(options)
+    if halves.1[0] != COMMAND { return false }
+    let program = ""
+    let last = ""
+    for word in halves.0.view_of() {
+        let before = last.clone()
+        last = word.clone()
+        if name(word) is .Some(key) {
+            if !is_harmless(key, unquote(word[key.len() + 1..])) { return false }
+            continue
+        }
+        if program == "env" && (before == "-u" || before == "--unset") {
+            for c in word.chars() {
+                if !is_word_char(c) { return false }
+            }
+            continue
+        }
+        if is_wrapper(word) {
+            program = word.clone()
+            continue
+        }
+        let fine = if program == "env" {
+            // Not every option: `env -S` runs its value.
+            word == "-u" || word == "--unset" || word.starts_with("--unset=")
+        } else if program == "mangohud" { word == "--dlsym" }
+        else if program == "switcherooctl" { word == "launch" }
+        else if one_of(["gamescope", "scopebuddy", "scb", "nice", "ionice", "taskset", "strangle"], program) {
+            // The value of an option must not be the name of a program.
+            let digit = word.byte(0) >= 48 && word.byte(0) <= 57
+            let choice = one_of(["fsr", "nis", "linear", "nearest", "integer", "fit", "fill", "stretch", "auto", "sdl", "wayland"], word)
+            word.starts_with("-") || (digit && only(word, ".,:x-")) || (before.starts_with("-") && before != "--" && choice)
+        } else { false }
+        if !fine { return false }
+    }
+    true
+}

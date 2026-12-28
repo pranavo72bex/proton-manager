@@ -1,0 +1,159 @@
+namespace proton.jobs
+
+/// Work that the window hands to a background task.
+pub enum Job {
+    Load
+    Releases { launcher: proton.core.models.Launcher }
+    Install { id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry }
+    Remove { launcher: proton.core.models.Launcher, path: str }
+    Edit { edits: Vec<proton.core.changes.Edit> }
+    Verify { name: str, path: str }
+    AddFolder { folder: str }
+}
+
+/// Everything that was read from the launchers.
+pub struct World {
+    pub launchers: Vec<proton.core.models.Launcher>
+    pub games: Vec<proton.core.models.Game>
+    pub tools: Vec<proton.core.models.Runner>
+    pub diagnostics: Vec<proton.core.models.Diagnostic>
+}
+
+/// What a background task tells the window.
+pub enum Report {
+    Loaded { world: World }
+    Available { tools: Vec<proton.core.models.Runner>, entries: Vec<proton.core.feeds.Entry> }
+    Started { id: str, slot: u64 }
+    /// An empty `why` means that it worked.
+    Finished { id: str, why: str, unverified: bool }
+    Note { text: str }
+}
+
+pub fn settings(dirs: proton.core.paths.Dirs) -> (proton.core.settings.Settings, str) needs { std.sys.Fs } {
+    proton.core.settings.load(proton.core.paths.join(dirs.config, "settings.json"))
+}
+
+pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> World needs { std.sys.Fs } {
+    let (saved, _) = settings(dirs)
+    let customs: Vec<proton.core.models.Launcher> = []
+    for folder in saved.custom_folders { customs.push(proton.core.scan.custom_launcher(folder)) }
+    for one in extra { customs.push(one.clone()) }
+    let world = World {
+        launchers: proton.core.scan.detect_launchers(dirs.home, customs.view_of(), data, config)
+        games: []
+        tools: []
+        diagnostics: []
+    }
+    let launchers = world.launchers.clone()
+    for launcher in launchers {
+        let unread: Vec<str> = []
+        for game in proton.core.scan.games(launcher, dirs.home, mut unread) { world.games.push(game.clone()) }
+        for problem in unread { world.diagnostics.push(proton.core.models.Diagnostic { launcher_id: launcher.id.clone(), path: launcher.root.clone(), problem: problem.clone() }) }
+        for tool in proton.core.scan.installed_tools(launcher) { world.tools.push(tool.clone()) }
+        for problem in proton.core.scan.problems(launcher) { world.diagnostics.push(problem.clone()) }
+    }
+    world
+}
+
+fn source_of(entry: proton.core.feeds.Entry) -> proton.core.models.RunnerSource {
+    if entry.provider == "proton-ge" { return .ProtonGe }
+    match entry.category { .Dxvk => .Dxvk, .Vkd3d => .Vkd3d, _ => .Custom }
+}
+
+/// The releases that one launcher can use and does not have.
+pub fn available(launcher: proton.core.models.Launcher, entries: Vec<proton.core.feeds.Entry>) -> Report needs { std.sys.Fs } {
+    let installed: Vec<str> = []
+    for tool in proton.core.scan.installed_tools(launcher) { installed.push(tool.folder.clone()) }
+    let tools: Vec<proton.core.models.Runner> = []
+    let usable: Vec<proton.core.feeds.Entry> = []
+    for entry in entries {
+        if !proton.core.install.supports(launcher, entry.provider, entry.category) { continue }
+        usable.push(entry.clone())
+        if proton.core.install.folder_of(launcher, installed, entry) is .Some(_) { continue }
+        tools.push(proton.core.models.Runner {
+            id: "release:${entry.provider}:${entry.folder}"
+            name: entry.name.clone()
+            version: entry.name.clone()
+            source: source_of(entry)
+            category: entry.category
+            installed: false
+            folder: entry.folder.clone()
+            url: entry.url.clone()
+            sha256: entry.sha256.clone() ?? ""
+            size: entry.size
+            notes: ""
+            launcher_id: launcher.id.clone()
+        })
+    }
+    .Available { tools: tools, entries: usable }
+}
+
+/// The release lists of every tool, as `Available` and any problems.
+pub fn releases(launcher: proton.core.models.Launcher, dirs: proton.core.paths.Dirs) -> Vec<Report> needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    let (saved, _) = settings(dirs)
+    let net = proton.core.download.net_of(saved)
+    let entries: Vec<proton.core.feeds.Entry> = []
+    let problems: Vec<str> = []
+    for feed in proton.core.feeds.feeds() {
+        // One list that cannot be read must not stop the others.
+        try {
+            let (found, problem) = proton.core.feeds.releases(feed, dirs.cache, net, false)?
+            for entry in found { entries.push(entry.clone()) }
+            if !problem.is_empty() && !problems.contains(problem) { problems.push(problem.clone()) }
+        } catch {
+            proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
+        }
+    }
+    let out: Vec<Report> = [available(launcher, entries)]
+    for problem in problems { out.push(.Note { text: problem.clone() }) }
+    out
+}
+
+pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let (saved, _) = settings(dirs)
+    let why = ""
+    try { let _ = proton.core.install.install(launcher, entry, dirs, proton.core.download.net_of(saved), progress)? } catch {
+        e => why = e.why.clone()
+    }
+    .Finished { id: id.clone(), why: why, unverified: progress.unverified.load(.Relaxed) }
+}
+
+/// A job that reads or changes local files. Changes are followed by a fresh `Loaded`.
+pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str = "") -> Vec<Report> needs { std.sys.Fs, std.sys.Process } {
+    let out: Vec<Report> = []
+    match job {
+        .Load => ()
+        .Verify { name, path } => {
+            let whole = proton.core.folders.is_whole(path) is .Some(_)
+            let text = if whole { "${proton.i18n.t("verified")} $name." } else { "$name is incomplete: $path" }
+            out.push(.Note { text: text })
+            return out
+        }
+        .Remove { launcher, path } => {
+            let world = load(dirs, [], data, config)
+            try { proton.core.install.remove(world.launchers, launcher, path, dirs)? } catch {
+                e => out.push(.Note { text: e.why.clone() })
+            }
+        }
+        .Edit { edits } => {
+            let world = load(dirs, [], data, config)
+            try { proton.core.history.save_closed(edits, world.launchers, dirs)? } catch {
+                e => out.push(.Note { text: e.why.clone() })
+            }
+        }
+        .AddFolder { folder } => {
+            let (saved, problem) = settings(dirs)
+            // A damaged file was set aside by `load`; saving the defaults over it is then safe.
+            if !problem.is_empty() { out.push(.Note { text: problem }) }
+            let changed = saved.clone()
+            if !changed.custom_folders.contains(folder) { changed.custom_folders.push(folder.clone()) }
+            try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), changed)? } catch {
+                std.sys.IoError { path, .. } => out.push(.Note { text: "the settings could not be saved: $path" })
+            }
+        }
+        // Network jobs run on other tasks.
+        .Releases { .. } | .Install { .. } => return out
+    }
+    out.push(.Loaded { world: load(dirs, [], data, config) })
+    out
+}

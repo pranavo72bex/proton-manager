@@ -1091,7 +1091,11 @@ fn compose_for(arch: Arch, p: Provider, tag: str, body: str, preview: bool, asse
     }
     let name = release_name(p.clone(), tag.clone(), body.clone(), preview) ?? return .None
     let spec = select_variant(p.clone(), arch) ?? return .None
-    let asset = find_asset(p.clone(), spec.clone(), name.clone(), tag.clone(), assets.clone()) ?? return .None
+    let asset = match find_asset(p.clone(), spec.clone(), name.clone(), tag.clone(), assets.clone()) {
+        .Some(found) => found.clone()
+        // Some projects publish one archive that holds every variant.
+        .None => if p.single_archive && assets.len() == 1 { assets[0].clone() } else { return .None }
+    }
     let folder = install_folder(p.clone(), name.clone())
     .Some(Tool {
         provider_id: p.id.clone()

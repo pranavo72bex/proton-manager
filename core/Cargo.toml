@@ -1,0 +1,11 @@
+[package]
+name = "proton-core"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+edition = "2024"
+description = "Provider rules for the Proton manager: release naming, variants and install folders"
+
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

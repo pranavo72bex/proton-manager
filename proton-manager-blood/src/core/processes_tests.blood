@@ -1,0 +1,17 @@
+namespace proton.core.processes
+
+test "recognises a running script" {
+    assert is_script(["/usr/bin/python3", "-m", "faugus.launcher"], "faugus")
+    assert is_script(["python3.13", "/usr/bin/faugus-launcher"], "faugus")
+    assert is_script(["/usr/bin/bottles"], "bottles")
+    assert !is_script(["proton-manager", "--launcher", "faugus"], "faugus")
+    assert !is_script(["vim", "faugus.py"], "faugus")
+    assert !is_script([], "faugus")
+}
+
+test "finds the processes of this machine" {
+    provide { std.sys.Host } {
+        assert list().len() > 0
+        assert !in_use("/no/such/prefix")
+    }
+}

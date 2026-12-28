@@ -1,0 +1,55 @@
+namespace proton.core.tinkergame
+
+/// TinkerGame and SteamTinkerLaunch, its older form, have no release archive, only their source.
+/// `paths` names the data folder, and `own_data` puts that next to the script.
+struct Script { id: str, title: str, internal: str, paths: str, own_data: str }
+
+fn script(id: str) -> Option<Script> {
+    match id {
+        "tinkergame" => .Some(Script { id: "tinkergame", title: "TinkerGame", internal: "Proton-tg", paths: "lib/core/paths.sh", own_data: "SYSTEMSTLCFGDIR=\"$$TG_LIBDIR/..\"" })
+        "steamtinkerlaunch" => .Some(Script { id: "steamtinkerlaunch", title: "SteamTinkerLaunch", internal: "Proton-stl", paths: "steamtinkerlaunch", own_data: "SYSTEMSTLCFGDIR=\"$$(dirname \"$$(realpath \"$$0\")\")\"" })
+        _ => .None
+    }
+}
+
+/// Both look for their data in the system folder unless this line names another.
+const SYSTEM_DATA: str = "SYSTEMSTLCFGDIR=\"$$PREFIX/share/$${PROGNAME,,}\""
+
+/// SteamOS replaces the system programs that these need with every update.
+pub fn on_steamos() -> bool needs { std.sys.Fs } {
+    for line in (std.sys.Fs.read_text("/etc/os-release") ?? "").lines() {
+        if line.replace("\"", "") == "ID=steamos" { return true }
+    }
+    false
+}
+
+fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) catch { _ => return false }
+    stat.kind == kind
+}
+
+/// Does the work of the install scripts. Does nothing for a tool that comes ready to use.
+pub fn prepare(provider: str, folder: str) needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let found = script(provider) ?? return
+    let program = proton.core.paths.join(folder, found.id)
+    let paths = proton.core.paths.join(folder, found.paths)
+    let whole = is_kind(program, .File) && is_kind(paths, .File)
+    for dir in ["collections", "eval", "guicfgs", "lang", "misc"] {
+        if !is_kind(proton.core.paths.join(folder, dir), .Dir) { whole = false }
+    }
+    let text = if whole { std.sys.Fs.read_text(paths) ?? "" } else { "" }
+    if text.split(SYSTEM_DATA).len() != 2 {
+        fail proton.core.archive.Failure { why: "this ${found.title} release has an unknown layout" }
+    }
+    std.sys.Fs.write(paths, std.bytes.of_str(text.replace(SYSTEM_DATA, found.own_data)))?
+    let tool = "\"compatibilitytools\"\n{\n  \"compat_tools\"\n  {\n    \"${found.internal}\"\n    {\n      \"install_path\" \".\"\n      \"display_name\" \"${found.title}\"\n      \"from_oslist\" \"windows\"\n      \"to_oslist\" \"linux\"\n    }\n  }\n}\n"
+    std.sys.Fs.write(proton.core.paths.join(folder, "compatibilitytool.vdf"), std.bytes.of_str(tool))?
+    let manifest = "\"manifest\"\n{\n  \"commandline\" \"/${found.id} run\"\n  \"commandline_waitforexitandrun\" \"/${found.id} waitforexitandrun\"\n}\n"
+    std.sys.Fs.write(proton.core.paths.join(folder, "toolmanifest.vdf"), std.bytes.of_str(manifest))?
+    // The standard library cannot change a file mode, so a new file with the right mode takes its place.
+    let fresh = "$program.new"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(fresh), .CreateNew, 493)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.sys.Fs.read(program)?)?
+    std.sys.Fs.rename(fresh, program)?
+}

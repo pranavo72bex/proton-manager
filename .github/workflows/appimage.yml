@@ -1,0 +1,178 @@
+name: Build packages
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+            nfpm: x86_64
+            nfpm_sha: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+            package_arch: amd64
+            appimagetool_sha: 072f5650fd6bc480f33598cddb1ac96a4676f41bb3f38cdef88d381ab1916d10
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+            nfpm: arm64
+            nfpm_sha: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
+            package_arch: arm64
+            appimagetool_sha: ebc46668f307d671e264e44f52812eaa7a2d44960166563933e0f2ff50ee03c6
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Build .deb, .rpm and pacman packages
+        env:
+          ARCH: ${{ matrix.package_arch }}
+        run: |
+          wget -q -O nfpm.tar.gz https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_${{ matrix.nfpm }}.tar.gz
+          echo "${{ matrix.nfpm_sha }}  nfpm.tar.gz" | sha256sum --check
+          tar xzf nfpm.tar.gz nfpm
+          mkdir -p dist
+          for format in deb rpm archlinux; do
+            ./nfpm package -f packaging/nfpm.yaml -p "$format" -t dist/
+          done
+          sudo apt-get install -y ./dist/*.deb
+          /usr/bin/proton-manager --version
+
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.arch }}.AppImage
+          chmod +x linuxdeploy-*.AppImage
+          ./linuxdeploy-${{ matrix.arch }}.AppImage --appdir AppDir \
+            --executable target/release/proton-manager \
+            --desktop-file assets/proton-manager.desktop \
+            --icon-file assets/logo.png --icon-filename proton-manager
+          cp assets/logo.png AppDir/.DirIcon
+          # Packs with DwarFS and a runtime that also starts without FUSE.
+          wget -q -O appimagetool https://github.com/pkgforge-dev/appimagetool/releases/download/0.7.1/appimagetool-full-${{ matrix.arch }}-linux
+          echo "${{ matrix.appimagetool_sha }}  appimagetool" | sha256sum --check
+          chmod +x appimagetool
+          image="dist/Proton_Manager-$VERSION-${{ matrix.arch }}.AppImage"
+          ./appimagetool AppDir --name "$image"
+          "./$image" --version
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  decky:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/decky
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test and build the Decky plugin
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      # Decky Loader wants one folder at the top of the archive.
+      - name: Pack
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../../Cargo.toml | head -n 1)
+          npm pkg set version="$version"
+          mkdir -p pack/proton-manager/dist
+          cp main.py plugin.json package.json ../../LICENSE pack/proton-manager/
+          cp dist/index.js pack/proton-manager/dist/
+          (cd pack && zip -r "Proton_Manager-$version-decky.zip" proton-manager)
+
+      - name: Upload the plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-decky
+          path: integrations/decky/pack/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, decky]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write # for the signature
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign checksums
+        env:
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        working-directory: dist
+        run: |
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          sed "s|@VERSION@|$version|g; s|@URL@|$url|g" packaging/release-notes.md > notes.md
+          # Every download link in the notes must have its file.
+          for file in $(grep -oE "$url/[^)]+" notes.md | sed 's|.*/||'); do
+            test -f "dist/$file" || { echo "Missing $file"; exit 1; }
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Proton Manager $version" --notes-file notes.md dist/*

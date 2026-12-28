@@ -1,0 +1,55 @@
+namespace proton.core.install
+
+fn steam() -> proton.core.models.Launcher {
+    proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: .Native }
+}
+
+fn version(name: str, preview: bool) -> proton.core.feeds.Entry {
+    proton.core.feeds.Entry { provider: "steamtinkerlaunch", category: .Proton, name: name.clone(), folder: name.clone(), url: "https://example.org/$name.zip", size: 0, sha256: .None, sums: .Some(("https://example.org/sums", "$name.zip")), preview: preview }
+}
+
+const DIRS_HOME: str = "/home/u"
+
+fn dirs() -> proton.core.paths.Dirs { proton.core.paths.Dirs { home: DIRS_HOME, config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" } }
+
+/// Installs a version whose checksum file says `sum`; returns the folder or the reason.
+fn run(sum: str) -> (str, bool, u64) fails { std.sys.IoError } {
+    let archive = proton.core.zip.bytes(proton.core.zip.SCRIPT)
+    let file = http.StubRoute.ok(.Get, .Url { url: "https://example.org/stl-14.zip" }, 200, http.ClientHeaders.new(), archive)
+    let sums = http.StubRoute.text(.Get, .Url { url: "https://example.org/sums" }, 200, "$sum  stl-14.zip\n")
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move file).with_route(move sums)) } {
+            std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+            let progress = proton.core.download.Progress {}
+            let got = try { install(steam(), version("stl-14", false), dirs(), proton.core.download.Net {}, progress)? } catch { e => e.why }
+            (got, std.sys.Fs.exists("/s/compatibilitytools.d/stl-14/compatibilitytool.vdf")?, (std.sys.Fs.list("/s/compatibilitytools.d")?).len())
+        }
+    }
+}
+
+test "a version is installed after its checksum file agrees" {
+    let sum = proton.core.archive.sha256_hex(proton.core.zip.bytes(proton.core.zip.SCRIPT))
+    let (folder, there, count) = run(sum)?
+    assert folder == "/s/compatibilitytools.d/stl-14"
+    assert there
+    assert count == 1
+    let (why, there, count) = run(std.text.repeat("0", 64))?
+    assert why == "the download does not match its SHA-256 checksum"
+    assert !there
+    assert count == 0
+}
+
+test "an update replaces the newest installed version and skips previews" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+        let online: Vec<proton.core.feeds.Entry> = [version("v4", true), version("v3", false), version("v2", false), version("v1", false)]
+        let old = "/s/compatibilitytools.d/v1"
+        let newer = "/s/compatibilitytools.d/v2"
+        let found = updates(steam(), [old.clone(), newer.clone()], online, [])
+        assert found.len() == 1
+        assert found[0].old == newer
+        assert found[0].latest.name == "v3"
+        assert updates(steam(), [old.clone()], online, [old.clone()]).is_empty()
+        assert updates(steam(), [old.clone(), "/s/compatibilitytools.d/v3"], online, []).is_empty()
+    }
+}

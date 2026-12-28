@@ -1,0 +1,187 @@
+namespace proton.core.history
+
+/// The setups each game had before its last changes, so that the user can go back to one.
+const KEEP: u64 = 10
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+/// A setup a game had. `time` is local, as it is shown.
+pub struct Snapshot {
+    pub time: str
+    pub tool: Option<str>
+    pub options: Option<str>
+    /// The Lutris settings that the app can change.
+    pub settings: Vec<proton.core.lutris_sqlite.Edit>
+}
+
+pub fn file(dirs: proton.core.paths.Dirs) -> str { proton.core.paths.join(dirs.config, "history.json") }
+
+fn key(launcher: proton.core.models.Launcher, app_id: u64) -> str { "${launcher.id}/$app_id" }
+
+fn text(value: Option<str>) -> std.json.Value {
+    match value {
+        .Some(found) => .Str { value: found.clone() }
+        .None => .Null
+    }
+}
+
+fn text_of(value: std.json.Value) -> Option<str> {
+    let found = value.as_str() ?? return .None
+    .Some(found.clone())
+}
+
+fn items(value: std.json.Value) -> buf<std.json.Value> {
+    match value {
+        .List { items } => items.clone()
+        _ => std.buf.new()
+    }
+}
+
+/// The setup of a game now, as it is stored; without a time.
+fn setup_of(launcher: proton.core.models.Launcher, game: proton.core.models.Game) -> std.json.Value {
+    let out = std.json.object()
+    out.push("tool", text(game.runner))
+    out.push("options", text(game.launch_options))
+    let settings: buf<std.json.Value> = std.buf.new()
+    if launcher.kind == .Lutris {
+        for one in proton.core.lutris_sqlite.setting_keys() {
+            let value = proton.core.yaml.field(proton.core.yaml.field(game.settings, one.0), one.1)
+            if value.is_null() { continue }
+            let row: buf<std.json.Value> = std.buf.new()
+            row.push(.Str { value: one.0.clone() })
+            row.push(.Str { value: one.1.clone() })
+            row.push(value)
+            settings.push(.List { items: row })
+        }
+    }
+    if settings.len() > 0 { out.push("settings", .List { items: settings }) }
+    out.finish()
+}
+
+fn same_setup(a: std.json.Value, b: std.json.Value) -> bool {
+    for name in ["tool", "options", "settings"] {
+        if !proton.core.yaml.same(proton.core.yaml.field(a, name), proton.core.yaml.field(b, name)) { return false }
+    }
+    true
+}
+
+fn load(path: str) -> (std.json.Value, str) needs { std.sys.Fs } {
+    let (all, problem) = proton.core.store.load(path)
+    if !problem.is_empty() || all.is_object() { return (all, problem) }
+    if all.is_null() && !(std.sys.Fs.exists(path) ?? false) { return (std.json.object().finish(), "") }
+    (std.json.object().finish(), proton.core.store.damaged(path, "it is damaged"))
+}
+
+/// The earlier setups of a game, the newest first.
+pub fn snapshots(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Launcher, app_id: u64) -> Vec<Snapshot> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let (all, problem) = load(file(dirs))
+    if !problem.is_empty() { fail failure(problem) }
+    let out: Vec<Snapshot> = []
+    let list = items(proton.core.yaml.field(all, key(launcher, app_id)))
+    let i = list.len()
+    while i > 0 {
+        i -= 1
+        let one = list[i].clone()
+        let settings: Vec<proton.core.lutris_sqlite.Edit> = []
+        for row in items(proton.core.yaml.field(one, "settings")).view_of() {
+            let parts = items(row)
+            if parts.len() != 3 { continue }
+            settings.push(proton.core.lutris_sqlite.Edit { section: proton.core.yaml.scalar(parts[0]), key: proton.core.yaml.scalar(parts[1]), value: parts[2].clone() })
+        }
+        out.push(Snapshot {
+            time: proton.core.yaml.scalar(proton.core.yaml.field(one, "time"))
+            tool: text_of(proton.core.yaml.field(one, "tool"))
+            options: text_of(proton.core.yaml.field(one, "options"))
+            settings: settings
+        })
+    }
+    out
+}
+
+/// The edits that bring a setup back; none when the game has it now.
+pub fn changes(old: Snapshot, launcher: proton.core.models.Launcher, game: proton.core.models.Game) -> Vec<proton.core.changes.Edit> {
+    let out: Vec<proton.core.changes.Edit> = []
+    if !game.fixed_tool && game.runner != old.tool {
+        out.push(proton.core.changes.Edit { launcher: launcher.clone(), change: .Tool { app_id: game.app_id, tool: old.tool.clone() } })
+    }
+    if game.launch_options != old.options {
+        out.push(proton.core.changes.Edit { launcher: launcher.clone(), change: .LaunchOptions { app_id: game.app_id, value: old.options.clone() } })
+    }
+    if launcher.kind == .Lutris {
+        for one in proton.core.lutris_sqlite.setting_keys() {
+            let before: std.json.Value = .Null
+            for setting in old.settings { if setting.section == one.0 && setting.key == one.1 { before = setting.value.clone() } }
+            let now = proton.core.yaml.field(proton.core.yaml.field(game.settings, one.0), one.1)
+            if !proton.core.yaml.same(before, now) {
+                out.push(proton.core.changes.Edit { launcher: launcher.clone(), change: .Setting { app_id: game.app_id, section: one.0.clone(), key: one.1.clone(), value: before } })
+            }
+        }
+    }
+    out
+}
+
+/// Applies edits, and first remembers the setup of the games they touch. Nothing changes when that fails.
+pub fn apply(edits: Vec<proton.core.changes.Edit>, launchers: Vec<proton.core.models.Launcher>, dirs: proton.core.paths.Dirs) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let problem = try { record(dirs, edits, now())? } catch {
+        proton.core.archive.Failure { why } => fail failure("the setup before it could not be kept: $why")
+    }
+    proton.core.changes.apply(edits, launchers, dirs)?
+    if !problem.is_empty() { fail failure("the change was saved, but the earlier setups are lost: $problem") }
+}
+
+/// The local time. The standard library knows no time zones.
+pub fn now() -> str needs { std.sys.Process } {
+    let command = std.sys.command("date")
+    command.args = ["+%Y-%m-%d %H:%M"]
+    let out = std.sys.Process.run(command) ?? return ""
+    out.stdout.trim().clone()
+}
+
+/// Returns what was wrong with a damaged history, which a new one replaces.
+fn record(dirs: proton.core.paths.Dirs, edits: Vec<proton.core.changes.Edit>, time: str) -> str needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let (all, problem) = load(file(dirs))
+    let changed = false
+    let read: Vec<(str, Vec<proton.core.models.Game>)> = []
+    for edit in edits {
+        let id: u64 = match edit.change {
+            .Tool { app_id, .. } => app_id
+            .LaunchOptions { app_id, .. } => app_id
+            .Setting { app_id, .. } => app_id
+            .Remove { .. } => continue
+        }
+        let at: u64 = 0
+        while at < read.len() && read[at].0 != edit.launcher.id { at += 1 }
+        if at == read.len() {
+            let unread: Vec<str> = []
+            let games = proton.core.scan.games(edit.launcher, dirs.home, mut unread)
+            if !unread.is_empty() { fail failure(unread[0]) }
+            read.push((edit.launcher.id.clone(), games))
+        }
+        for game in read[at].1 {
+            if game.app_id != id { continue }
+            let name = key(edit.launcher, id)
+            let list = items(proton.core.yaml.field(all, name))
+            let setup = setup_of(edit.launcher, game)
+            if list.len() > 0 && same_setup(list[list.len() - 1], setup) { continue }
+            list.push(proton.core.yaml.put(setup, "time", .Str { value: time.clone() }))
+            let kept: buf<std.json.Value> = std.buf.new()
+            let i: u64 = if list.len() > KEEP { list.len() - KEEP } else { 0 }
+            while i < list.len() {
+                kept.push(list[i].clone())
+                i += 1
+            }
+            all = proton.core.yaml.put(all, name, .List { items: kept })
+            changed = true
+        }
+    }
+    if changed { proton.core.store.save(file(dirs), std.json.encode_pretty(all))? }
+    problem
+}
+
+/// Launchers write their files when they close, so an edit waits until its launcher is not running.
+pub fn save_closed(edits: Vec<proton.core.changes.Edit>, launchers: Vec<proton.core.models.Launcher>, dirs: proton.core.paths.Dirs) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    for edit in edits {
+        if proton.core.processes.running(edit.launcher) { fail proton.core.archive.Failure { why: "games use this version; close ${edit.launcher.name} first" } }
+    }
+    apply(edits, launchers, dirs)?
+}

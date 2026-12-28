@@ -318,6 +318,13 @@ fn find_child(lines: Vec<str>, key: str, from: u64, to: u64) -> Option<(u64, u64
     .None
 }
 
+/// The line after the brace that opens the block of `head`; `find_block` made sure there is one.
+fn after_brace(lines: Vec<str>, head: u64) -> u64 {
+    let at = head + 1
+    while at < lines.len() && lines[at].trim() != "{" { at += 1 }
+    at + 1
+}
+
 fn join_lines(lines: Vec<str>, newline: bool) -> str {
     let result = ""
     let i: u64 = 0
@@ -346,7 +353,7 @@ pub fn set_compat_tool(text: str, app_id: u64, tool: Option<str>) -> str fails {
                 let inner = "${indent}\t"
                 let at = steam.1
                 let _ = lines.insert(at, "${inner}}") ?? ()
-                let _ = lines.insert(at, "$inner") ?? ()
+                let _ = lines.insert(at, "$inner{") ?? ()
                 let _ = lines.insert(at, "${inner}\"CompatToolMapping\"") ?? ()
             }
             .None => fail .MissingSection
@@ -388,7 +395,7 @@ pub fn set_compat_tool(text: str, app_id: u64, tool: Option<str>) -> str fails {
                     let line = "${indent}\"name\"\t\t\"${name}\""
                     match name_line {
                         .Some(at) => { lines[at] = line }
-                        .None => { let _ = lines.insert(entry_head + 1, line) ?? () }
+                        .None => { let _ = lines.insert(after_brace(lines, entry_head), line) ?? () }
                     }
                 }
                 .None => {
@@ -454,9 +461,9 @@ pub fn set_launch_options(text: str, app_id: u64, value: Option<str>) -> str fai
                 let inner = "${close_indent}\t"
                 let at = root.1
                 let _ = lines.insert(at, "${inner}}") ?? ()
-                let _ = lines.insert(at, "$inner") ?? ()
+                let _ = lines.insert(at, "$inner{") ?? ()
                 let _ = lines.insert(at, "${inner}\"${key}\"") ?? ()
-                root = (at + 1, at + 2)
+                root = (at, at + 2)
             }
         }
     }
@@ -481,7 +488,7 @@ pub fn set_launch_options(text: str, app_id: u64, value: Option<str>) -> str fai
                         }
                         .None => {
                             let indent = "${indent_of(lines[app.0].clone())}\t"
-                            let _ = lines.insert(app.0 + 1, "${indent}\"LaunchOptions\"\t\t\"${escaped}\"") ?? ()
+                            let _ = lines.insert(after_brace(lines, app.0), "${indent}\"LaunchOptions\"\t\t\"${escaped}\"") ?? ()
                         }
                     }
                 }
@@ -512,7 +519,7 @@ pub fn set_launch_options(text: str, app_id: u64, value: Option<str>) -> str fai
                         k += 1
                     }
                 }
-                .None => return join_lines(lines, newline)
+                .None => return text.clone()
             }
         }
     }

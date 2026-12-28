@@ -1,10 +1,10 @@
 namespace proton.msg
 
 /// Every user action and background result delivered to the state reducer.
-@derive(Eq)
 pub enum Msg {
     PickFilter(i64)
-    PickTab(u64)
+    PickPlace(u64)
+    PickView(u64)
     Query(str)
     AddTarget
     CloseModal
@@ -20,6 +20,8 @@ pub enum Msg {
     OpenDownloads
     DismissBanner
     Refresh
+    Report(proton.jobs.Report)
+    Tick
     EditGame { game_index: u64, new_runner: Option<str>, new_launch_options: Option<str> }
     BackupPrefix { game_index: u64 }
     ResetPrefix { game_index: u64 }

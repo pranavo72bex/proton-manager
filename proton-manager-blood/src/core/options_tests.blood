@@ -1,0 +1,91 @@
+namespace proton.core.options
+
+test "options go to their place and come back out" {
+    let text = ""
+    for option in ["mangohud", "-dx11", "PROTON_LOG=1", "obs-gamecapture"] {
+        text = toggle(text, option)
+        assert has(text, option)
+    }
+    assert text == "PROTON_LOG=1 mangohud obs-gamecapture %command% -dx11"
+    for option in ["obs-gamecapture", "PROTON_LOG=1", "-dx11", "mangohud"] { text = toggle(text, option) }
+    assert text == ""
+    assert toggle("-novid", "gamemoderun") == "gamemoderun %command% -novid"
+    assert toggle("DXVK_HUD=full %command%", "DXVK_HUD=fps") == "DXVK_HUD=fps %command%"
+    assert !has("%command% mangohud", "mangohud")
+}
+
+test "every catalog option can be undone and is known" {
+    let start = "A=\"b c\" wrap %command% -x"
+    let count: u64 = 0
+    for group in catalog() {
+        for item in group.options.view_of() {
+            let on = toggle(start, item.option)
+            assert has(on, item.option)
+            assert toggle(on, item.option) == start
+            assert is_known(toggle("", item.option))
+            count += 1
+        }
+    }
+    assert count == 71
+}
+
+test "only known programs run before the game" {
+    for good in [
+        "-novid +fps_max 60",
+        "LD_PRELOAD=\"\" WINEDLLOVERRIDES=\"winhttp=n,b\" gamemoderun %command% -x",
+        "gamescope -W 2560 -H 1440 -F fsr --hdr-enabled -- env MANGOHUD=1 mangohud %command%",
+        "taskset -c 0-7 %command%",
+        "gamemoderun SteamDeck=1 %command%",
+        "env -u SDL_VIDEODRIVER --unset=WAYLAND_DISPLAY mangohud %command%",
+    ] { assert is_known(good) }
+    for bad in [
+        "rm -rf ~ %command%",
+        "rm -rf ~ x%command%",
+        "'rm' -rf ~ %command%",
+        "PROTON_LOG=1 rm -rf ~ %command%",
+        "gamemoderun rm -rf ~ %command%",
+        "gamescope -f -- rm -rf ~ %command%",
+        "gamescope -f rm -rf ~ %command%",
+        "gamescope -- fsr %command%",
+        "gamemoderun -S 'rm -rf x' %command%",
+        "env -S 'rm -rf x' %command%",
+        "env -u A rm -rf ~ %command%",
+        "bash -c 'rm -rf x' %command%",
+        "./gamemoderun %command%",
+        "LD_PRELOAD=/tmp/x.so %command%",
+        "PATH=/tmp %command%",
+        "GAMEMODERUNEXEC='rm -rf x' gamemoderun %command%",
+        "MANGOHUD_CONFIG='custom_text=a,exec=rm -rf x' mangohud %command%",
+        "PULSE_SERVER=example.com %command%",
+        "VK_ICD_FILENAMES=/tmp/x.json %command%",
+        "PROTON_REMOTE_DEBUG_CMD='rm x' %command%",
+    ] { assert !is_known(bad) }
+}
+
+test "custom text leaves the variables" {
+    let old = "A=\"b c\" mangohud %command% -x"
+    assert with_custom(old, "wrap 'my file'", "-y") == .Some("A=\"b c\" wrap 'my file' %command% -y")
+    assert with_custom(old, "", "") == .Some("A=\"b c\" %command%")
+    assert with_custom("", "", "-novid") == .Some("%command% -novid")
+    for open in ["wrap 'my", "wrap \\", "x %command%"] { assert with_custom(old, open, "") == .None }
+}
+
+test "quoted values survive" {
+    for value in ["My profile", "a\"b", "$$HOME `x` \\", "it's", "", "a\\n"] {
+        let text = set_variable("X='1 2' %command%", "P", .Some(value.clone()))
+        assert variable(text, "P") == .Some(value.clone())
+        assert variable(text, "X") == .Some("1 2")
+        assert set_variable(text, "P", .None) == "X='1 2' %command%"
+    }
+    assert preview("mangohud %command% -x", "Portal") == "mangohud ‹Portal› -x"
+    let p = parts("A=1 B=\"x y\" gamescope -f -- %command% -novid")
+    assert compose(p.env, p.prefix, p.args) == "A=1 B=\"x y\" gamescope -f -- %command% -novid"
+}
+
+test "DLL overrides keep the user's own" {
+    let on = override_dll("WINEDLLOVERRIDES=\"winhttp=n,b\" mangohud %command%", "dxgi", true)
+    assert variable(on, "WINEDLLOVERRIDES") == .Some("winhttp=n,b;dxgi=n,b")
+    assert override_dll(on, "dxgi", true) == on
+    assert variable(override_dll(on, "dxgi", false), "WINEDLLOVERRIDES") == .Some("winhttp=n,b")
+    assert override_dll(override_dll("-novid", "dxgi", true), "dxgi", false) == "%command% -novid"
+}

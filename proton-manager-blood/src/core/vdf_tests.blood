@@ -52,3 +52,33 @@ test "quoted line splits raw values" {
     assert parts[0] == "name"
     assert parts[1] == "GE-Proton\\\"9"
 }
+
+test "a game's tool is set, changed and cleared, and missing blocks are made whole" {
+    let bare = "\"InstallConfigStore\"\n{\n\t\"Steam\"\n\t{\n\t}\n}\n"
+    let empty = "\"InstallConfigStore\"\n{\n\t\"Steam\"\n\t{\n\t\t\"CompatToolMapping\"\n\t\t{\n\t\t}\n\t}\n}\n"
+    let one = set_compat_tool(bare, 5, .Some("GE-1"))?
+    assert compat_tools(one).len() == 1
+    assert one.contains("\t\t\t\"5\"\n\t\t\t{\n\t\t\t\t\"name\"\t\t\"GE-1\"\n\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\"priority\"\t\t\"250\"\n\t\t\t}\n")
+    let two = set_compat_tool(one.clone(), 5, .Some("GE-2"))?
+    assert two == one.replace("GE-1", "GE-2")
+    assert set_compat_tool(two, 5, .None)? == empty
+    let refused = try { set_compat_tool(bare, 5, .Some("a\"b"))?; false } catch { _ => true }
+    assert refused
+}
+
+test "a tool entry without a name gets one inside its braces" {
+    let text = "\"Steam\"\n{\n\t\"CompatToolMapping\"\n\t{\n\t\t\"5\"\n\t\t{\n\t\t}\n\t}\n}"
+    assert set_compat_tool(text, 5, .Some("GE"))?.contains("\t\t{\n\t\t\t\"name\"\t\t\"GE\"\n\t\t}")
+}
+
+test "launch options are set, changed and cleared, and missing blocks are made whole" {
+    let bare = "\"UserLocalConfigStore\"\n{\n}\n"
+    assert set_launch_options(bare, 7, .None)? == bare
+    let one = set_launch_options(bare, 7, .Some("A=\"b\" %command%"))?
+    assert one == "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"7\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"A=\\\"b\\\" %command%\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+    assert launch_options(one)[0].1 == "A=\"b\" %command%"
+    let cleared = set_launch_options(one, 7, .Some(" "))?
+    assert launch_options(cleared.clone()).is_empty()
+    let again = set_launch_options(cleared, 7, .Some("x"))?
+    assert again.contains("{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"x\"\n")
+}

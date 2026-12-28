@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # gpui-component needs one exact version of gpui, so they only build when they move together.
+      gpui:
+        patterns: ["gpui*"]
+  - package-ecosystem: npm
+    directory: /integrations/decky
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

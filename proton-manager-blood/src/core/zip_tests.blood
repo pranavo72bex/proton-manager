@@ -1,0 +1,66 @@
+namespace proton.core.zip
+
+/// A SteamTinkerLaunch source archive: a compressed program, stored files and a link.
+pub const SCRIPT: str = "UEsDBBQAAAAIAAAAIVjcAsKkRgAAAO4AAAAmAAAAc3RlYW10aW5rZXJsYXVuY2gtMTQvc3RlYW10aW5rZXJsYXVuY2hTVtRPyszTT0oszuBSVkjLzMlJLRpKjODI4BBX3+AQH2c3dxfPIFsllYAgVzfPCP3ijMSiVH2V6oAgf3c/R19XHZ1aJS4AUEsDBBQAAAAAAAAAIViDFtyMAQAAAAEAAAAiAAAAc3RlYW10aW5rZXJsYXVuY2gtMTQvY29sbGVjdGlvbnMveHhQSwMEFAAAAAAAAAAhWIMW3IwBAAAAAQAAABsAAABzdGVhbXRpbmtlcmxhdW5jaC0xNC9ldmFsL3h4UEsDBBQAAAAAAAAAIViDFtyMAQAAAAEAAAAeAAAAc3RlYW10aW5rZXJsYXVuY2gtMTQvZ3VpY2Zncy94eFBLAwQUAAAAAAAAACFYgxbcjAEAAAABAAAAGwAAAHN0ZWFtdGlua2VybGF1bmNoLTE0L2xhbmcveHhQSwMEFAAAAAAAAAAhWIMW3IwBAAAAAQAAABsAAABzdGVhbXRpbmtlcmxhdW5jaC0xNC9taXNjL3h4UEsDBBQAAAAIAAAAIVjEFGbqEwAAABEAAAAYAAAAc3RlYW10aW5rZXJsYXVuY2gtMTQvc3RsKy5JTcwtyczLTi3KSSzNS84AAFBLAQIUAxQAAAAIAAAAIVjcAsKkRgAAAO4AAAAmAAAAAAAAAAAAAADtgQAAAABzdGVhbXRpbmtlcmxhdW5jaC0xNC9zdGVhbXRpbmtlcmxhdW5jaFBLAQIUAxQAAAAAAAAAIViDFtyMAQAAAAEAAAAiAAAAAAAAAAAAAACkgYoAAABzdGVhbXRpbmtlcmxhdW5jaC0xNC9jb2xsZWN0aW9ucy94UEsBAhQDFAAAAAAAAAAhWIMW3IwBAAAAAQAAABsAAAAAAAAAAAAAAKSBywAAAHN0ZWFtdGlua2VybGF1bmNoLTE0L2V2YWwveFBLAQIUAxQAAAAAAAAAIViDFtyMAQAAAAEAAAAeAAAAAAAAAAAAAACkgQUBAABzdGVhbXRpbmtlcmxhdW5jaC0xNC9ndWljZmdzL3hQSwECFAMUAAAAAAAAACFYgxbcjAEAAAABAAAAGwAAAAAAAAAAAAAApIFCAQAAc3RlYW10aW5rZXJsYXVuY2gtMTQvbGFuZy94UEsBAhQDFAAAAAAAAAAhWIMW3IwBAAAAAQAAABsAAAAAAAAAAAAAAKSBfAEAAHN0ZWFtdGlua2VybGF1bmNoLTE0L21pc2MveFBLAQIUAxQAAAAIAAAAIVjEFGbqEwAAABEAAAAYAAAAAAAAAAAAAAD/obYBAABzdGVhbXRpbmtlcmxhdW5jaC0xNC9zdGxQSwUGAAAAAAcABwARAgAA/wEAAAAA"
+/// One file, `../evil`.
+const UNSAFE: str = "UEsDBBQAAAAAAFCVnF2DFtyMAQAAAAEAAAAHAAAALi4vZXZpbHhQSwECFAMUAAAAAABQlZxdgxbcjAEAAAABAAAABwAAAAAAAAAAAAAAgAEAAAAALi4vZXZpbFBLBQYAAAAAAQABADUAAAAmAAAAAAA="
+
+pub fn bytes(text: str) -> Vec<u8> {
+    let out: buf<u8> = std.buf.new()
+    let _ = std.enc.base64_decode(std.bytes.of_str(text).view_of(), .Standard, mut out) ?? 0
+    out.view_of().to_vec()
+}
+
+fn stopped(text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/t")?
+    std.sys.Fs.write("/t/a.zip", bytes(text))?
+    try { let _ = proton.core.archive.install("/t/a.zip", "a.zip", "/tools", "x", { _, _ => true }, "steamtinkerlaunch")? } catch {
+        proton.core.archive.Failure { why } => return why.clone()
+    }
+    "installed"
+}
+
+test "a zip file unpacks with its modes and links" {
+    let all = bytes(SCRIPT)
+    let found = items(all)?
+    assert found.len() == 7
+    assert found[0].path == "steamtinkerlaunch-14/steamtinkerlaunch"
+    assert found[0].mode & 0o777 == 0o755
+    let text = std.text.from_utf8(contents(all, found[0])?)?
+    assert text.starts_with("#!/bin/bash") && text.contains("SYSTEMSTLCFGDIR")
+}
+
+test "damaged and truncated zip files are refused" {
+    let all = bytes(SCRIPT)
+    let found = items(all)?
+    all[100] = all[100] ^ 255
+    assert (try contents(all, found[0])) is .Err(_)
+    let half: Vec<u8> = all.view_of()[0..200].to_vec()
+    assert (try items(half)) is .Err(_)
+}
+
+test "a path outside the folder is refused" {
+    provide { std.sys.MemFs } {
+        assert stopped(UNSAFE)? != "installed"
+        assert !(std.sys.Fs.exists("/evil") ?? false)
+        assert !(std.sys.Fs.exists("/tools/evil") ?? false)
+    }
+}
+
+test "SteamTinkerLaunch becomes a tool that Steam reads" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-zip")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = "${dir.path()}/a.zip"
+        let tools = "${dir.path()}/tools"
+        std.sys.Fs.make_dir_all(tools)?
+        std.sys.Fs.write(file, bytes(SCRIPT))?
+        let folder = proton.core.archive.install(file, "a.zip", tools, "x", { _, _ => true }, "steamtinkerlaunch")?
+        let program = std.sys.Fs.read_text("$folder/steamtinkerlaunch")?
+        assert !program.contains("PREFIX/share")
+        assert std.sys.Fs.stat("$folder/steamtinkerlaunch")?.mode & 0o777 == 0o755
+        assert std.sys.Fs.read_link("$folder/stl")? == "steamtinkerlaunch"
+        assert std.sys.Fs.exists("$folder/toolmanifest.vdf")?
+        assert proton.core.scan.tool_name(folder) == "Proton-stl"
+    }
+}

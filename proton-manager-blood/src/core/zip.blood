@@ -1,0 +1,73 @@
+namespace proton.core.zip
+
+/// One file, folder or link in a zip archive.
+pub struct Item { pub path: str, pub mode: u32, method: u64, crc: u32, packed: u64, size: u64, at: u64 }
+
+fn damaged() -> proton.core.archive.Failure { proton.core.archive.Failure { why: "the archive is damaged" } }
+
+/// A little-endian number of `n` bytes.
+fn number(b: [u8], at: u64, n: u64) -> u64 fails { proton.core.archive.Failure } {
+    if at + n > b.len() { fail damaged() }
+    let out: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        out = out | (b[at + i].to_u64() << (8 * i))
+        i += 1
+    }
+    out
+}
+
+/// No version is near this size; a larger one would not fit in memory.
+const MAX_SIZE: u64 = 4000000000
+
+/// The contents of an archive. Zip64 archives, which start at 4 GB, are refused.
+pub fn items(b: [u8]) -> Vec<Item> fails { proton.core.archive.Failure } {
+    if b.len() < 22 { fail damaged() }
+    // The list is found from the end, where a comment of at most 64 KB can follow it.
+    let end = b.len() - 22
+    let last = if end > 65535 { end - 65535 } else { 0 }
+    while number(b, end, 4)? != 0x06054b50 {
+        if end == last { fail damaged() }
+        end -= 1
+    }
+    let left = number(b, end + 10, 2)?
+    let at = number(b, end + 16, 4)?
+    let out: Vec<Item> = []
+    while left > 0 {
+        if number(b, at, 4)? != 0x02014b50 { fail damaged() }
+        if number(b, at + 8, 2)? & 1 == 1 { fail proton.core.archive.Failure { why: "the archive has a password" } }
+        let name = number(b, at + 28, 2)?
+        let next = at + 46 + name + number(b, at + 30, 2)? + number(b, at + 32, 2)?
+        if next > b.len() { fail damaged() }
+        // Only archives made on Unix hold file modes.
+        let unix = number(b, at + 5, 1)? == 3
+        out.push(Item {
+            path: std.text.from_utf8_lossy(b[at + 46..at + 46 + name])
+            mode: if unix { number(b, at + 40, 2)?.to_u32() } else { 0 }
+            method: number(b, at + 10, 2)?
+            crc: number(b, at + 16, 4)?.to_u32()
+            packed: number(b, at + 20, 4)?
+            size: number(b, at + 24, 4)?
+            at: number(b, at + 42, 4)?
+        })
+        at = next
+        left -= 1
+    }
+    out
+}
+
+/// Unpacks one file.
+pub fn contents(b: [u8], item: Item) -> Vec<u8> fails { proton.core.archive.Failure } {
+    if number(b, item.at, 4)? != 0x04034b50 || item.size > MAX_SIZE { fail damaged() }
+    let start = item.at + 30 + number(b, item.at + 26, 2)? + number(b, item.at + 28, 2)?
+    if start + item.packed > b.len() { fail damaged() }
+    let raw = b[start..start + item.packed]
+    let out: Vec<u8> = []
+    match item.method {
+        0 => for one in raw { out.push(one) }
+        8 => { out = std.compress.deflate.inflate(raw, std.compress.deflate.Options { max_out: item.size, max_blocks: raw.len() * 8 }) catch { _ => fail damaged() } }
+        _ => fail proton.core.archive.Failure { why: "cannot unpack this archive" }
+    }
+    if out.len() != item.size || std.hash.crc32(out) != item.crc { fail damaged() }
+    out
+}
