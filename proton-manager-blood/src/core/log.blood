@@ -1,0 +1,67 @@
+namespace proton.core.log
+
+const LIMIT: u64 = 1048576
+
+/// Writes a problem to the terminal and to the log.
+pub fn note(text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("proton-manager: ${text}")
+    let path = file() ?? return
+    let line = "${proton.core.history.now()} ${text}"
+    try { append(path, line)? } catch {
+        proton.core.archive.Failure { why } => std.sys.Stdio.eprintln("proton-manager: the log could not be written: ${why}")
+        _ => {}
+    }
+}
+
+fn file() -> Option<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { return .None }
+    let dir = proton.core.paths.xdg("XDG_STATE_HOME", home.clone(), ".local/state")
+    .Some(proton.core.paths.join(dir, "proton-manager/log.txt"))
+}
+
+fn append(path: str, line: str) needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let parent = proton.core.paths.parent(path)
+    try { std.sys.Fs.make_dir_all(parent)? } catch { e => fail proton.core.archive.io_failure(e) }
+    let exists = std.sys.Fs.exists(path) ?? false
+    if exists {
+        let stat = std.sys.Fs.stat(path) ?? return
+        if stat.len > LIMIT {
+            let old = "${path[..path.len() - 4]}.old.txt"
+            try { std.sys.Fs.rename(path, old)? } catch { e => fail proton.core.archive.io_failure(e) }
+        }
+    }
+    let normalized = line.replace("\n", " ")
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str("${normalized}\n"))?
+}
+
+/// The last lines of the log; one line with the reason when it cannot be read.
+pub fn recent(count: u64) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    match file() {
+        .Some(path) => last(path, count)
+        .None => []
+    }
+}
+
+fn last(path: str, count: u64) -> Vec<str> needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { kind, path: p } => {
+            if kind == .NotFound { return [] }
+            return ["${p}: ${kind}"]
+        }
+    }
+    let text = std.text.from_utf8_lossy(bytes)
+    let lines: Vec<str> = text.split("\n")
+    let nlines = lines.len()
+    if nlines > 0 && lines[nlines - 1].is_empty() { nlines -= 1 }
+    let start = if nlines > count { nlines - count } else { 0 }
+    let out: Vec<str> = []
+    let i = start
+    while i < nlines {
+        if !lines[i].is_empty() { out.push(lines[i].clone()) }
+        i += 1
+    }
+    out
+}

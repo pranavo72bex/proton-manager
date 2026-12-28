@@ -14,6 +14,12 @@ pub enum Fit {
     OtherGpu
 }
 
+pub struct Card {
+    pub gpu: Gpu
+    pub boot: bool
+    pub memory: u64
+}
+
 pub struct Check {
     pub name: str
     pub problem: str
@@ -23,7 +29,7 @@ pub struct Check {
 }
 
 pub struct System {
-    pub cards: Vec<Gpu>
+    pub cards: Vec<Card>
     pub wrappers: Vec<str>
     pub family: Option<str>
     pub checks: Vec<Check>
@@ -34,47 +40,704 @@ pub fn default_system() -> System {
 }
 
 pub fn has(system: System, gpu: Gpu) -> bool {
-    system.cards.contains(gpu)
+    for c in system.cards { if c.gpu == gpu { return true } }
+    false
+}
+
+pub fn gpus(system: System) -> Vec<Gpu> {
+    let out: Vec<Gpu> = []
+    let all: Vec<Gpu> = [.Nvidia, .Amd, .Intel]
+    for g in all {
+        if has(system, g) { out.push(g) }
+    }
+    out
+}
+
+pub fn makers(gpus: Vec<Gpu>) -> str {
+    let names: Vec<str> = []
+    for g in gpus {
+        match g {
+            .Nvidia => names.push("NVIDIA".clone())
+            .Amd => names.push("AMD".clone())
+            .Intel => names.push("Intel".clone())
+        }
+    }
+    std.text.join(names, ", ")
+}
+
+// constants
+fn wrapper_package(program: str) -> Option<str> {
+    if program == "gamemoderun" { return .Some("gamemode".clone()) }
+    if program == "mangohud" { return .Some("mangohud".clone()) }
+    if program == "gamescope" { return .Some("gamescope".clone()) }
+    .None
+}
+
+fn only_for_gpu(option: str) -> Option<Gpu> {
+    if option == "ENABLE_LAYER_MESA_ANTI_LAG=1" { return .Some(.Amd) }
+    if option == "PROTON_DLSS_UPGRADE=1" { return .Some(.Nvidia) }
+    if option == "PROTON_DLSS_INDICATOR=1" { return .Some(.Nvidia) }
+    if option == "PROTON_STREAMLINE_UPGRADE=1" { return .Some(.Nvidia) }
+    if option == "PROTON_ENABLE_NGX_UPDATER=1" { return .Some(.Nvidia) }
+    if option == "PROTON_HIDE_NVIDIA_GPU=1" { return .Some(.Nvidia) }
+    if option == "PROTON_NVIDIA_LIBS=1" { return .Some(.Nvidia) }
+    if option == "NVPRESENT_ENABLE_SMOOTH_MOTION=1" { return .Some(.Nvidia) }
+    if option == "__NV_PRIME_RENDER_OFFLOAD=1" { return .Some(.Nvidia) }
+    if option == "__VK_LAYER_NV_optimus=NVIDIA_only" { return .Some(.Nvidia) }
+    if option == "__GLX_VENDOR_LIBRARY_NAME=nvidia" { return .Some(.Nvidia) }
+    if option == "PROTON_HIDE_INTEL_GPU=1" { return .Some(.Intel) }
+    .None
 }
 
 pub fn fit(system: System, option: str) -> Fit {
     let parts = std.text.split(option, " ")
-    let program = if parts.len() == 0 { "" } else { parts[0] }
+    let program = if parts.len() == 0 { "" } else { parts[0].clone() }
     let wrappers_list: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
-    let is_wrapper = wrappers_list.contains(program)
-    if is_wrapper && !system.wrappers.contains(program) {
+    let is_wrapper = wrappers_list.contains(program.clone())
+    if is_wrapper && !system.wrappers.contains(program.clone()) {
         return .NotInstalled
     }
-    let only_for: Vec<(str, Gpu)> = [
-        ("ENABLE_LAYER_MESA_ANTI_LAG=1", .Amd),
-        ("PROTON_DLSS_UPGRADE=1", .Nvidia),
-        ("PROTON_DLSS_INDICATOR=1", .Nvidia),
-        ("PROTON_STREAMLINE_UPGRADE=1", .Nvidia),
-        ("PROTON_ENABLE_NGX_UPDATER=1", .Nvidia),
-        ("PROTON_HIDE_NVIDIA_GPU=1", .Nvidia),
-        ("PROTON_NVIDIA_LIBS=1", .Nvidia),
-        ("NVPRESENT_ENABLE_SMOOTH_MOTION=1", .Nvidia),
-        ("__NV_PRIME_RENDER_OFFLOAD=1", .Nvidia),
-        ("__VK_LAYER_NV_optimus=NVIDIA_only", .Nvidia),
-        ("__GLX_VENDOR_LIBRARY_NAME=nvidia", .Nvidia),
-        ("PROTON_HIDE_INTEL_GPU=1", .Intel),
-    ]
-    for (name, gpu) in only_for {
-        if name == option {
+    match only_for_gpu(option.clone()) {
+        .Some(gpu) => {
             if !system.cards.is_empty() && !has(system, gpu) {
                 return .OtherGpu
             }
         }
+        .None => {}
     }
     .Works
 }
 
-
-
 pub fn recommended(system: System) -> Vec<str> {
+    let boot: u64 = 0
+    for c in system.cards {
+        if c.boot { boot = c.memory; break }
+    }
+    // second nvidia
+    let has_second_nvidia = false
+    for c in system.cards {
+        if c.gpu == .Nvidia && !c.boot { has_second_nvidia = true }
+    }
+    if has_second_nvidia {
+        return ["__NV_PRIME_RENDER_OFFLOAD=1", "__VK_LAYER_NV_optimus=NVIDIA_only", "__GLX_VENDOR_LIBRARY_NAME=nvidia"]
+    }
+    // second amd with memory > boot and >= 2<<30
+    let second_amd_mem: u64 = 0
+    let has_second_amd = false
+    for c in system.cards {
+        if c.gpu == .Amd && !c.boot { has_second_amd = true; second_amd_mem = c.memory }
+    }
+    if has_second_amd && second_amd_mem > boot && second_amd_mem >= (2 << 30) {
+        return ["DRI_PRIME=1"]
+    }
     []
 }
 
 pub fn install_wrapper(system: System, option: str) -> Option<str> {
+    let parts = std.text.split(option, " ")
+    let program = if parts.len() == 0 { "" } else { parts[0].clone() }
+    let package = wrapper_package(program.clone())
+    match package {
+        .Some(pkg) => system_install(system, [pkg])
+        .None => .None
+    }
+}
+
+fn system_install(system: System, packages: Vec<str>) -> Option<str> {
+    if packages.is_empty() { return .None }
+    let start = match system.family {
+        .Some(f) => {
+            if f == "arch" { "sudo pacman -S --needed" }
+            else if f == "debian" { "sudo apt install" }
+            else if f == "fedora" { "sudo dnf install" }
+            else if f == "ostree" { "sudo rpm-ostree install" }
+            else if f == "suse" { "sudo zypper install" }
+            else { return .None }
+        }
+        .None => return .None
+    }
+    .Some("${start} ${std.text.join(packages, " ")}")
+}
+
+pub fn look(root: str, available: Vec<str>, forced: Option<str>, libraries: Vec<str>) -> System needs { std.sys.Fs } {
+    let cards = cards_of(root)
+    let wrappers: Vec<str> = []
+    let wrapper_names: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
+    for p in wrapper_names {
+        let found = false
+        for a in available { if a == p { found = true } }
+        if found { wrappers.push(p.clone()) }
+    }
+    let fam = family_of(root)
+    let system = System { cards: cards, wrappers: wrappers, family: fam, checks: [] }
+    let drivers = drivers_of(root)
+    // software check
+    let sw = software_check(root, drivers.clone(), forced.clone())
+    let vk = vulkan_check(system, drivers.clone())
+    let vk32 = vulkan_32_check(system, root)
+    let nt = ntsync_check(root)
+    let mc = map_count_check(root)
+    let ctrl = controllers_check(system, root)
+    let nf = ntfs_check(root, libraries)
+    system.checks = [sw, vk, vk32, nt, mc, ctrl, nf]
+    system
+}
+
+fn cards_of(root: str) -> Vec<Card> needs { std.sys.Fs } {
+    let out: Vec<Card> = []
+    let dir = "${root}/sys/class/drm"
+    let entries = std.sys.Fs.list(dir) ?? []
+    let names: Vec<str> = []
+    for e in entries { names.push(e.name.clone()) }
+    // filter cardN
+    let card_names: Vec<str> = []
+    for name in names {
+        if name.starts_with("card") {
+            let nth = name[4..].clone()
+            let digits = !nth.is_empty()
+            for c in nth.chars() {
+                let cu = c.to_u64()
+                if cu < 48 || cu > 57 { digits = false }
+            }
+            if digits {
+                card_names.push(name.clone())
+            }
+        }
+    }
+    for name in card_names {
+        let p_vendor = "${root}/sys/class/drm/${name}/device/vendor"
+        let vendor_text = std.sys.Fs.read_text(p_vendor) ?? ""
+        if vendor_text.is_empty() { continue }
+        let vendor = vendor_text.trim().clone()
+        let gpu = if vendor == "0x10de" { Gpu.Nvidia } else if vendor == "0x1002" { Gpu.Amd } else if vendor == "0x8086" { Gpu.Intel } else { continue }
+        let p_mem = "${root}/sys/class/drm/${name}/device/mem_info_vram_total"
+        let memory_text = std.sys.Fs.read_text(p_mem) ?? ""
+        let memory = if memory_text.is_empty() { 0 } else { memory_text.trim().parse_u64() ?? 0 }
+        let p_boot = "${root}/sys/class/drm/${name}/device/boot_vga"
+        let boot_text = std.sys.Fs.read_text(p_boot) ?? ""
+        let boot = boot_text.trim() == "1"
+        out.push(Card { gpu: gpu, boot: boot, memory: memory })
+    }
+    out
+}
+
+fn family_of(root: str) -> Option<str> needs { std.sys.Fs } {
+    let text = release_of(root)
+    let value_id = ""
+    let value_id_like = ""
+    for line in text.split("\n") {
+        if line.starts_with("ID=") && !line.starts_with("ID_LIKE=") {
+            let rest = line[3..].clone()
+            value_id = rest.trim().trim_matches("\"").clone()
+        }
+        if line.starts_with("ID_LIKE=") {
+            let rest = line[8..].clone()
+            value_id_like = rest.trim().trim_matches("\"").clone()
+        }
+    }
+    let id = value_id.clone()
+    if id == "steamos" { return .None }
+    let names = "${value_id} ${value_id_like}"
+    for name in names.split(" ") {
+        if name == "arch" { return .Some("arch".clone()) }
+        if name == "debian" || name == "ubuntu" { return .Some("debian".clone()) }
+        if name == "fedora" || name == "rhel" {
+            if std.sys.Fs.exists("${root}/run/ostree-booted") ?? false { return .Some("ostree".clone()) }
+            return .Some("fedora".clone())
+        }
+        if name == "suse" || name == "opensuse" || name == "opensuse-tumbleweed" || name == "opensuse-leap" { return .Some("suse".clone()) }
+    }
     .None
+}
+
+fn release_of(root: str) -> str needs { std.sys.Fs } {
+    let r1 = std.sys.Fs.read_text("${root}/etc/os-release") ?? ""
+    if !r1.is_empty() { return r1 }
+    let r2 = std.sys.Fs.read_text("${root}/usr/lib/os-release") ?? ""
+    r2
+}
+
+fn drivers_of(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let dirs = ["usr/share", "usr/local/share", "etc", "run/opengl-driver/share"]
+    for dir in dirs {
+        let d = "${root}/${dir}/vulkan/icd.d"
+        let entries = std.sys.Fs.list(d) ?? []
+        for e in entries {
+            if e.name.ends_with(".json") { out.push(e.name.clone()) }
+        }
+    }
+    out
+}
+
+fn names_of(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let entries = std.sys.Fs.list(dir) ?? []
+    let ns: Vec<str> = []
+    for e in entries { ns.push(e.name.clone()) }
+    // sort
+    ns.sort()
+    ns
+}
+
+fn is_software(driver: str) -> bool {
+    driver.contains("lvp") || driver.contains("swrast") || driver.contains("swiftshader")
+}
+
+fn drives(driver: str, gpu: Gpu) -> bool {
+    let names: Vec<str> = match gpu {
+        .Nvidia => ["nvidia", "nouveau"]
+        .Amd => ["radeon", "amd"]
+        .Intel => ["intel"]
+    }
+    for n in names { if driver.contains(n) { return true } }
+    false
+}
+
+fn software_check(root: str, drivers: Vec<str>, forced: Option<str>) -> Check needs { std.sys.Fs } {
+    let device = false
+    for name in names_of("${root}/dev/dri") {
+        if name.starts_with("renderD") { device = true }
+    }
+    let real = false
+    for name in drivers.clone() {
+        if !is_software(name.clone()) { real = true }
+    }
+    let found = match forced {
+        .Some(name) => name.clone()
+        .None => {
+            if !device { "/dev/dri".clone() }
+            else if !real { "llvmpipe".clone() }
+            else { "".clone() }
+        }
+    }
+    let ok = found.is_empty()
+    let fix: Option<str> = match forced {
+        .Some(name) => .Some("unset ${name}")
+        .None => .None
+    }
+    Check { name: "check_software".clone(), problem: "check_software_problem".clone(), ok: ok, found: found, fix: fix }
+}
+
+fn vulkan_check(system: System, drivers: Vec<str>) -> Check {
+    let missing: Vec<Gpu> = []
+    for g in gpus(system) {
+        let drv = false
+        for d in drivers.clone() { if drives(d.clone(), g) { drv = true } }
+        if !drv { missing.push(g) }
+    }
+    let packages: Option<Vec<str>> = if missing.is_empty() {
+        .None
+    } else {
+        let pkgs: Vec<str> = []
+        let ok = true
+        for g in missing.clone() {
+            match driver_for(system, g) {
+                .Some(p) => pkgs.push(p)
+                .None => { ok = false }
+            }
+        }
+        if ok { .Some(pkgs) } else { .None }
+    }
+    let found_gpus = if missing.is_empty() { gpus(system) } else { missing.clone() }
+    let found = makers(found_gpus)
+    let fix: Option<str> = match packages {
+        .Some(pkgs) => system_install(system, pkgs)
+        .None => .None
+    }
+    Check { name: "check_vulkan".clone(), problem: "check_vulkan_problem".clone(), ok: missing.is_empty(), found: found, fix: fix }
+}
+
+fn driver_for(system: System, gpu: Gpu) -> Option<str> {
+    let fam = match system.family { .Some(f) => f, .None => return .None }
+    match (fam, gpu) {
+        ("arch", .Nvidia) => .Some("nvidia-open-dkms nvidia-utils".clone())
+        ("arch", .Amd) => .Some("vulkan-radeon".clone())
+        ("arch", .Intel) => .Some("vulkan-intel".clone())
+        ("fedora", .Nvidia) | ("ostree", .Nvidia) => .Some("akmod-nvidia".clone())
+        ("debian", .Amd) | ("debian", .Intel) | ("fedora", .Amd) | ("fedora", .Intel) | ("ostree", .Amd) | ("ostree", .Intel) => .Some("mesa-vulkan-drivers".clone())
+        ("suse", .Amd) => .Some("libvulkan_radeon".clone())
+        ("suse", .Intel) => .Some("libvulkan_intel".clone())
+        ("debian", .Nvidia) | ("suse", .Nvidia) => .None
+        _ => .None
+    }
+}
+
+fn v32_has(root: str, dirs: Vec<str>, file: str) -> bool needs { std.sys.Fs } {
+    for d in dirs {
+        if std.sys.Fs.exists("${root}/${d}/${file}") ?? false { return true }
+    }
+    false
+}
+
+fn vulkan_32_check(system: System, root: str) -> Check needs { std.sys.Fs } {
+    let dirs: Vec<str> = ["usr/lib32", "usr/lib/i386-linux-gnu", "run/opengl-driver-32/lib"]
+    // if usr/lib64 is a real dir (not symlink), add usr/lib
+    let lib64 = "${root}/usr/lib64"
+    let is_real_dir = try { std.sys.Fs.lstat(lib64)?.kind == .Dir } catch { _ => false }
+    if is_real_dir { dirs.push("usr/lib".clone()) }
+    let missing: Vec<Gpu> = []
+    for g in gpus(system) {
+        let ok = false
+        match g {
+            .Nvidia => {
+                if v32_has(root, dirs.clone(), "libGLX_nvidia.so.0".clone()) { ok = true }
+                if v32_has(root, dirs.clone(), "libvulkan_nouveau.so".clone()) { ok = true }
+            }
+            .Amd => {
+                if v32_has(root, dirs.clone(), "libvulkan_radeon.so".clone()) { ok = true }
+            }
+            .Intel => {
+                if v32_has(root, dirs.clone(), "libvulkan_intel.so".clone()) { ok = true }
+            }
+        }
+        if !ok { missing.push(g) }
+    }
+    let loader = v32_has(root, dirs.clone(), "libvulkan.so.1".clone())
+    let found_gpus = if missing.is_empty() { gpus(system) } else { missing.clone() }
+    let found = makers(found_gpus)
+    if !loader { found = "libvulkan.so.1 ${found}".trim().clone() }
+    // packages
+    let packages: Vec<str> = []
+    let pkgs_ok = true
+    for g in missing.clone() {
+        match driver_32_for(system, root, g) {
+            .Some(p) => packages.push(p)
+            .None => { pkgs_ok = false }
+        }
+    }
+    if !loader && pkgs_ok {
+        let pkg = match system.family {
+            .Some("arch") => "lib32-vulkan-icd-loader"
+            .Some("debian") => "libvulkan1:i386"
+            .Some("fedora") | .Some("ostree") => "vulkan-loader.i686"
+            .Some("suse") => "libvulkan1-32bit"
+            _ => ""
+        }
+        if !pkg.is_empty() { packages.push(pkg.clone()) }
+    }
+    let fix: Option<str> = if packages.is_empty() { .None } else {
+        let deduped = dedup(packages)
+        system_install(system, deduped)
+    }
+    if system.family == .Some("debian".clone()) {
+        match fix {
+            .Some(cmd) => fix = .Some("sudo dpkg --add-architecture i386 && sudo apt update && ${cmd}")
+            .None => {}
+        }
+    }
+    let ok = loader && missing.is_empty()
+    Check { name: "check_vulkan_32".clone(), problem: "check_vulkan_32_problem".clone(), ok: ok, found: found, fix: fix }
+}
+
+fn driver_32_for(system: System, root: str, gpu: Gpu) -> Option<str> needs { std.sys.Fs } {
+    let fam = match system.family { .Some(f) => f, .None => return .None }
+    match (fam, gpu) {
+        ("arch", .Nvidia) => .Some("lib32-nvidia-utils".clone())
+        ("arch", .Amd) => .Some("lib32-vulkan-radeon".clone())
+        ("arch", .Intel) => .Some("lib32-vulkan-intel".clone())
+        ("debian", .Nvidia) => {
+            let release_text = release_of(root)
+            if release_text.contains("ID=debian") {
+                return .Some("nvidia-driver-libs:i386".clone())
+            }
+            let version = std.sys.Fs.read_text("${root}/sys/module/nvidia/version") ?? ""
+            let trimmed = version.trim()
+            let parts = trimmed.split(".")
+            let v = if parts.len() > 0 { parts[0].clone() } else { "" }
+            if v.is_empty() { return .None }
+            .Some("libnvidia-gl-${v}:i386".clone())
+        }
+        ("debian", _) => .Some("mesa-vulkan-drivers:i386".clone())
+        ("fedora", .Nvidia) | ("ostree", .Nvidia) => .Some("xorg-x11-drv-nvidia-libs.i686".clone())
+        ("fedora", _) | ("ostree", _) => .Some("mesa-vulkan-drivers.i686".clone())
+        ("suse", .Amd) => .Some("libvulkan_radeon-32bit".clone())
+        ("suse", .Intel) => .Some("libvulkan_intel-32bit".clone())
+        ("suse", .Nvidia) => .None
+        _ => .None
+    }
+}
+
+fn dedup(list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < list.len() {
+        let x = list[i].clone()
+        if !out.contains(x.clone()) { out.push(x) }
+        i += 1
+    }
+    out
+}
+
+fn ntsync_check(root: str) -> Check needs { std.sys.Fs } {
+    let kernel = std.sys.Fs.read_text("${root}/proc/sys/kernel/osrelease") ?? ""
+        // parse first two numbers
+    let n1: u64 = 0
+    let n2: u64 = 0
+    let idx: u64 = 0
+    let digits = ""
+    for c in std.text.chars(kernel.clone()) {
+        let cu = c.to_u64()
+        if cu >= 48 && cu <= 57 {
+            std.text.push_scalar(mut digits, c)
+        } else {
+            if !digits.is_empty() {
+                let v = digits.parse_u64() ?? 0
+                if idx == 0 { n1 = v }
+                if idx == 1 { n2 = v }
+                idx += 1
+                digits = ""
+                if idx >= 2 { break }
+            }
+        }
+    }
+    if !digits.is_empty() && idx < 2 {
+        let v = digits.parse_u64() ?? 0
+        if idx == 0 { n1 = v }
+        if idx == 1 { n2 = v }
+    }
+    let new = (n1, n2) >= (6, 14)
+    let ok = std.sys.Fs.exists("${root}/dev/ntsync") ?? false
+    let found = if ok { "/dev/ntsync".clone() } else { "Linux ${kernel.trim()}".clone() }
+    let problem = if new { "check_ntsync_problem".clone() } else { "check_ntsync_old_kernel".clone() }
+    let fix: Option<str> = if new && !ok { .Some("sudo modprobe ntsync && echo ntsync | sudo tee /etc/modules-load.d/ntsync.conf".clone()) } else { .None }
+    Check { name: "check_ntsync".clone(), problem: problem, ok: ok, found: found, fix: fix }
+}
+
+fn map_count_check(root: str) -> Check needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${root}/proc/sys/vm/max_map_count") ?? ""
+    let count: Option<u64> = try { .Some(text.trim().parse_u64()?) } catch { _ => .None }
+    let ok = match count { .Some(c) => c >= 1048576, .None => true }
+    let found = "vm.max_map_count = ${text.trim()}".clone()
+    let fix: Option<str> = .Some("echo vm.max_map_count=1048576 | sudo tee /etc/sysctl.d/90-games.conf && sudo sysctl --system".clone())
+    Check { name: "check_map_count".clone(), problem: "check_map_count_problem".clone(), ok: ok, found: found, fix: fix }
+}
+
+fn controllers_check(system: System, root: str) -> Check needs { std.sys.Fs } {
+    let rules = ["etc/udev/rules.d", "usr/lib/udev/rules.d", "lib/udev/rules.d"]
+    let found: Option<str> = .None
+    for dir in rules {
+        let entries = names_of("${root}/${dir}")
+        for name in entries {
+            if name.ends_with(".rules") && (name.contains("steam") || name.contains("game-device")) {
+                found = .Some(name.clone())
+            }
+        }
+        if found.is_some() { break }
+    }
+    let ok = found.is_some()
+    let found_str = match found { .Some(n) => n.clone(), .None => "".clone() }
+    let fix = system_install(system, ["steam-devices".clone()])
+    Check { name: "check_controllers".clone(), problem: "check_controllers_problem".clone(), ok: ok, found: found_str, fix: fix }
+}
+
+fn ntfs_check(root: str, libraries: Vec<str>) -> Check needs { std.sys.Fs } {
+    let mounts_text = std.sys.Fs.read_text("${root}/proc/mounts") ?? ""
+    // parse mounts: (place, kind)
+    let mounts: Vec<(str, str)> = []
+    for line in mounts_text.split("\n") {
+        let words: Vec<str> = line.split(" ")
+        if words.len() < 3 { continue }
+        let place = words[1].replace("\\040", " ")
+        let kind = words[2].clone()
+        mounts.push((place, kind))
+    }
+    let found_list: Vec<str> = []
+    for lib in libraries {
+        let best_idx: Option<u64> = .None
+        let best_count: u64 = 0
+        let i: u64 = 0
+        for m in mounts.clone() {
+            let place = m.0.clone()
+            if lib.starts_with(place.clone()) {
+                let c = place.split("/").len()
+                if c > best_count { best_count = c; best_idx = .Some(i) }
+            }
+            i += 1
+        }
+        let is_ntfs = match best_idx {
+            .Some(idx) => {
+                let kind = mounts[idx].1.clone()
+                kind == "ntfs" || kind == "ntfs3" || kind == "fuseblk"
+            }
+            .None => false
+        }
+        if is_ntfs { found_list.push(lib.clone()) }
+    }
+    let found = std.text.join(found_list, ", ")
+    let ok = found_list.is_empty()
+    Check { name: "check_ntfs".clone(), problem: "check_ntfs_problem".clone(), ok: ok, found: found, fix: .None }
+}
+
+// graphics etc. (existing)
+pub fn graphics() -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    // vulkaninfo
+    let vulkan_text = try {
+        let cmd = std.sys.command("vulkaninfo")
+        cmd.args = ["--summary"]
+        let out = std.sys.Process.run(cmd)?
+        if out.status is .Code { code } && code == 0 { out.stdout.clone() } else { "".clone() }
+    } catch { _ => "".clone() }
+    let cards = if vulkan_text.is_empty() { [] } else { vulkan_cards(vulkan_text) }
+    if !cards.is_empty() { return cards }
+    let nvidia = (std.sys.Fs.read_text("/sys/module/nvidia/version") ?? "").trim().clone()
+    let out: Vec<str> = []
+    let text1 = try {
+        let cmd = std.sys.command("lspci")
+        cmd.args = ["-mm", "-d", "::0300"]
+        let o = std.sys.Process.run(cmd)?
+        if o.status is .Code { code } && code == 0 { o.stdout.clone() } else { "".clone() }
+    } catch { _ => "".clone() }
+    if !text1.is_empty() { for c in pci_cards(text1.clone(), nvidia.clone()) { out.push(c.clone()) } }
+    let text2 = try {
+        let cmd = std.sys.command("lspci")
+        cmd.args = ["-mm", "-d", "::0302"]
+        let o = std.sys.Process.run(cmd)?
+        if o.status is .Code { code } && code == 0 { o.stdout.clone() } else { "".clone() }
+    } catch { _ => "".clone() }
+    if !text2.is_empty() { for c in pci_cards(text2.clone(), nvidia.clone()) { out.push(c.clone()) } }
+    out
+}
+
+fn vulkan_cards(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let blocks = text.split("\nGPU")
+    let i: u64 = 1
+    while i < blocks.len() {
+        let block = blocks[i].clone()
+        let device_type = value_of(block.clone(), "deviceType")
+        let device_name = value_of(block.clone(), "deviceName")
+        if device_type != "PHYSICAL_DEVICE_TYPE_CPU" && !device_name.is_empty() {
+            let driver_name = value_of(block.clone(), "driverName")
+            let driver_info = value_of(block.clone(), "driverInfo")
+            let card = "${device_name}, ${driver_name} ${driver_info}"
+            let card = card.trim_end()
+            let c = card.clone()
+            while c.ends_with(",") { c = c[..c.len()-1].clone().trim_end() }
+            if !out.contains(c.clone()) { out.push(c) }
+        }
+        i += 1
+    }
+    out
+}
+
+fn value_of(block: str, key: str) -> str {
+    let result = ""
+    let found = false
+    for line in block.split("\n") {
+        if found { break }
+        let t = line.trim()
+        if t.starts_with(key) {
+            let r1 = t[key.len()..].clone().trim_start()
+            if r1.starts_with("=") {
+                result = r1[1..].trim()
+                found = true
+            }
+        }
+    }
+    result
+}
+
+fn pci_cards(text: str, nvidia: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") {
+        if line.trim().is_empty() { continue }
+        let parts = line.split("\"")
+        let words: Vec<str> = []
+        let wi: u64 = 1
+        while wi < parts.len() {
+            words.push(parts[wi].clone())
+            wi += 2
+        }
+        if words.len() < 3 { continue }
+        let maker = words[1].clone()
+        let name = words[2].clone()
+        let driver = if maker.contains("NVIDIA") && !nvidia.is_empty() { ", NVIDIA ${nvidia}" } else { "" }
+        out.push("${maker} ${name}${driver}")
+    }
+    out
+}
+
+pub fn version_order(name: str) -> (str, Vec<u64>) {
+    let family = ""
+    let done = false
+    for c in name.chars() {
+        if done { continue }
+        let cu = c.to_u64()
+        if cu >= 48 && cu <= 57 { done = true; continue }
+        std.text.push_scalar(mut family, c)
+    }
+    // trim trailing separators
+    let trimmed = family.clone()
+    while !trimmed.is_empty() {
+        let last = trimmed[trimmed.len() - 1..].clone()
+        if last == " " || last == "-" || last == "_" || last == "." {
+            trimmed = trimmed[..trimmed.len() - 1].clone()
+        } else {
+            break
+        }
+    }
+    let family = trimmed.lower()
+    let nums = numbers(name)
+    (family, nums)
+}
+
+// note: str may not have push_char. Use std.text.push_scalar? Let me instead build via concatenation.
+// I'll rewrite version_order using a different approach: collect chars into a Vec then join.
+
+fn numbers(name: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let digits = ""
+    let zero: u64 = 48
+    let nine: u64 = 57
+    for c in name.chars() {
+        let cu = c.to_u64()
+        if cu >= zero && cu <= nine {
+            // append char to digits string
+            std.text.push_scalar(mut digits, c)
+        } else if !digits.is_empty() {
+            out.push(std.num.parse_u64(digits) ?? 0)
+            digits = ""
+        }
+    }
+    if !digits.is_empty() { out.push(std.num.parse_u64(digits) ?? 0) }
+    out
+}
+
+pub fn best_build(names: [str]) -> Option<str> {
+    let best_rank: u8 = 0
+    let best_nums: Vec<u64> = []
+    let best_name: Option<str> = .None
+    for name in names {
+        let lower = name.lower()
+        let rank: u8 = if lower.starts_with("ge-proton") { 2 } else if lower.starts_with("proton-cachyos") { 1 } else { 0 }
+        if rank == 0 { continue }
+        let nums = numbers(name.clone())
+        let better = match best_name {
+            .None => true
+            .Some(_) => {
+                if rank > best_rank { true }
+                else if rank < best_rank { false }
+                else {
+                    let n = if nums.len() > best_nums.len() { nums.len() } else { best_nums.len() }
+                    let i: u64 = 0
+                    let cmp: i32 = 0
+                    while i < n {
+                        let x = if i < nums.len() { nums[i] } else { 0 }
+                        let y = if i < best_nums.len() { best_nums[i] } else { 0 }
+                        if x > y { cmp = 1; break }
+                        if x < y { cmp = -1; break }
+                        i += 1
+                    }
+                    cmp > 0
+                }
+            }
+        }
+        if better {
+            best_rank = rank
+            best_nums = nums
+            best_name = .Some(name.clone())
+        }
+    }
+    best_name
 }

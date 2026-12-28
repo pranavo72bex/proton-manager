@@ -1,0 +1,121 @@
+namespace proton.core.system
+
+test "best build picks newest ge proton" {
+    let names = ["GE-Proton9-27", "proton-cachyos-11.0-20260101", "GE-Proton10-3", "GE-Proton10-25", "proton_9"]
+    assert best_build(names) == .Some("GE-Proton10-25")
+    assert best_build(["proton_9", "proton-cachyos-10.0-1"]) == .Some("proton-cachyos-10.0-1")
+    assert best_build(["proton_9"]) == .None
+}
+
+test "vulkan cards parsing" {
+    let summary = "Devices:\n========\nGPU0:\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU\n\tdeviceName         = AMD Radeon RX 6800 (RADV NAVI21)\n\tdriverName         = radv\n\tdriverInfo         = Mesa 25.3.1\nGPU1:\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_CPU\n\tdeviceName         = llvmpipe\n"
+    let cards = vulkan_cards(summary)
+    assert cards.len() == 1
+    assert cards[0] == "AMD Radeon RX 6800 (RADV NAVI21), radv Mesa 25.3.1"
+    assert vulkan_cards("nothing").len() == 0
+}
+
+test "pci cards parsing" {
+    let pci = "01:00.0 \"3D controller\" \"NVIDIA Corporation\" \"GM107 [GeForce 940MX]\" -ra2 -p00 \"HP\" \"Device 81ec\"\nbroken"
+    let cards = pci_cards(pci, "580.1")
+    assert cards.len() == 1
+    assert cards[0] == "NVIDIA Corporation GM107 [GeForce 940MX], NVIDIA 580.1"
+    let cards2 = pci_cards(pci, "")
+    assert cards2[0] == "NVIDIA Corporation GM107 [GeForce 940MX]"
+}
+
+test "version order splits family and numbers" {
+    let (f, n) = version_order("GE-Proton10-25")
+    assert f == "ge-proton"
+    assert n.len() >= 2
+}
+
+fn check(system: System, name: str) -> Check {
+    for c in system.checks {
+        if c.name == name { return c.clone() }
+    }
+    system.checks[0].clone()
+}
+
+test "a bare hybrid laptop gets every fix" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/dev")?
+        std.sys.Fs.make_dir_all("/etc")?
+        std.sys.write_text("/etc/os-release", "ID=ubuntu\nID_LIKE=debian\n")?
+        std.sys.Fs.make_dir_all("/sys/class/drm/card0/device")?
+        std.sys.write_text("/sys/class/drm/card0/device/vendor", "0x10de\n")?
+        std.sys.Fs.make_dir_all("/sys/class/drm/card1/device")?
+        std.sys.write_text("/sys/class/drm/card1/device/vendor", "0x8086\n")?
+        std.sys.write_text("/sys/class/drm/card1/device/boot_vga", "1\n")?
+        std.sys.Fs.make_dir_all("/sys/class/drm/card1-eDP-1")?
+        std.sys.write_text("/sys/class/drm/card1-eDP-1/status", "")?
+        std.sys.Fs.make_dir_all("/sys/module/nvidia")?
+        std.sys.write_text("/sys/module/nvidia/version", "580.95.05\n")?
+        std.sys.Fs.make_dir_all("/usr/share/vulkan/icd.d")?
+        std.sys.write_text("/usr/share/vulkan/icd.d/lvp_icd.json", "")?
+        std.sys.Fs.make_dir_all("/proc/sys/kernel")?
+        std.sys.write_text("/proc/sys/kernel/osrelease", "6.8.0-40-generic\n")?
+        std.sys.Fs.make_dir_all("/proc/sys")?
+        std.sys.Fs.make_dir_all("/proc/sys/vm")?
+        std.sys.write_text("/proc/sys/vm/max_map_count", "65530\n")?
+        std.sys.Fs.make_dir_all("/proc")?
+        std.sys.write_text("/proc/mounts", "/dev/a / ext4 rw 0 0\n/dev/b /mnt/my\\040games fuseblk rw 0 0\n")?
+        let libraries: Vec<str> = ["/mnt/my games/SteamLibrary", "/home/me"]
+        let system = look("/", [], .None, libraries)
+        for c in system.checks { assert !c.ok }
+        assert check(system, "check_vulkan").found == "NVIDIA, Intel"
+        assert check(system, "check_vulkan").fix is .None
+        let fix = check(system, "check_vulkan_32").fix.clone() ?? ""
+        assert fix.ends_with("sudo apt install libnvidia-gl-580:i386 mesa-vulkan-drivers:i386 libvulkan1:i386")
+        assert check(system, "check_ntsync").problem == "check_ntsync_old_kernel"
+        assert check(system, "check_ntsync").fix is .None
+        assert check(system, "check_ntfs").found == "/mnt/my games/SteamLibrary"
+        assert recommended(system).len() == 3
+        assert fit(system, "gamescope -f --") == .NotInstalled
+        assert install_wrapper(system, "gamescope -f --") == .Some("sudo apt install gamescope")
+        assert fit(system, "ENABLE_LAYER_MESA_ANTI_LAG=1") == .OtherGpu
+        assert fit(system, "PROTON_DLSS_UPGRADE=1") == .Works
+        assert fit(system, "-dx11") == .Works
+    }
+}
+
+test "a ready desktop passes and needs no options" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/etc")?
+        std.sys.write_text("/etc/os-release", "ID=cachyos\nID_LIKE=arch\n")?
+        std.sys.Fs.make_dir_all("/sys/class/drm/card0/device")?
+        std.sys.write_text("/sys/class/drm/card0/device/vendor", "0x1002\n")?
+        std.sys.write_text("/sys/class/drm/card0/device/boot_vga", "1\n")?
+        std.sys.write_text("/sys/class/drm/card0/device/mem_info_vram_total", "17163091968\n")?
+        std.sys.Fs.make_dir_all("/sys/class/drm/card1/device")?
+        std.sys.write_text("/sys/class/drm/card1/device/vendor", "0x1002\n")?
+        std.sys.write_text("/sys/class/drm/card1/device/mem_info_vram_total", "536870912\n")?
+        std.sys.Fs.make_dir_all("/dev/dri")?
+        std.sys.write_text("/dev/dri/renderD128", "")?
+        std.sys.write_text("/dev/ntsync", "")?
+        std.sys.Fs.make_dir_all("/usr/share/vulkan/icd.d")?
+        std.sys.write_text("/usr/share/vulkan/icd.d/radeon_icd.json", "")?
+        std.sys.write_text("/usr/share/vulkan/icd.d/lvp_icd.json", "")?
+        std.sys.Fs.make_dir_all("/usr/lib32")?
+        std.sys.write_text("/usr/lib32/libvulkan.so.1", "")?
+        std.sys.write_text("/usr/lib32/libvulkan_radeon.so", "")?
+        std.sys.Fs.make_dir_all("/usr/lib/udev/rules.d")?
+        std.sys.write_text("/usr/lib/udev/rules.d/70-steam-input.rules", "")?
+        std.sys.Fs.make_dir_all("/proc/sys/kernel")?
+        std.sys.write_text("/proc/sys/kernel/osrelease", "7.3.9-1-cachyos\n")?
+        std.sys.Fs.make_dir_all("/proc/sys/vm")?
+        std.sys.write_text("/proc/sys/vm/max_map_count", "1048576\n")?
+        std.sys.Fs.make_dir_all("/proc")?
+        std.sys.Fs.make_dir_all("/dev")?
+        std.sys.write_text("/proc/mounts", "/dev/a / btrfs rw 0 0\n")?
+        let system = look("/", ["mangohud"], .None, ["/home/me"])
+        for c in system.checks { assert c.ok }
+        assert recommended(system).is_empty()
+        assert fit(system, "mangohud") == .Works
+        assert fit(system, "PROTON_DLSS_UPGRADE=1") == .OtherGpu
+        assert install_wrapper(system, "gamemoderun") == .Some("sudo pacman -S --needed gamemode")
+        let forced = look("/", [], .Some("VK_DRIVER_FILES"), [])
+        assert check(forced, "check_software").fix == .Some("unset VK_DRIVER_FILES")
+        assert fit(default_system(), "PROTON_DLSS_UPGRADE=1") == .Works
+    }
+}

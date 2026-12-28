@@ -1,0 +1,28 @@
+namespace proton.core.log
+
+test "a full log starts again and the last lines are read" {
+    provide { std.sys.MemFs } {
+        let path = "/new/log.txt"
+        assert last(path, 5).len() == 0
+        append(path, "one")?
+        append(path, "two\nhalves")?
+        append(path, "three")?
+        let lines = last(path, 2)
+        assert lines.len() == 2
+        assert lines[0] == "two halves"
+        assert lines[1] == "three"
+        // fill beyond limit to rotate
+        let big: Vec<u8> = []
+        let i: u64 = 0
+        while i < 1048577 {
+            big.push(120)
+            i += 1
+        }
+        std.sys.Fs.write(path, big)?
+        append(path, "four")?
+        let lines2 = last(path, 9)
+        assert lines2.len() == 1
+        assert lines2[0] == "four"
+        assert std.sys.Fs.exists("/new/log.old.txt")?
+    }
+}
