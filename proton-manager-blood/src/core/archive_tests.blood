@@ -35,7 +35,7 @@ test "install extracts tar.gz and swaps an existing folder" {
         let gz2 = std.compress.gzip.compress(raw2)
         let report2 = install_archive("GE-Proton9-20.tar.gz", gz2, sha256_hex(gz2), dest)?
         assert report2.rollback.had_previous == true
-        assert std.sys.Fs.read_text("$dest/bin/proton")? == "new"
+        assert std.sys.Fs.read_text("$dest/proton")? == "new"
         assert !(std.sys.Fs.exists("$dest.previous") ?? false)
     }
 }
