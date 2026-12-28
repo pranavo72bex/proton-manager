@@ -1,0 +1,73 @@
+namespace proton.core.download
+
+@derive(Copy, Eq, Show)
+pub enum ResumeDecision {
+    Start
+    Resume(u64)
+    Restart
+    Complete
+}
+
+@derive(Copy, Eq, Show)
+pub enum DownloadError {
+    HttpFailure
+    IoFailure
+    ChecksumMismatch
+}
+
+/// Decide what to do with a partial download. A partial file is kept only when the server
+/// sent a strong ETag and supports byte ranges.
+pub fn plan_resume(have: u64, total: u64, has_etag: bool, ranges: bool) -> ResumeDecision {
+    if have == 0 {
+        return .Start
+    }
+    if total > 0 && have == total {
+        return .Complete
+    }
+    if total > 0 && have > total {
+        return .Restart
+    }
+    if !has_etag || !ranges {
+        return .Restart
+    }
+    .Resume(have)
+}
+
+/// Progress from 0 to 100. Unknown totals report 0.
+pub fn percent(received: u64, total: u64) -> u32 {
+    if total == 0 || received == 0 { return 0 }
+    if received >= total { return 100 }
+    let whole = received * 100 / total
+    whole.to_u32()
+}
+
+/// The value for the Range request header that asks for the rest of a file.
+pub fn range_header(offset: u64) -> str {
+    "bytes=$offset-"
+}
+
+/// Fetch a text document, such as a GitHub releases list.
+pub fn fetch_text(url: str) -> str needs { http.Client } fails { DownloadError } {
+    let response = try { http.Client.get(url)? } catch { _ => fail .HttpFailure }
+    if !response.is_ok() { fail .HttpFailure }
+    let text = try { response.text()? } catch { _ => fail .HttpFailure }
+    text
+}
+
+/// Download a URL into `dest`, verifying SHA-256 when a checksum is given.
+/// The file is written atomically through the filesystem layer.
+pub fn download_to(url: str, dest: str, expected_sha256: str) -> u64 needs { http.Client, std.sys.Fs } fails { DownloadError } {
+    let response = try { http.Client.get(url)? } catch { _ => fail .HttpFailure }
+    if !response.is_ok() { fail .HttpFailure }
+    if !expected_sha256.is_empty() {
+        if !proton.core.archive.verify_sha256(response.body.view_of(), expected_sha256) {
+            fail .ChecksumMismatch
+        }
+    }
+    let parent = proton.core.paths.parent(dest)
+    if !parent.is_empty() && parent != "/" {
+        let _ = std.sys.Fs.make_dir_all(parent) ?? fail .IoFailure
+    }
+    try { std.sys.Fs.write_atomic(dest, response.body.view_of())? } catch { _ => fail .IoFailure }
+    response.body.len()
+}

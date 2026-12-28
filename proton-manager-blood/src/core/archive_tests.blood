@@ -1,0 +1,103 @@
+namespace proton.core.archive
+
+fn make_tar(files: [(str, str)]) -> Vec<u8> fails { tar.Error } {
+    let out: Vec<u8> = []
+    let w = tar.Writer.new()
+    for entry in files {
+        let name = entry.0
+        let data = entry.1
+        w.write_entry(tar.Header.file(name.clone(), data.len()), std.bytes.of_str(data), mut out)?
+    }
+    w.finish(mut out)?
+    out
+}
+
+test "sha256 matches the known digest of empty input and of abc" {
+    assert sha256_hex([]) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert sha256_hex(std.bytes.of_str("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert verify_sha256(std.bytes.of_str("abc"), "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD")
+    assert verify_sha256(std.bytes.of_str("abc"), "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assert !verify_sha256(std.bytes.of_str("abc"), "00")
+}
+
+test "install extracts tar.gz and swaps an existing folder" {
+    provide { std.sys.MemFs } {
+        let raw = make_tar([("bin/proton", "old"), ("share/readme", "hello")])?
+        let gz = std.compress.gzip.compress(raw)
+        let sha = sha256_hex(gz)
+        let dest = "/home/u/compatibilitytools.d/GE-Proton9-20"
+        let report = install_archive("GE-Proton9-20.tar.gz", gz, sha, dest)?
+        assert report.files.len() == 2
+        assert report.rollback.had_previous == false
+        assert std.sys.Fs.read_text("$dest/bin/proton")? == "old"
+
+        let raw2 = make_tar([("bin/proton", "new")])?
+        let gz2 = std.compress.gzip.compress(raw2)
+        let report2 = install_archive("GE-Proton9-20.tar.gz", gz2, sha256_hex(gz2), dest)?
+        assert report2.rollback.had_previous == true
+        assert std.sys.Fs.read_text("$dest/bin/proton")? == "new"
+        assert !(std.sys.Fs.exists("$dest.previous") ?? false)
+    }
+}
+
+test "install extracts tar.xz" {
+    provide { std.sys.MemFs } {
+        let raw = make_tar([("compatibilitytool.vdf", "x")])?
+        // A raw tar is accepted when no compressed name is given.
+        let report = install_archive("tool.tar", raw, "", "/home/u/tools/tool")?
+        assert report.files.len() == 1
+        assert std.sys.Fs.read_text("/home/u/tools/tool/compatibilitytool.vdf")? == "x"
+    }
+}
+
+test "checksum mismatch leaves the old install untouched" {
+    provide { std.sys.MemFs } {
+        let dest = "/home/u/tools/existing"
+        std.sys.Fs.make_dir_all(dest)?
+        std.sys.Fs.write("$dest/sentinel", std.bytes.of_str("keep"))?
+        let raw = make_tar([("bin/proton", "bad")])?
+        let gz = std.compress.gzip.compress(raw)
+        let result: Option<proton.core.models.InstallReport> = try { install_archive("tool.tar.gz", gz, "deadbeef", dest)? }
+        assert result.is_none()
+        assert std.sys.Fs.read_text("$dest/sentinel")? == "keep"
+        assert !(std.sys.Fs.exists("$dest.staging") ?? false)
+    }
+}
+
+test "corrupt archive fails and removes staging" {
+    provide { std.sys.MemFs } {
+        let dest = "/home/u/tools/existing"
+        std.sys.Fs.make_dir_all(dest)?
+        std.sys.Fs.write("$dest/sentinel", std.bytes.of_str("keep"))?
+        let raw = make_tar([("bin/proton", "data")])?
+        let gz = std.compress.gzip.compress(raw)
+        // Cut the gzip body: the checksum now belongs to these bytes, so decoding fails.
+        let cut = gz.slice(0, gz.len() - 4)
+        let sha = sha256_hex(cut)
+        let result: Option<proton.core.models.InstallReport> = try { install_archive("tool.tar.gz", cut, sha, dest)? }
+        assert result.is_none()
+        assert std.sys.Fs.read_text("$dest/sentinel")? == "keep"
+        assert !(std.sys.Fs.exists("$dest.staging") ?? false)
+    }
+}
+
+test "unsupported archive format is refused" {
+    let result: Option<Vec<u8>> = try { decode("tool.zip", std.bytes.of_str("PK"))? }
+    assert result.is_none()
+}
+
+test "sha256 of bytes is stable across random input" (seed: u64, mut random: std.Tape) {
+    let data: Vec<u8> = []
+    let n = random.pick(64)
+    let i: u64 = 0
+    while i < n {
+        data.push(random.pick(256).to_u8())
+        i += 1
+    }
+    assert verify_sha256(data, sha256_hex(data))
+    let copy = data.clone()
+    if copy.len() > 0 {
+        copy[0] = copy[0] ^ 1
+        assert !verify_sha256(data, sha256_hex(copy))
+    }
+}

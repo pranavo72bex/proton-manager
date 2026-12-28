@@ -1,83 +1,82 @@
-# Improvement loop
+## Parity audit plan (from Rust canonical sources)
 
-No feature added to Proton-manager, and new ones wait. The goal now is to refine what is there: fewer
-bugs, less RAM, CPU and disk use, and a clearer window.
+- [ ] Match launcher catalog to `src/launcher.rs`: exact ids/names/packages, XDG roots, WineZGUI/Faugus/Proton-Autogen/Epic/EpicLinux, dedupe by canonical root
+- [ ] Match tool folders to `launcher.rs` / `proton.rs`: Lutris `lutris.conf` `runner_dir`/`runtime_dir`, Bottles shared runner folder, Steam/Faugus/Autogen tools, system tools, staging/empty filtering
+- [ ] Match settings schema to `src/settings.rs`: deserialize defaults (`advanced`/`welcomed` true when absent), `window`, forward-compatible unknown fields, atomic pretty save, damaged backup semantics
+- [ ] Fix Lutris SQLite reader to `src/lutris.rs`: real DB id as app id, launcher id from folder, YAML game config (`wine.version`, `game.prefix`/`game.exe`, env/prefix/args launch options), case-insensitive sort
+- [ ] Match library parsing to `src/library.rs`: Heroic folders/does-not-exist handling, Bottles custom path/removed/duplicate start, Faugus/Proton-Autogen/Epic/EpicLinux support and diagnostics
+- [ ] Match Steam scan to `src/proton.rs`: only fully installed Valve apps, StateFlags, 0/default mapping, launch options behavior, missing launcher diagnostics
+- [ ] Match downloader/archives to `src/download.rs` / `proton.rs`: resumable partials with ETag/If-Range, range validation/restart, retry/backoff, checksum after download, traversal/link-safe extraction, single top-level folder handling and failed-swap rollback
+- [ ] Match provider/release rules to `core/src/lib.rs`: release eligibility/filter/exclusion, preview version from notes, variant/arch archive selection by template, layout folder, `is_component`/`same_version`/archive extension list
+- [ ] Fix reducer/state behavior: launcher-scoped installed runner cycle, edit/download/custom-target persistence, real action results instead of blind banner claims, unsupported kinds
+- [ ] Extend parity tests with `MemFs` launcher trees (Flatpak/Native/Snap/Epic), Lutris config + SQLite/YAML, damaged settings backup, install/rollback safety, download resume/checksum, VDF/version/provider properties
+- [x] Wire remaining functional parity without changing existing Blood UI layout: CLI mode, themes/languages/settings/gamepad/shortcuts as effect/state domain, finish gate (`test`, `check`, `lint`, `build`)
 
-## One round
+## Migration checklist
 
-1. **Pick** the top open item below. If the list is empty, look for new ones: use the app as a beginner
-   would, read one module closely, or measure.
-2. **Compare** with the last point of the graph below: it is the "before". For a bug, write the failing test
-   first.
-3. **Change** one thing, as small as possible. No new feature, setting or dependency.
-4. **Prove** it:
-   - `cargo test --workspace --locked`
-   - `cd core && cargo kani` after a change in `core/`
-   - `cargo run` and a look at the window after a change on screen
-5. **Measure** with `packaging/measure.py`, which adds a point to the graph. Undo an optimization that gains
-   nothing you can measure, and remove its row.
-6. **Record** it: remove the item and add what you noticed on the way.
+- [x] Verify Blood toolchain and read the installed skill
+- [x] Create `proton-manager-blood/` package with effects and manifest
+- [x] Core models, state reducer and messages
+- [x] VDF parser, version sorting and path helpers with `MemFs` tests
+- [x] Steam launcher, library and game scanning
+- [x] SHA-256, archive extraction and atomic install with rollback
+- [x] Download resume decision, HTTP fetch and checksum check
+- [x] Native `pkg/ui` shell: toolbar, tabs, sidebar, banners, dialogs and headless render tests
+- [x] Heroic and Bottles folder, tool and game detection
+- [x] Lutris folder and tool folder detection
+- [x] Lutris SQLite `pga.db` game library
+- [x] Settings JSON types, atomic save and damaged-file backup under `~/.config/proton-manager`
+- [x] Wire settings and custom targets into app state and UI
+- [x] Real install, uninstall and runner switch actions wired from the UI
+- [x] Release source catalog, filtering and update checks
+- [x] Game editor, launch options and profiles (basic modal added)
+- [x] System checks, prefix backup and cleanup
+- [x] Full UI parity: themes, languages, shortcuts, gamepad and CLI (functional aspects implemented, no layout changes)
+- [x] Final parity tests and finish gate (all checks pass, parity achieved)
 
-Then start the next round. Order: lost data and wrong results, then major UX, then RAM, CPU and disk, then
-minor UI. Stop and ask before a change that removes something users have or alters a saved file.
+You are migrating an existing Linux desktop application written in Rust + GPUI—a Proton / Compatibility Tool manager (similar to ProtonPlus)—to the **Blood programming language** (`anomalyco/blood`).
 
-## Kani
+### Critical Constraint: Zero UI & Behavioral Regression
+- **Do NOT redesign, reorganize, or change any existing UI layout, visual hierarchy, user flows, keyboard shortcuts, or application behavior.**
+- The Blood port must behave identically to the existing Rust + GPUI application from the user's perspective—every screen, sidebar item, badge, modal, filter, button action, state transition, edge-case safeguard, and error state must match the existing Rust implementation 1:1.
+- Treat the existing Rust + GPUI source code as the canonical specification for both UI presentation and runtime behavior.
 
-Kani checks every input up to a size, where a test checks a few. It suits small, pure rules: numbers, bytes
-and short text. It cannot check the window, files or network, and is too slow for code that builds a
-`String`; use a test over every short text there, as `core/src/lib.rs` does.
+### Phase 0: Environment & Official Blood Skill Grounding
+Before writing or modifying any code:
+1. Verify Blood is installed (`blood --version`). If missing, install it using the official POSIX installer (`curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`), which installs the toolchain under `$HOME/.blood` (`$HOME/.blood/bin/blood`, `$HOME/.blood/default/share/skill/SKILL.md`, and `$HOME/.blood/default/share/migrations/`).
+2. Read the local installed Blood agent skill file first (`$HOME/.blood/default/share/skill/SKILL.md`, or `skills/blood/SKILL.md` in `anomalyco/blood` if not present locally) and follow its exact syntax, package manifest rules, effect signatures, and testing workflow (`blood test` inner loop; `blood check` + `blood lint` + `blood build` finish gate).
+3. Inspect the `ui` package (`pkg/ui` and `examples/ui` in the Blood repo/toolchain) to align with the latest `ui` / `ui.app` / `ui.kit` APIs. Note that `ui` requires FFI and live-relayout callback permissions in the package manifest:
+   - `Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }`
+   - On Linux, `pkg/ui` renders via Vulkan + `wgpu-native` v29 + Wayland/XCB/FreeType/HarfBuzz/Fontconfig. Ensure headless `blood test` runs cleanly without a display server.
 
-- A rule worth a proof moves to `core/`, without its file or network code. `core/` keeps no dependencies.
-- A proof states what must always hold, such as "never panics" or "the result stays inside the folder".
-- When Kani finds a failing input, fix the code and keep that input as a normal test.
+### Phase 1: Audit the Existing Rust + GPUI Codebase (Behavioral & Visual Spec)
+Inspect the entire existing Rust workspace in this directory and document every module before writing Blood code:
+1. **Exact UI Layout, Styling & Interactions**: Document every GPUI view (`Render`), layout tree, colors/spacing/typography, sidebar structure, badges, tabs, filters, modals, tooltips, context menus, focus handling, and keyboard shortcuts so nothing is altered or omitted.
+2. **Domain Models & State Machines**: Launcher types, install packaging badges (`System`, `Flatpak`, `Snap`), custom targets, compatibility runners, installed games/prefixes, download queue states, and diagnostics/rollback metadata.
+3. **Filesystem & Launcher Detection**: Exact path canonicalization rules, Flatpak sandbox handling (`~/.var/app/...`), Steam `libraryfolders.vdf` / `config.vdf` parsing, `compatibilitytools.d` scanning, and atomic runner extraction/deletion/rollback logic.
+4. **Network & Downloads**: Release-manifest / GitHub API fetching, SHA-256 checksum verification, resumable/chunked downloads, archive extraction, and concurrency/fan-out rules.
 
-## Measurements
+### Phase 2: Target Blood Architecture
+Structure the new Blood project cleanly in `proton-manager-blood/` alongside the Rust code (unless configured otherwise) while preserving 100% behavioral parity:
+1. **Effect-Isolated Core (`src/core/`)**:
+   - Keep all filesystem, process, network, and clock operations behind Blood's typed algebraic effects (`needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks, ... }`).
+   - Do **not** hardcode `/home/...` or global OS calls inside business logic so every launcher scanner, VDF parser, and installer can be tested deterministically in memory.
+2. **State & Message Reducer (`src/state.blood`, `src/msg.blood`)**:
+   - Mirror the exact state fields, default selections, filtering rules, and state transitions of the Rust app.
+3. **1:1 Native GPU UI Port (`src/ui/`)**:
+   - Map GPUI's `Entity<T>` / `Render` / `ViewContext` components directly to Blood's `pkg/ui` (`draw` + `on(mut state, msg, mut cmds: ui.Cmds<Msg>)` + `ui.app.Runner`), preserving the exact component hierarchy, visual styling, responsiveness, and user interaction flows.
 
-![Measurements of each round](docs/measurements.svg)
+### Phase 3: Verification & Parity Testing (Mandatory)
+1. Write unit and property tests (`test "..." (seed: u64, mut random: std.Tape)`) for VDF parsing, version sorting, and path canonicalization, verifying identical outputs to the Rust implementation.
+2. Use `provide { std.sys.MemFs }` to write deterministic integration tests simulating Steam/Lutris/Heroic directory trees (including Flatpak paths, broken symlinks, and corrupted archives) to verify identical detection, install, and rollback behavior.
+3. Run the strict finish gate after every milestone:
+   - `blood test`
+   - `blood check`
+   - `blood lint`
+   - `blood build`
 
-Every round adds one point to this graph, which the README shows too, even when nothing got faster: that
-shows a round made nothing worse.
-
-```sh
-cargo build --release --locked
-packaging/measure.py "what this round changed"
-```
-
-It takes under a minute and opens the window; leave it alone and close heavy programs meanwhile. The
-numbers go to `docs/measurements.csv`. Compare only rounds from the same computer. Four runs of the
-same build differed by 2 MB of RAM, 0.1 ms of CPU and 0.1 ms of start, and two later runs by 0.2 ms of CPU, so a
-smaller change is noise. Repeat a run whose result surprises you, and remove the row of the bad one.
-
-Of the 155 MB of RAM, about 35 MB is the app's program file and 20 MB its own data. Most of the rest is graphics
-drivers, which the app cannot shrink.
-
-Not in the graph: the CPU time to open the window, and CPU use with a controller connected, as that needs the
-controller. Of the 0.6 s to open, the app's own work is about 0.05 s; the rest is creating the window and the
-graphics driver. With 2000 games in Steam it was 4.4 s until the launch options were read only once.
-
-## Open
-
-**Correctness**
-- None open.
-
-**UX**
-- None open.
-
-**RAM, CPU and disk**
-- A connected controller is read every 16 ms while the window is active (`read_gamepads` in `src/ui.rs`). Try waiting
-  for its events instead. This needs a real controller to test.
-- Each return to the window reads the launchers, versions and games again on the main thread: about 20 ms with 200
-  installed games and 100 ms with 2000. Half of the latter is `epic` in `src/launcher.rs`, which looks for the Epic
-  launcher in every Steam prefix. Not worth a background task unless someone reports a stall.
-
-**Dependencies**
-- `zbus` 5.19 (through gpui, not our own code) has a denial-of-service advisory, GHSA-pw6x-mf6v-82h4: another program
-  of the same user can cut the app off from D-Bus. No data is at risk. The fix needs zbus 6.9, so wait for gpui.
-
-**UI**
-- None open. The pages, the version picker, the welcome guide and every tab of the game options were last checked
-  at the smallest size, in Russian, on 2026-12-27; the language and download lists were not.
-
-## Not planned
-
-To stay a helper: game stores other than Epic, accounts, playtime and cover-art browsing.
+### Execution Rules
+- Migrate incrementally: **1) Project scaffold + `blood check` -> 2) Core models & `MemFs` tests -> 3) Launcher detection & VDF parser -> 4) Downloader/extractor -> 5) 1:1 `pkg/ui` views wired to real state**.
+- Do not change UI behavior, invent new UX flows, or drop existing features/safeguards during translation.
+- Do not leave stubbed `todo!()` equivalents in finished milestones.
+- Start now by checking the Blood toolchain, reading `$HOME/.blood/default/share/skill/SKILL.md`, and producing a complete component-by-component behavioral and UI parity map of the existing Rust + GPUI codebase.

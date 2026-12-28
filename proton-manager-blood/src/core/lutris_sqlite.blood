@@ -1,0 +1,252 @@
+namespace proton.core.lutris_sqlite
+
+priv fn read_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    .Some(text)
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    st.kind == .Dir
+}
+
+priv fn leading_spaces(line: str) -> u64 {
+    let n: u64 = 0
+    while n < line.len() && (line.byte(n) == 32 || line.byte(n) == 9) { n += 1 }
+    n
+}
+
+priv fn unquote_yaml(value: str) -> str {
+    let v = value.trim()
+    if v.len() >= 2 {
+        if v.starts_with("'") && v.ends_with("'") {
+            return v[1..v.len() - 1].clone().replace("''", "'")
+        }
+        if v.starts_with("\"") && v.ends_with("\"") {
+            let inner = v[1..v.len() - 1].clone().replace("\\\"", "\"").replace("\\\\", "\\")
+            return inner
+        }
+    }
+    v.clone()
+}
+
+priv fn strip_comment(line: str) -> str {
+    let text = line.clone()
+    let in_single = false
+    let in_double = false
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 39 && !in_double { in_single = !in_single }
+        else if b == 34 && !in_single { in_double = !in_double }
+        else if b == 35 && !in_single && !in_double {
+            if i == 0 || text.byte(i - 1) == 32 || text.byte(i - 1) == 9 {
+                return text[..i].trim_end()
+            }
+        }
+        i += 1
+    }
+    text
+}
+
+/// Leaf `a.b.c = value` pairs of a small YAML document, in document order.
+priv fn yaml_leaves(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let stack: Vec<(u64, str)> = []
+    let skip_indent: u64 = 0
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") { continue }
+        let indent = leading_spaces(raw_line)
+        if skip_indent > 0 {
+            if indent > skip_indent { continue }
+            skip_indent = 0
+        }
+        let line = strip_comment(raw_line)
+        let content = line.trim()
+        if content.is_empty() { continue }
+        if content.starts_with("- ") { continue }
+        let at = try { content.find(":")? } catch { std.NotFound { .. } => continue }
+        let raw_key = content[..at].trim().clone()
+        if raw_key.is_empty() { continue }
+        let key = unquote_yaml(raw_key)
+        let raw_value = content[at + 1..].trim().clone()
+        while stack.len() > 0 && stack[stack.len() - 1].0 >= indent {
+            let _ = stack.pop() ?? (0, "")
+        }
+        if raw_value.is_empty() {
+            stack.push((indent, key))
+            continue
+        }
+        if raw_value == "{}" || raw_value == "[]" { continue }
+        if raw_value.starts_with("|") || raw_value.starts_with(">") {
+            skip_indent = indent
+            continue
+        }
+        if raw_value.starts_with("{") || raw_value.starts_with("[") { continue }
+        let path = ""
+        let i: u64 = 0
+        while i < stack.len() {
+            if i > 0 { path.push(".") }
+            path.push(stack[i].1.clone())
+            i += 1
+        }
+        if !path.is_empty() { path.push(".") }
+        path.push(key)
+        out.push((path, unquote_yaml(raw_value)))
+    }
+    out
+}
+
+priv fn leaf(leaves: Vec<(str, str)>, path: str) -> Option<str> {
+    for pair in leaves.view_of() {
+        if pair.0 == path { return .Some(pair.1.clone()) }
+    }
+    .None
+}
+
+priv fn quote_env(value: str) -> str {
+    if !value.is_empty() {
+        let plain = true
+        for c in value.chars() {
+            let ok = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57)
+                || c == 95 || c == 45 || c == 46 || c == 47 || c == 58 || c == 44
+                || c == 43 || c == 61 || c == 64
+            if !ok { plain = false }
+        }
+        if plain { return value.clone() }
+    }
+    let out = "\""
+    for c in value.chars() {
+        if c == '"' || c == '\\' || c == '$' || c == '`' { out.push("\\") }
+        let ch = std.text.from_scalar(c)
+        out.push(ch)
+    }
+    out.push("\"")
+    out
+}
+
+priv fn compose_options(leaves: Vec<(str, str)>) -> Option<str> {
+    let words: Vec<str> = []
+    for pair in leaves.view_of() {
+        if pair.0.starts_with("system.env.") {
+            let key = pair.0[11..].clone()
+            words.push("${key}=${quote_env(pair.1)}")
+        }
+    }
+    let prefix = match leaf(leaves, "system.prefix_command") {
+        .Some(v) => v.trim().clone()
+        .None => ""
+    }
+    let args = match leaf(leaves, "game.args") {
+        .Some(v) => v.trim().clone()
+        .None => ""
+    }
+    if !prefix.is_empty() { words.push(prefix) }
+    words.push("%command%")
+    if !args.is_empty() { words.push(args) }
+    if words.len() == 1 { return .None }
+    let out = std.text.join(words, " ")
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+priv fn game_from_yaml(app_id: u64, name: str, directory: str, leaves: Vec<(str, str)>, launcher_id: str) -> proton.core.models.Game {
+    let configured_prefix: Option<str> = match leaf(leaves, "game.prefix") {
+        .Some(v) => if v.is_empty() { .None } else { .Some(v) }
+        .None => .None
+    }
+    let prefix = match configured_prefix {
+        .Some(p) => p
+        .None => directory.clone()
+    }
+    let exe: Option<str> = match leaf(leaves, "game.exe") {
+        .Some(v) => if v.is_empty() { .None } else { .Some(v) }
+        .None => .None
+    }
+    let program: Option<str> = match exe {
+        .Some(e) => .Some(proton.core.paths.join(prefix, e))
+        .None => .None
+    }
+    let folder = if directory.starts_with("/") {
+        directory
+    } else {
+        match program {
+            .Some(p) => proton.core.paths.parent(p)
+            .None => prefix
+        }
+    }
+    let tool = leaf(leaves, "wine.version")
+    let launch_options = compose_options(leaves)
+    proton.core.models.Game {
+        app_id: app_id
+        name: name.clone()
+        launcher_id: launcher_id.clone()
+        runner: tool
+        folder: folder
+        prefix: prefix
+        launch_options: launch_options
+        program: program
+    }
+}
+
+priv fn owned_text(v: Option<bsqlite.OwnedVal>) -> str {
+    match v {
+        .Some(x) => x.as_str() ?? "",
+        .None => ""
+    }
+}
+
+priv fn owned_id(v: Option<bsqlite.OwnedVal>) -> u64 {
+    match v {
+        .Some(x) => match x.as_i64() {
+            .Some(i) => if i < 0 { 0 } else { i.to_u64() }
+            .None => 0
+        }
+        .None => 0
+    }
+}
+
+/// Read installed games from Lutris pga.db database and their YAML configurations.
+pub fn read_games(home: str, root: str, launcher_id: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+    let db_path = proton.core.paths.join(root.clone(), "pga.db")
+    if !is_dir(parent_of_db(db_path.clone())) && !file_exists(db_path.clone()) { return [] }
+    if !file_exists(db_path.clone()) { return [] }
+    let db = try { bsqlite.Database.open(db_path)? } catch { _ => return [] }
+    let sql = "SELECT id, name, directory, configpath FROM games WHERE installed = 1 AND runner = 'wine' AND configpath IS NOT NULL"
+    let rs = try { db.query(sql)? } catch {
+        _ => { db.close(); return [] }
+    }
+    let rows = rs.rows.clone()
+    db.close()
+    let games_dir = proton.core.paths.join(proton.core.paths.lutris_config_dir(root), "games")
+    let games: Vec<proton.core.models.Game> = []
+    for row in rows.view_of() {
+        let id = owned_id(row.vals.get_cloned(0))
+        let name = owned_text(row.vals.get_cloned(1))
+        let directory = owned_text(row.vals.get_cloned(2))
+        let config = owned_text(row.vals.get_cloned(3))
+        if !proton.core.paths.is_component(config.clone()) { continue }
+        let config_path = proton.core.paths.join(games_dir.clone(), "${config}.yml")
+        let text = read_opt(config_path) ?? continue
+        let leaves = yaml_leaves(text)
+        games.push(game_from_yaml(id, name, directory, leaves, launcher_id.clone()))
+    }
+    games.sort_by { a, b =>
+        let al = std.text.ascii_lower_str(a.name.clone())
+        let bl = std.text.ascii_lower_str(b.name.clone())
+        if al == bl { .Equal } else if al < bl { .Less } else { .Greater }
+    }
+    games
+}
+
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+priv fn parent_of_db(path: str) -> str {
+    proton.core.paths.parent(path)
+}

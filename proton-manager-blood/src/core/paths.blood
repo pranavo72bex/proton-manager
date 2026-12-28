@@ -1,0 +1,202 @@
+namespace proton.core.paths
+
+/// Lexically normalize a path: fold `.` and `..`, collapse repeated `/`, and drop a trailing `/`.
+pub fn normalize(path: str) -> str {
+    let parts = path.split("/")
+    let stack: Vec<str> = []
+    for part in parts {
+        let p = part.trim()
+        if p.is_empty() || p == "." { continue }
+        if p == ".." {
+            if !stack.is_empty() && stack[stack.len() - 1] != ".." {
+                let _ = stack.pop() ?? ""
+            } else if !path.starts_with("/") {
+                stack.push("..")
+            }
+        } else {
+            stack.push(p.clone())
+        }
+    }
+    let out = ""
+    if path.starts_with("/") { out.push("/") }
+    let i: u64 = 0
+    while i < stack.len() {
+        if i > 0 { out.push("/") }
+        out.push(stack[i].clone())
+        i += 1
+    }
+    if out.is_empty() {
+        if path.starts_with("/") { "/" } else { "." }
+    } else {
+        out
+    }
+}
+
+/// Join a base path and a child path.
+pub fn join(base: str, child: str) -> str {
+    if child.starts_with("/") { return normalize(child) }
+    if base.is_empty() { return normalize(child) }
+    normalize("$base/$child")
+}
+
+/// The last component of a path.
+pub fn basename(path: str) -> str {
+    let norm = normalize(path)
+    if norm == "/" { return "" }
+    let parts = norm.split("/")
+    if parts.len() == 0 { return norm }
+    parts[parts.len() - 1].clone()
+}
+
+/// The parent folder of a path, or `/` for a top-level path.
+pub fn parent(path: str) -> str {
+    let norm = normalize(path)
+    if norm == "/" { return "/" }
+    let parts = norm.split("/")
+    let clean: Vec<str> = []
+    for part in parts {
+        if !part.is_empty() { clean.push(part.clone()) }
+    }
+    if clean.len() <= 1 {
+        if norm.starts_with("/") { return "/" }
+        return ""
+    }
+    let out = ""
+    if norm.starts_with("/") { out.push("/") }
+    let i: u64 = 0
+    while i + 1 < clean.len() {
+        if i > 0 { out.push("/") }
+        out.push(clean[i].clone())
+        i += 1
+    }
+    out
+}
+
+/// True when `path` equals `dir` or sits inside it.
+pub fn is_under(path: str, dir: str) -> bool {
+    let p = normalize(path)
+    let d = normalize(dir)
+    if p == d { return true }
+    let prefix = if d == "/" { "/" } else { "$d/" }
+    p.starts_with(prefix)
+}
+
+/// The install badge for a launcher folder: Snap, Flatpak or System.
+pub fn packaging_for(root: str) -> proton.core.models.Packaging {
+    let p = normalize(root)
+    if p.starts_with("/snap/") || p.contains("/snap/") || p.starts_with("/var/lib/snapd/") {
+        return .Snap
+    }
+    if p.contains("/.var/app/") || p.contains("/var/lib/flatpak/") || p.contains("/flatpak/") {
+        return .Flatpak
+    }
+    .Native
+}
+
+/// True for a name that can only ever name one child of a folder.
+pub fn is_component(name: str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
+}
+
+/// Where a launcher's config folder lives; some launchers keep it apart from their data.
+pub fn lutris_config_dir(root: str) -> str needs { std.sys.Fs } {
+    let norm = normalize(root)
+    let old = if norm.ends_with("/.var/app/net.lutris.Lutris/data/lutris") {
+        let app = norm[..norm.len() - "/data/lutris".len()].clone()
+        join(app, "config/lutris")
+    } else if norm.ends_with("/.local/share/lutris") {
+        let home = norm[..norm.len() - "/.local/share/lutris".len()].clone()
+        join(home, ".config/lutris")
+    } else {
+        ""
+    }
+    if !old.is_empty() && dir_exists(old.clone()) {
+        old
+    } else {
+        norm
+    }
+}
+
+fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    st.kind == .Dir
+}
+
+fn first_dir(paths: [str]) -> Option<str> needs { std.sys.Fs } {
+    for path in paths {
+        if dir_exists(path.clone()) { return .Some(path.clone()) }
+    }
+    .None
+}
+
+
+/// Resolve a path through symlinks when possible. A broken link or missing path falls back
+/// to lexical normalization.
+pub fn canonicalize(path: str) -> str needs { std.sys.Fs } {
+    let resolved = try { std.sys.Fs.resolve(path)? } catch {
+        std.sys.IoError { .. } => return normalize(path)
+    }
+    if !(std.sys.Fs.exists(resolved) ?? false) {
+        return normalize(path)
+    }
+    normalize(resolved)
+}
+
+/// The standard launcher folders under one home folder, in the order the app lists them.
+/// A launcher is present when one of its known data folders exists.
+pub fn candidates(home: str) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+    candidates_xdg(home, join(home, ".local/share"), join(home, ".config"))
+}
+
+/// The standard launchers using explicit XDG data and config roots.
+pub fn candidates_xdg(home: str, data: str, config: str) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+    let out: Vec<proton.core.models.Launcher> = []
+    let defs: [(proton.core.models.LauncherKind, str, str, [str; 4]); 14] = [
+        (.Steam, "Steam", "steam", [join(home, ".steam/root"), join(home, ".steam/steam"), join(data, "Steam"), join(home, ".steam/debian-installation")]),
+        (.Steam, "Steam (Flatpak)", "steam-flatpak", [join(join(home, ".var/app"), "com.valvesoftware.Steam/data/Steam"), join(join(home, ".var/app"), "com.valvesoftware.Steam/.local/share/Steam"), "", ""]),
+        (.Steam, "Steam (Snap)", "steam-snap", [join(home, "snap/steam/common/.steam/root"), "", "", ""]),
+        (.Lutris, "Lutris", "lutris", [join(data, "lutris"), "", "", ""]),
+        (.Lutris, "Lutris (Flatpak)", "lutris-flatpak", [join(join(home, ".var/app"), "net.lutris.Lutris/data/lutris"), "", "", ""]),
+        (.Heroic, "Heroic", "heroic", [join(config, "heroic"), "", "", ""]),
+        (.Heroic, "Heroic (Flatpak)", "heroic-flatpak", [join(join(home, ".var/app"), "com.heroicgameslauncher.hgl/config/heroic"), "", "", ""]),
+        (.Bottles, "Bottles", "bottles", [join(data, "bottles"), "", "", ""]),
+        (.Bottles, "Bottles (Flatpak)", "bottles-flatpak", [join(join(home, ".var/app"), "com.usebottles.bottles/data/bottles"), "", "", ""]),
+        (.WineZgui, "WineZGUI", "winezgui", [join(data, "winezgui"), "", "", ""]),
+        (.WineZgui, "WineZGUI (Flatpak)", "winezgui-flatpak", [join(join(home, ".var/app"), "io.github.fastrizwaan.WineZGUI/data/winezgui"), "", "", ""]),
+        (.Faugus, "Faugus", "faugus", [join(data, "faugus-launcher"), join(config, "faugus-launcher"), "", ""]),
+        (.Faugus, "Faugus (Flatpak)", "faugus-flatpak", [join(join(home, ".var/app"), "io.github.Faugus.faugus-launcher/data/faugus-launcher"), join(join(home, ".var/app"), "io.github.Faugus.faugus-launcher/config/faugus-launcher"), "", ""]),
+        (.ProtonAutogen, "Proton-Autogen", "proton-autogen", [join(config, "proton-autogen"), "", "", ""]),
+    ]
+    let seen: Vec<(proton.core.models.LauncherKind, str)> = []
+    let di: u64 = 0
+    while di < defs.len() {
+        let def = defs[di].clone()
+        let kind = def.0
+        let name = def.1.clone()
+        let id = def.2.clone()
+        let roots = def.3
+        let found: Option<str> = .None
+        for root in roots {
+            if root.is_empty() { continue }
+            if dir_exists(root.clone()) { found = .Some(root.clone()); break }
+        }
+        di += 1
+        if found is .None { continue }
+        let root = match found { .Some(value) => value, .None => continue }
+        let canon = canonicalize(root.clone())
+        let duplicate = false
+        for old in seen.view_of() {
+            if old.0 == kind && old.1 == canon { duplicate = true }
+        }
+        if duplicate { continue }
+        seen.push((kind, canon.clone()))
+        out.push(proton.core.models.Launcher {
+            id: id
+            name: name
+            kind: kind
+            root: canon
+            packaging: packaging_for(root)
+        })
+    }
+    out
+}

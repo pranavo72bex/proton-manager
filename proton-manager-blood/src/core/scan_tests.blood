@@ -1,0 +1,86 @@
+namespace proton.core.scan
+
+const LIB: str = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/games/steam\"\n\t}\n}\n"
+
+const CFG: str = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"570\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton9-20\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+
+fn acf(id: str, name: str, dir: str) -> str {
+    "\"AppState\"\n{\n\t\"appid\"\t\t\"$id\"\n\t\"name\"\t\t\"$name\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"$dir\"\n}\n"
+}
+
+fn setup_steam() -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let root = "/home/u/.local/share/Steam"
+    std.sys.Fs.make_dir_all("$root/steamapps/common/Dota 2 beta")?
+    std.sys.Fs.make_dir_all("$root/config")?
+    std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
+    std.sys.Fs.make_dir_all("/games/steam/steamapps/common/Portal")?
+    std.sys.Fs.make_dir_all("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps")?
+    std.sys.Fs.write("$root/steamapps/libraryfolders.vdf", std.bytes.of_str(LIB))?
+    std.sys.Fs.write("$root/config/config.vdf", std.bytes.of_str(CFG))?
+    std.sys.Fs.write("$root/steamapps/appmanifest_570.acf", std.bytes.of_str(acf("570", "Dota 2", "Dota 2 beta")))?
+    std.sys.Fs.write("/games/steam/steamapps/appmanifest_400.acf", std.bytes.of_str(acf("400", "Portal", "Portal")))?
+    std.sys.Fs.write("$root/compatibilitytools.d/GE-Proton9-20/compatibilitytool.vdf", std.bytes.of_str("\"compatibilitytools\"\n{\n\t\"compat_tools\"\n\t{\n\t\t\"GE-Proton9-20\"\n\t\t{\n\t\t\t\"display_name\"\t\t\"GE-Proton9-20\"\n\t\t}\n\t}\n}\n"))?
+}
+
+test "detect finds steam and flatpak steam and ignores missing folders" {
+    provide { std.sys.MemFs } {
+        setup_steam()?
+        let found = detect_launchers("/home/u", [])
+        assert found.len() == 2
+        assert found[0].kind == .Steam
+        assert found[1].packaging == .Flatpak
+    }
+}
+
+test "steam reads both libraries and per-game tools" {
+    provide { std.sys.MemFs } {
+        setup_steam()?
+        let found = detect_launchers("/home/u", [])
+        let games = steam_games(found[0])
+        assert games.len() == 2
+        assert games[0].name == "Dota 2"
+        assert games[0].app_id == 570
+        assert games[0].runner == .Some("GE-Proton9-20")
+        assert games[0].prefix.ends_with("compatdata/570")
+        assert games[1].name == "Portal"
+        assert games[1].runner == .None
+    }
+}
+
+test "installed tools use their internal name and skip broken links" {
+    provide { std.sys.MemFs } {
+        setup_steam()?
+        std.sys.Fs.symlink("/does/not/exist", "/home/u/.local/share/Steam/compatibilitytools.d/broken")?
+        let found = detect_launchers("/home/u", [])
+        let tools = installed_tools(found[0])
+        assert tools.len() == 1
+        assert tools[0].name == "GE-Proton9-20"
+        assert tools[0].installed
+    }
+}
+
+test "custom targets join the detected list and dedupe" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/opt/my-games")?
+        let custom = proton.core.models.Launcher {
+            id: "custom-1"
+            name: "My Games"
+            kind: .Custom
+            root: "/opt/my-games"
+            packaging: .System
+        }
+        let found = detect_launchers("/home/u", [custom])
+        assert found.len() == 1
+        assert found[0].id == "custom-1"
+        let again = detect_launchers("/home/u", [found[0].clone(), found[0].clone()])
+        assert again.len() == 1
+    }
+}
+
+test "missing launcher folder is reported as a problem" {
+    provide { std.sys.MemFs } {
+        let l = proton.core.models.Launcher { id: "x", name: "X", kind: .Lutris, root: "/nope", packaging: .System }
+        let problems = problems(l)
+        assert problems.len() == 1
+    }
+}

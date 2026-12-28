@@ -1,0 +1,202 @@
+namespace proton.core.archive
+
+@derive(Copy, Eq, Show)
+pub enum ArchiveError {
+    UnsupportedFormat
+    Corrupt
+    ChecksumMismatch
+    UnsafePath
+    IoFailure
+}
+
+const MAX_OUT: u64 = 1073741824
+
+const DIGITS: [str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+/// Lower-case hex SHA-256 of a byte buffer.
+pub fn sha256_hex(bytes: [u8]) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(bytes)
+    let digest = h.finish()
+    let out = ""
+    for b in digest {
+        let hi = b >> 4
+        let lo = b & 15
+        out.push(DIGITS[hi])
+        out.push(DIGITS[lo])
+    }
+    out
+}
+
+/// Compare a SHA-256 digest with a text checksum. A leading `sha256:` is accepted.
+pub fn verify_sha256(bytes: [u8], expected: str) -> bool {
+    let want = expected.trim().lower()
+    let want = want.strip_prefix("sha256:") ?? want
+    want == sha256_hex(bytes)
+}
+
+/// Decompress the archive container to its tar bytes.
+pub fn decode(archive_name: str, bytes: [u8]) -> Vec<u8> fails { ArchiveError } {
+    let lower = archive_name.lower()
+    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") || lower.ends_with(".gz") {
+        return try { std.compress.gzip.decompress(bytes, MAX_OUT)? } catch {
+            _ => fail .Corrupt
+        }
+    }
+    if lower.ends_with(".tar.xz") || lower.ends_with(".txz") || lower.ends_with(".xz") {
+        return try { xz.decompress(bytes, MAX_OUT)? } catch {
+            _ => fail .Corrupt
+        }
+    }
+    if lower.ends_with(".tar.zst") || lower.ends_with(".tzst") || lower.ends_with(".zst") {
+        return try { std.compress.zstd.decompress(bytes, MAX_OUT)? } catch {
+            _ => fail .Corrupt
+        }
+    }
+    if lower.ends_with(".tar") {
+        let out: Vec<u8> = []
+        for b in bytes { out.push(b) }
+        return out
+    }
+    fail .UnsupportedFormat
+}
+
+/// Extract a tar stream into `dest`, returning the relative paths that were written.
+fn untar(tar_bytes: [u8], dest: str) -> Vec<str> needs { std.sys.Fs } fails { ArchiveError, std.sys.IoError } {
+    let reader = tar.Reader.with_options(tar.Options.extract())
+    reader.push(tar_bytes)
+    let files: Vec<str> = []
+    let current_path = ""
+    let current_data: Vec<u8> = []
+    let is_file = false
+    let is_link = false
+    let link_target = ""
+    let done = false
+    while !done {
+        let step = match try reader.next() {
+            .Ok(s) => s
+            .Err(_) => fail .Corrupt
+        }
+        match step {
+            .Entry { header } => {
+                current_path = ""
+                current_data.clear()
+                is_file = false
+                is_link = false
+                link_target = ""
+                match header.kind {
+                    .Directory => {
+                        let full = proton.core.paths.join(dest, header.path)
+                        std.sys.Fs.make_dir_all(full)?
+                    }
+                    .Regular => {
+                        current_path = header.path.clone()
+                        is_file = true
+                        let full = proton.core.paths.join(dest, header.path)
+                        let parent = proton.core.paths.parent(full)
+                        if !parent.is_empty() {
+                            std.sys.Fs.make_dir_all(parent)?
+                        }
+                    }
+                    .Symlink => {
+                        current_path = header.path.clone()
+                        link_target = header.link.clone()
+                        is_link = true
+                    }
+                    .Hardlink => fail .UnsafePath
+                }
+            }
+            .Data { at, len } => {
+                if is_file {
+                    let buf = reader.buffer()
+                    let i: u64 = at
+                    let end = at + len
+                    while i < end && i < buf.len() {
+                        current_data.push(buf[i])
+                        i += 1
+                    }
+                }
+            }
+            .EntryEnd => {
+                if is_file {
+                    let full = proton.core.paths.join(dest, current_path)
+                    std.sys.Fs.write(full, current_data.clone())?
+                    if !files.contains(current_path) { files.push(current_path.clone()) }
+                } else if is_link {
+                    let full = proton.core.paths.join(dest, current_path)
+                    let parent = proton.core.paths.parent(full)
+                    if !parent.is_empty() {
+                        std.sys.Fs.make_dir_all(parent)?
+                    }
+                    std.sys.Fs.symlink(link_target, full)?
+                    if !files.contains(current_path) { files.push(current_path.clone()) }
+                }
+                current_path = ""
+                current_data.clear()
+                is_file = false
+                is_link = false
+                link_target = ""
+            }
+            .End => done = true
+            .NeedMore => fail .Corrupt
+        }
+    }
+    match try reader.expect_end() {
+        .Ok(_) => {}
+        .Err(_) => fail .Corrupt
+    }
+    files
+}
+
+/// Verify, decode and extract an archive into a staging folder, then swap it into `dest`.
+/// A failure leaves any existing `dest` unchanged and removes the staging folder.
+pub fn install_archive(
+    archive_name: str,
+    bytes: [u8],
+    expected_sha256: str,
+    dest: str,
+) -> proton.core.models.InstallReport needs { std.sys.Fs } fails { ArchiveError, std.sys.IoError } {
+    if !expected_sha256.is_empty() && !verify_sha256(bytes, expected_sha256) {
+        fail .ChecksumMismatch
+    }
+    let tar_bytes = decode(archive_name, bytes)?
+    let staging = "$dest.staging"
+    let previous = "$dest.previous"
+    let _ = std.sys.Fs.remove_tree(staging) ?? ()
+    std.sys.Fs.make_dir_all(staging)?
+
+    let files = try { untar(tar_bytes, staging)? } catch {
+        _ => {
+            let _ = std.sys.Fs.remove_tree(staging) ?? ()
+            fail .Corrupt
+        }
+    }
+
+    let had_previous = std.sys.Fs.exists(dest) ?? false
+    if had_previous {
+        let _ = std.sys.Fs.remove_tree(previous) ?? ()
+        std.sys.Fs.rename(dest, previous)?
+    }
+    let moved = try { std.sys.Fs.rename(staging, dest)?; true } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !moved {
+        if had_previous {
+            let _ = std.sys.Fs.rename(previous, dest) ?? ()
+        }
+        let _ = std.sys.Fs.remove_tree(staging) ?? ()
+        fail .IoFailure
+    }
+    if had_previous {
+        let _ = std.sys.Fs.remove_tree(previous) ?? ()
+    }
+    proton.core.models.InstallReport {
+        folder: dest.clone()
+        files: files
+        rollback: proton.core.models.Rollback {
+            tool_folder: dest.clone()
+            previous_folder: previous
+            had_previous: had_previous
+        }
+    }
+}

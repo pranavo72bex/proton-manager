@@ -1,0 +1,180 @@
+namespace proton.app
+
+/// A small built-in catalog used before live release lists are loaded.
+pub fn catalog() -> Vec<proton.core.models.Runner> {
+    let out: Vec<proton.core.models.Runner> = []
+    let items: [(str, str, proton.core.models.RunnerSource); 6] = [
+        ("GE-Proton9-20", "Proton-GE", .ProtonGe),
+        ("GE-Proton9-19", "Proton-GE", .ProtonGe),
+        ("Proton 9.0", "Valve Proton", .Valve),
+        ("Wine-GE-Proton8-26", "Wine-GE", .WineGe),
+        ("Boxtron 0.6.0", "Boxtron", .Boxtron),
+        ("Luxtorpeda 66", "Luxtorpeda", .Luxtorpeda),
+    ]
+    for item in items {
+        let name = item.0
+        let folder = proton.core.releases.safe_folder(name)
+        let url = ""
+        if name.contains("GE-Proton") {
+            url = "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$folder/$folder.tar.gz"
+        }
+        out.push(proton.core.models.Runner {
+            id: "catalog:$folder"
+            name: name.clone()
+            version: name.clone()
+            source: item.2
+            category: .Proton
+            installed: false
+            folder: folder.clone()
+            url: url
+            sha256: ""
+            size: 0
+            notes: item.1.clone()
+        })
+    }
+    out
+}
+
+/// Read every detected launcher, its games, tools and diagnostics.
+pub fn bootstrap(home: str, customs: [proton.core.models.Launcher]) -> proton.state.State needs { std.sys.Fs } {
+    let s = proton.state.initial()
+    let settings_path = proton.core.settings.path_in(home, "")
+    let (loaded, _) = proton.core.settings.load(settings_path)
+    s.settings = loaded
+    // Build custom launchers from settings.
+    let custom_launchers: Vec<proton.core.models.Launcher> = []
+    for folder in s.settings.custom_folders {
+        custom_launchers.push(proton.core.models.Launcher {
+            id: "custom-${s.custom_counter}"
+            name: folder.clone()
+            kind: .Custom
+            root: folder.clone()
+            packaging: proton.core.paths.packaging_for(folder)
+        })
+        s.custom_counter += 1
+    }
+    for custom in customs {
+        custom_launchers.push(custom.clone())
+    }
+    s.launchers = proton.core.scan.detect_launchers(home, custom_launchers)
+    let launchers = s.launchers.clone()
+    for launcher in launchers.view_of() {
+        let found_games = proton.core.scan.games(launcher, home)
+        for game in found_games { s.games.push(game.clone()) }
+        let found_tools = proton.core.scan.installed_tools(launcher)
+        for tool in found_tools { s.tools.push(tool.clone()) }
+        let found_problems = proton.core.scan.problems(launcher)
+        for problem in found_problems { s.diagnostics.push(problem.clone()) }
+    }
+    merge_catalog(mut s)
+    if s.launchers.len() == 0 {
+        s.banner = "No launcher found. Use + Add Custom Target to add one."
+    } else {
+        s.banner = "Detected ${s.launchers.len()} launcher folders."
+    }
+    s
+}
+
+/// Add catalog entries that are not already installed and mark matching folders as installed.
+pub fn merge_catalog(mut s: proton.state.State) -> () {
+    let merged: Vec<proton.core.models.Runner> = []
+    for tool in s.tools.view_of() {
+        if tool.installed { merged.push(tool.clone()) }
+    }
+    for candidate in catalog() {
+        let installed = false
+        let folder = candidate.folder.clone()
+        for existing in s.tools.view_of() {
+            if existing.installed && proton.core.versions.same_version(existing.version, candidate.version) {
+                installed = true
+                folder = existing.folder.clone()
+                break
+            }
+        }
+        if installed {
+            let already = false
+            for m in merged.view_of() {
+                if m.installed && proton.core.versions.same_version(m.version, candidate.version) { already = true }
+            }
+            if !already {
+                merged.push(proton.core.models.Runner {
+                    id: candidate.id.clone()
+                    name: candidate.name.clone()
+                    version: candidate.version.clone()
+                    source: candidate.source
+                    category: candidate.category
+                    installed: true
+                    folder: folder
+                    url: candidate.url.clone()
+                    sha256: candidate.sha256.clone()
+                    size: candidate.size
+                    notes: candidate.notes.clone()
+                })
+            }
+        } else {
+            let exists = false
+            for existing in merged.view_of() {
+                if !existing.installed && proton.core.versions.same_version(existing.version, candidate.version) { exists = true }
+            }
+            if !exists { merged.push(candidate.clone()) }
+        }
+    }
+    s.tools = merged
+}
+
+/// Load GitHub releases for a repository and merge them with installed tools.
+/// Network or JSON failures keep the current state.
+pub fn refresh_tools(mut s: proton.state.State, owner_repo: str) -> proton.state.State needs { http.Client } {
+    let json = try { proton.core.download.fetch_text(proton.core.releases.releases_api(owner_repo))? } catch {
+        _ => return s.clone()
+    }
+    let releases = try { proton.core.releases.parse(json)? } catch {
+        std.json.Bad { .. } => return s.clone()
+    }
+    let merged: Vec<proton.core.models.Runner> = []
+    let steam_root = ""
+    let found_steam = false
+    for launcher in s.launchers.view_of() {
+        if launcher.kind == .Steam && !found_steam {
+            steam_root = launcher.root.clone()
+            found_steam = true
+        }
+    }
+    for tool in s.tools.view_of() {
+        if tool.installed { merged.push(tool.clone()) }
+    }
+    for release in releases.view_of() {
+        let installed = false
+        let folder = "${steam_root}/compatibilitytools.d/${release.folder}"
+        let existing_folder = ""
+        for existing in s.tools.view_of() {
+            if existing.installed && proton.core.versions.same_version(existing.version, release.version) {
+                installed = true
+                existing_folder = existing.folder.clone()
+                break
+            }
+        }
+        if installed { folder = existing_folder }
+        merged.push(proton.core.models.Runner {
+            id: "github:${release.folder}"
+            name: release.name.clone()
+            version: release.version.clone()
+            source: .ProtonGe
+            category: .Proton
+            installed: installed
+            folder: folder
+            url: release.url.clone()
+            sha256: release.sha256.clone()
+            size: release.size
+            notes: release.notes.clone()
+        })
+    }
+    s.tools = merged
+    s.banner = "Loaded ${releases.len()} releases."
+    s.clone()
+}
+
+/// The home folder from the environment, or the current folder.
+pub fn home_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("HOME") ?? "."
+}

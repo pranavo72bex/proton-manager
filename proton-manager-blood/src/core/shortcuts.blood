@@ -1,0 +1,194 @@
+namespace proton.core.shortcuts
+
+@derive(Copy, Eq, Show)
+pub enum ShortcutError {
+    Broken
+}
+
+enum Value {
+    Map(Vec<(Vec<u8>, Value)>)
+    Text(Vec<u8>)
+    Other(u8, Vec<u8>)
+}
+
+struct Cursor {
+    data: [u8]
+    at: u64
+}
+
+fn take(mut c: Cursor, count: u64) -> Vec<u8> fails { ShortcutError } {
+    if count > c.data.len() || c.at > c.data.len() - count { fail .Broken }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < count {
+        out.push(c.data[c.at + i])
+        i += 1
+    }
+    c.at += count
+    out
+}
+
+fn take_one(mut c: Cursor) -> u8 fails { ShortcutError } {
+    let b = take(mut c, 1)?
+    if b.len() == 0 { fail .Broken }
+    b[0]
+}
+
+fn read_text(mut c: Cursor) -> Vec<u8> fails { ShortcutError } {
+    let out: Vec<u8> = []
+    while c.at < c.data.len() && c.data[c.at] != 0 {
+        out.push(c.data[c.at])
+        c.at += 1
+    }
+    if c.at >= c.data.len() { fail .Broken }
+    c.at += 1
+    out
+}
+
+fn read_map(mut c: Cursor, depth: u64) -> Vec<(Vec<u8>, Value)> fails { ShortcutError } {
+    if depth > 16 { fail .Broken }
+    let map: Vec<(Vec<u8>, Value)> = []
+    let done = false
+    while !done {
+        let kind = take_one(mut c)?
+        if kind == 8 { done = true; continue }
+        let key = read_text(mut c)?
+        if kind == 0 {
+            let inner = read_map(mut c, depth + 1)?
+            map.push((key, .Map(inner)))
+        } else if kind == 1 {
+            let value = read_text(mut c)?
+            map.push((key, .Text(value)))
+        } else if kind == 2 || kind == 3 || kind == 4 || kind == 6 {
+            let value = take(mut c, 4)?
+            map.push((key, .Other(kind, value)))
+        } else if kind == 7 || kind == 10 {
+            let value = take(mut c, 8)?
+            map.push((key, .Other(kind, value)))
+        } else {
+            fail .Broken
+        }
+    }
+    map
+}
+
+fn lower(text: str) -> str {
+    std.text.ascii_lower_str(text)
+}
+
+fn key_text(key: Vec<u8>) -> str {
+    std.text.from_utf8(key) ?? ""
+}
+
+fn key_is(key: Vec<u8>, name: str) -> bool {
+    lower(key_text(key.clone())) == name
+}
+
+fn map_find(map: Vec<(Vec<u8>, Value)>, name: str) -> Option<Value> {
+    let i: u64 = 0
+    while i < map.len() {
+        if key_is(map[i].0.clone(), name.clone()) {
+            return .Some(map[i].1.clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+fn map_text(map: Vec<(Vec<u8>, Value)>, name: str) -> str {
+    match map_find(map, name) {
+        .Some(.Text(value)) => key_text(value)
+        .Some(_) => ""
+        .None => ""
+    }
+}
+
+fn map_app_id(map: Vec<(Vec<u8>, Value)>) -> Option<u64> {
+    match map_find(map, "appid") {
+        .Some(.Other(kind, value)) => {
+            if kind == 2 && value.len() == 4 {
+                let n = value[0].to_u64()
+                    | (value[1].to_u64() << 8)
+                    | (value[2].to_u64() << 16)
+                    | (value[3].to_u64() << 24)
+                .Some(n)
+            } else {
+                .None
+            }
+        }
+        _ => .None
+    }
+}
+
+/// Steam gives shortcuts ids that no store game has.
+pub fn is_shortcut(app_id: u64) -> bool {
+    app_id & 0x80000000 != 0
+}
+
+fn trim_quotes(text: str) -> str {
+    let value = text.trim()
+    if value.len() >= 2 && value.starts_with("\"") && value.ends_with("\"") {
+        return value[1..value.len() - 1].clone()
+    }
+    value.clone()
+}
+
+fn entry_games(entries: Vec<(Vec<u8>, Value)>, root: str, launcher_id: str) -> Vec<proton.core.models.Game> {
+    let out: Vec<proton.core.models.Game> = []
+    for entry in entries.view_of() {
+        match entry.1 {
+            .Map(map) => {
+                match map_app_id(map.clone()) {
+                    .Some(id) => {
+                        if !is_shortcut(id) { continue }
+                        let program = trim_quotes(map_text(map.clone(), "exe"))
+                        let start = trim_quotes(map_text(map.clone(), "startdir"))
+                        let folder = if start.starts_with("/") {
+                            proton.core.paths.normalize(start)
+                        } else {
+                            proton.core.paths.parent(program.clone())
+                        }
+                        let options = map_text(map.clone(), "launchoptions").trim().clone()
+                        out.push(proton.core.models.Game {
+                            app_id: id
+                            name: map_text(map, "appname")
+                            launcher_id: launcher_id.clone()
+                            runner: .None
+                            folder: folder
+                            prefix: proton.core.paths.join(root.clone(), "steamapps/compatdata/${id}")
+                            launch_options: if options.is_empty() { .None } else { .Some(options) }
+                            program: .Some(program)
+                            settings: std.json.Value.Null
+                            start: []
+                            fixed_tool: false
+                        })
+                    }
+                    .None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The non-Steam games in a shortcuts.vdf file.
+pub fn games(bytes: Vec<u8>, root: str, launcher_id: str) -> Vec<proton.core.models.Game> fails { ShortcutError } {
+    let c = Cursor { data: bytes.view_of(), at: 0 }
+    let file = read_map(mut c, 0)?
+    let out: Vec<proton.core.models.Game> = []
+    let i: u64 = 0
+    while i < file.len() {
+        if key_is(file[i].0.clone(), "shortcuts") {
+            match file[i].1 {
+                .Map(map) => {
+                    let games = entry_games(map, root.clone(), launcher_id.clone())
+                    for game in games.view_of() { out.push(game.clone()) }
+                }
+                _ => {}
+            }
+        }
+        i += 1
+    }
+    out
+}

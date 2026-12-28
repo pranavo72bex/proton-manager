@@ -1,0 +1,121 @@
+namespace proton.ui
+
+fn sample_state() -> proton.state.State {
+    let s = proton.state.initial()
+    s.launchers.push(proton.core.models.Launcher {
+        id: "steam-0"
+        name: "Steam"
+        kind: .Steam
+        root: "/home/u/.local/share/Steam"
+        packaging: .System
+    })
+    s.games.push(proton.core.models.Game {
+        app_id: 400
+        name: "Portal"
+        launcher_id: "steam-0"
+        runner: .Some("GE-Proton9-20")
+        folder: "/games/Portal"
+        prefix: "/prefix"
+        launch_options: .None
+    })
+    s.tools.push(proton.core.models.Runner {
+        id: "ge"
+        name: "GE-Proton9-20"
+        version: "GE-Proton9-20"
+        source: .ProtonGe
+        category: .Proton
+        installed: true
+        folder: "/tools/GE-Proton9-20"
+        url: "https://example.test/GE-Proton9-20.tar.gz"
+        sha256: "abc"
+        size: 120000000
+        notes: ""
+    })
+    s.tools.push(proton.core.models.Runner {
+        id: "ge2"
+        name: "GE-Proton9-21"
+        version: "GE-Proton9-21"
+        source: .ProtonGe
+        category: .Proton
+        installed: false
+        folder: ""
+        url: "https://example.test/GE-Proton9-21.tar.gz"
+        sha256: "def"
+        size: 130000000
+        notes: ""
+    })
+    s.downloads.push(proton.core.models.DownloadItem {
+        id: "dl-0"
+        runner_id: "ge2"
+        url: "https://example.test/GE-Proton9-21.tar.gz"
+        file_name: "GE-Proton9-21.tar.gz"
+        sha256: "def"
+        received: 50
+        total: 100
+        status: .Downloading
+        error: ""
+        checksum_ok: false
+    })
+    s.diagnostics.push(proton.core.models.Diagnostic {
+        launcher_id: "steam-0"
+        path: "/missing"
+        problem: "launcher folder is missing"
+    })
+    s
+}
+
+fn frame(s: proton.state.State) -> ui.engine.FrameKind {
+    let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let kind = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+    assert ui.Scene.node_count(w) > 0
+    kind
+}
+
+test "empty state draws every tab and both modals without panicking" {
+    let s = proton.state.initial()
+    let _ = frame(s)
+    let s = proton.state.initial()
+    s.tab = .CompatibilityTools
+    let _ = frame(s)
+    let s = proton.state.initial()
+    s.tab = .Downloads
+    let _ = frame(s)
+    let s = proton.state.initial()
+    s.tab = .Diagnostics
+    let _ = frame(s)
+    let s = proton.state.initial()
+    s.modal = .AddTarget
+    let _ = frame(s)
+    let s = proton.state.initial()
+    s.modal = .DownloadDrawer
+    let _ = frame(s)
+}
+
+test "populated state draws launcher badge, game, tool, download and diagnostic" {
+    let s = sample_state()
+    let _ = frame(s.clone())
+    s.tab = .CompatibilityTools
+    let _ = frame(s.clone())
+    s.tab = .Downloads
+    let _ = frame(s.clone())
+    s.tab = .Diagnostics
+    let _ = frame(s)
+}
+
+test "modal adds extra drawn nodes over the base window" {
+    let w1: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell1 = ui.FakeShell {}
+    let text1 = ui.OutlineText {}
+    let s1 = sample_state()
+    let _ = ui.Scene.step_outline_with(mut w1, s1, mut shell1, text1, draw)
+    let base_nodes = ui.Scene.node_count(w1)
+    let w2: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell2 = ui.FakeShell {}
+    let text2 = ui.OutlineText {}
+    let s2 = sample_state()
+    s2.modal = .AddTarget
+    let _ = ui.Scene.step_outline_with(mut w2, s2, mut shell2, text2, draw)
+    assert ui.Scene.node_count(w2) > base_nodes
+}

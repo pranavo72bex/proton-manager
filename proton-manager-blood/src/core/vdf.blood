@@ -1,0 +1,520 @@
+namespace proton.core.vdf
+
+/// One key/value pair from a Steam VDF file. `path` is the block path that holds it,
+/// joined with `/` (for example `libraryfolders/0` or `CompatToolMapping/570`).
+@derive(Eq)
+pub struct VdfPair {
+    pub key: str
+    pub value: str
+    pub path: str
+}
+
+/// One per-game compatibility tool from Steam's `config.vdf`.
+@derive(Eq)
+pub struct CompatMapping {
+    pub app_id: u64
+    pub name: str
+}
+
+@derive(Eq)
+enum Token {
+    Open
+    Close
+    Text { value: str }
+}
+
+/// Split VDF text into strings, `{` and `}` tokens. Comments and whitespace are skipped.
+fn tokenize(text: str) -> Vec<Token> {
+    let out: Vec<Token> = []
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let b = text.byte(i)
+        if b == 32 || b == 9 || b == 13 || b == 10 {
+            i += 1
+            continue
+        }
+        if b == 47 && i + 1 < n && text.byte(i + 1) == 47 {
+            while i < n && text.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if b == 123 {
+            out.push(.Open)
+            i += 1
+            continue
+        }
+        if b == 125 {
+            out.push(.Close)
+            i += 1
+            continue
+        }
+        if b == 34 {
+            let start = i + 1
+            i += 1
+            let raw = false
+            while i < n {
+                let c = text.byte(i)
+                if raw {
+                    raw = false
+                    i += 1
+                    continue
+                }
+                if c == 92 {
+                    raw = true
+                    i += 1
+                    continue
+                }
+                if c == 34 { break }
+                i += 1
+            }
+            let slice = if i > start && i <= n { text[start..i].clone() } else { "" }
+            out.push(.Text { value: unescape(slice) })
+            if i < n { i += 1 }
+            continue
+        }
+        // Unquoted token.
+        let start = i
+        while i < n {
+            let c = text.byte(i)
+            if c == 32 || c == 9 || c == 13 || c == 10 || c == 123 || c == 125 || c == 34 {
+                break
+            }
+            i += 1
+        }
+        if i > start {
+            out.push(.Text { value: text[start..i].clone() })
+        }
+    }
+    out
+}
+
+/// Parse VDF text into flat key/value pairs with their block paths.
+pub fn parse(text: str) -> Vec<VdfPair> {
+    let tokens = tokenize(text)
+    let pairs: Vec<VdfPair> = []
+    let stack: Vec<str> = []
+    let pending = ""
+    let has_pending = false
+    for token in tokens {
+        match token {
+            .Text { value } => {
+                if !has_pending {
+                    pending = value.clone()
+                    has_pending = true
+                } else {
+                    pairs.push(VdfPair {
+                        key: pending.clone()
+                        value: value.clone()
+                        path: join_paths(stack.view_of())
+                    })
+                    pending = ""
+                    has_pending = false
+                }
+            }
+            .Open => {
+                stack.push(pending.clone())
+                pending = ""
+                has_pending = false
+            }
+            .Close => {
+                let _ = stack.pop() ?? ""
+                pending = ""
+                has_pending = false
+            }
+        }
+    }
+    pairs
+}
+
+fn join_paths(parts: [str]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < parts.len() {
+        if i > 0 { out.push("/") }
+        out.push(parts[i].clone())
+        i += 1
+    }
+    out
+}
+
+/// Every value for a key, in file order.
+pub fn values(text: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for pair in parse(text) {
+        if pair.key == key { out.push(pair.value.clone()) }
+    }
+    out
+}
+
+/// Every `path` value in a `libraryfolders.vdf` text.
+pub fn library_paths(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for pair in parse(text) {
+        if pair.key == "path" && !pair.value.is_empty() {
+            out.push(pair.value.clone())
+        }
+    }
+    out
+}
+
+/// Per-game tool names from a Steam `config.vdf` text.
+pub fn compat_tools(text: str) -> Vec<CompatMapping> {
+    let out: Vec<CompatMapping> = []
+    for pair in parse(text) {
+        if pair.key != "name" { continue }
+        let parts = pair.path.split("/")
+        if parts.len() < 2 { continue }
+        if parts[parts.len() - 2] != "CompatToolMapping" { continue }
+        let group = parts[parts.len() - 1]
+        let id = std.num.parse_u64(group.trim()) ?? continue
+        out.push(CompatMapping { app_id: id, name: pair.value.clone() })
+    }
+    out
+}
+
+/// The launch options of every game in a `localconfig.vdf` text.
+pub fn launch_options(text: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for pair in parse(text) {
+        if pair.key != "LaunchOptions" { continue }
+        let parts = pair.path.split("/")
+        if parts.len() < 2 { continue }
+        if parts[parts.len() - 2] != "apps" { continue }
+        let id = std.num.parse_u64(parts[parts.len() - 1].trim()) ?? continue
+        let known = false
+        for item in out.view_of() {
+            if item.0 == id { known = true }
+        }
+        if !known { out.push((id, pair.value.clone())) }
+    }
+    out
+}
+
+/// The raw quoted strings of one line, with escapes still present.
+pub fn quoted_line(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = line.len()
+    let i: u64 = 0
+    while i < n {
+        if line.byte(i) != 34 {
+            i += 1
+            continue
+        }
+        i += 1
+        let start = i
+        let raw = false
+        while i < n {
+            let c = line.byte(i)
+            if raw {
+                raw = false
+                i += 1
+                continue
+            }
+            if c == 92 {
+                raw = true
+                i += 1
+                continue
+            }
+            if c == 34 { break }
+            i += 1
+        }
+        out.push(line[start..i].clone())
+        if i < n { i += 1 }
+    }
+    out
+}
+
+/// Escape backslashes and quotes for a VDF string value.
+pub fn escape(value: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = value.len()
+    let i: u64 = 0
+    while i < n {
+        let b = value.byte(i)
+        if b == 92 || b == 34 { out.push_byte(92) }
+        out.push_byte(b)
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Reverse `escape`: only quotes and backslashes are escaped, as in Steam's files.
+pub fn unescape(value: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = value.len()
+    let i: u64 = 0
+    while i < n {
+        let b = value.byte(i)
+        if b == 92 && i + 1 < n && (value.byte(i + 1) == 34 || value.byte(i + 1) == 92) {
+            out.push_byte(value.byte(i + 1))
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+@derive(Copy, Eq, Show)
+pub enum EditError {
+    BadInput
+    MissingSection
+    MissingGame
+}
+
+fn lower(text: str) -> str {
+    std.text.ascii_lower_str(text)
+}
+
+fn indent_of(line: str) -> str {
+    let trimmed = line.trim_start()
+    let n = line.len() - trimmed.len()
+    line[..n].clone()
+}
+
+fn find_block(lines: Vec<str>, key: str, from: u64, to: u64) -> Option<(u64, u64)> {
+    let wanted = lower("\"${key}\"")
+    let i = from
+    while i < to {
+        if lower(lines[i].trim()) == wanted {
+            let open = i + 1
+            while open < to && lines[open].trim().is_empty() { open += 1 }
+            if open < to && lines[open].trim() == "{" {
+                let depth: i64 = 0
+                let k = open
+                while k < to {
+                    let text = lines[k].trim()
+                    if text == "{" { depth += 1 }
+                    else if text == "}" { depth -= 1 }
+                    if depth == 0 { return .Some((i, k)) }
+                    k += 1
+                }
+                return .None
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn find_child(lines: Vec<str>, key: str, from: u64, to: u64) -> Option<(u64, u64)> {
+    let wanted = lower("\"${key}\"")
+    let depth: i64 = 0
+    let i = from
+    // The range may start with the brace that opens the block around it.
+    let first = from
+    while first < to && lines[first].trim().is_empty() { first += 1 }
+    if first < to && lines[first].trim() == "{" { depth = -1 }
+    while i < to {
+        let text = lines[i].trim()
+        if text == "{" { depth += 1 }
+        else if text == "}" { depth -= 1 }
+        else if depth == 0 && lower(text.clone()) == wanted {
+            return find_block(lines.clone(), key, i, to)
+        }
+        i += 1
+    }
+    .None
+}
+
+fn join_lines(lines: Vec<str>, newline: bool) -> str {
+    let result = ""
+    let i: u64 = 0
+    while i < lines.len() {
+        if i > 0 { result.push("\n") }
+        result.push(lines[i].clone())
+        i += 1
+    }
+    if newline { result.push("\n") }
+    result
+}
+
+/// Sets or clears the Proton tool of one game in Steam's `config.vdf` text.
+pub fn set_compat_tool(text: str, app_id: u64, tool: Option<str>) -> str fails { EditError } {
+    match tool {
+        .Some(name) => if name.contains("\"") || name.contains("\n") || name.contains("\r") { fail .BadInput }
+        .None => {}
+    }
+    let newline = text.ends_with("\n")
+    let lines: Vec<str> = []
+    for line in text.lines() { lines.push(line.clone()) }
+    if find_block(lines.clone(), "CompatToolMapping", 0, lines.len()) is .None {
+        match find_block(lines.clone(), "Steam", 0, lines.len()) {
+            .Some(steam) => {
+                let indent = indent_of(lines[steam.1].clone())
+                let inner = "${indent}\t"
+                let at = steam.1
+                let _ = lines.insert(at, "${inner}}") ?? ()
+                let _ = lines.insert(at, "$inner") ?? ()
+                let _ = lines.insert(at, "${inner}\"CompatToolMapping\"") ?? ()
+            }
+            .None => fail .MissingSection
+        }
+    }
+    let block = match find_block(lines.clone(), "CompatToolMapping", 0, lines.len()) {
+        .Some(value) => value
+        .None => fail .MissingSection
+    }
+    let head = block.0
+    let end = block.1
+    let wanted = "\"${app_id}\""
+    let entry: Option<u64> = .None
+    let i = head + 1
+    while i < end {
+        if lines[i].trim() == wanted {
+            let j = i + 1
+            while j < end && lines[j].trim().is_empty() { j += 1 }
+            if j < end && lines[j].trim() == "{" { entry = .Some(i); break }
+        }
+        i += 1
+    }
+    match entry {
+        .Some(entry_head) => {
+            let block = match find_block(lines.clone(), "${app_id}", entry_head, end) {
+                .Some(value) => value
+                .None => fail .MissingSection
+            }
+            let entry_end = block.1
+            match tool {
+                .Some(name) => {
+                    let name_line: Option<u64> = .None
+                    let j = entry_head + 1
+                    while j < entry_end {
+                        if lines[j].trim().starts_with("\"name\"") { name_line = .Some(j); break }
+                        j += 1
+                    }
+                    let indent = "${indent_of(lines[entry_head].clone())}\t"
+                    let line = "${indent}\"name\"\t\t\"${name}\""
+                    match name_line {
+                        .Some(at) => { lines[at] = line }
+                        .None => { let _ = lines.insert(entry_head + 1, line) ?? () }
+                    }
+                }
+                .None => {
+                    let j = entry_head
+                    while j <= entry_end {
+                        let _ = lines.remove(entry_head) ?? ""
+                        j += 1
+                    }
+                }
+            }
+        }
+        .None => {
+            match tool {
+                .Some(name) => {
+                    let indent = "${indent_of(lines[end].clone())}\t"
+                    let inner = "${indent}\t"
+                    let added: Vec<str> = [
+                        "${indent}\"${app_id}\"",
+                        "$indent{",
+                        "${inner}\"name\"\t\t\"${name}\"",
+                        "${inner}\"config\"\t\t\"\"",
+                        "${inner}\"priority\"\t\t\"250\"",
+                        "${indent}}",
+                    ]
+                    let k: u64 = 0
+                    while k < added.len() {
+                        let _ = lines.insert(end + k, added[k].clone()) ?? ()
+                        k += 1
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    join_lines(lines, newline)
+}
+
+/// Sets or clears a game's launch options in a Steam `localconfig.vdf` text.
+pub fn set_launch_options(text: str, app_id: u64, value: Option<str>) -> str fails { EditError } {
+    let trimmed_value: Option<str> = match value {
+        .Some(v) => {
+            let t = v.trim()
+            if t.is_empty() { .None } else { .Some(t.clone()) }
+        }
+        .None => .None
+    }
+    match trimmed_value {
+        .Some(v) => if v.contains("\n") || v.contains("\r") { fail .BadInput }
+        .None => {}
+    }
+    let newline = text.ends_with("\n")
+    let lines: Vec<str> = []
+    for line in text.lines() { lines.push(line.clone()) }
+    let root = match find_child(lines.clone(), "UserLocalConfigStore", 0, lines.len()) {
+        .Some(value) => value
+        .None => fail .MissingSection
+    }
+    for key in ["Software", "Valve", "Steam", "apps"] {
+        match find_child(lines.clone(), key, root.0 + 1, root.1) {
+            .Some(block) => { root = block }
+            .None => {
+                let close_indent = indent_of(lines[root.1].clone())
+                let inner = "${close_indent}\t"
+                let at = root.1
+                let _ = lines.insert(at, "${inner}}") ?? ()
+                let _ = lines.insert(at, "$inner") ?? ()
+                let _ = lines.insert(at, "${inner}\"${key}\"") ?? ()
+                root = (at + 1, at + 2)
+            }
+        }
+    }
+    let apps_head = root.0
+    let apps_end = root.1
+    let wanted = "${app_id}"
+    match find_child(lines.clone(), wanted.clone(), apps_head + 1, apps_end) {
+        .Some(app) => {
+            let key_line: Option<u64> = .None
+            let j = app.0 + 1
+            while j < app.1 {
+                if lines[j].trim_start().starts_with("\"LaunchOptions\"") { key_line = .Some(j); break }
+                j += 1
+            }
+            match trimmed_value {
+                .Some(v) => {
+                    let escaped = escape(v)
+                    match key_line {
+                        .Some(at) => {
+                            let indent = indent_of(lines[at].clone())
+                            lines[at] = "${indent}\"LaunchOptions\"\t\t\"${escaped}\""
+                        }
+                        .None => {
+                            let indent = "${indent_of(lines[app.0].clone())}\t"
+                            let _ = lines.insert(app.0 + 1, "${indent}\"LaunchOptions\"\t\t\"${escaped}\"") ?? ()
+                        }
+                    }
+                }
+                .None => {
+                    match key_line {
+                        .Some(at) => { let _ = lines.remove(at) ?? "" }
+                        .None => {}
+                    }
+                }
+            }
+        }
+        .None => {
+            match trimmed_value {
+                .Some(v) => {
+                    let close_indent = indent_of(lines[apps_end].clone())
+                    let outer = "${close_indent}\t"
+                    let inner = "${outer}\t"
+                    let escaped = escape(v)
+                    let added: Vec<str> = [
+                        "${outer}\"${wanted}\"",
+                        "$outer{",
+                        "${inner}\"LaunchOptions\"\t\t\"${escaped}\"",
+                        "${outer}}",
+                    ]
+                    let k: u64 = 0
+                    while k < added.len() {
+                        let _ = lines.insert(apps_end + k, added[k].clone()) ?? ()
+                        k += 1
+                    }
+                }
+                .None => return join_lines(lines, newline)
+            }
+        }
+    }
+    join_lines(lines, newline)
+}

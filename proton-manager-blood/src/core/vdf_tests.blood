@@ -1,0 +1,54 @@
+namespace proton.core.vdf
+
+const LIBRARY: str = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/games/steam\"\n\t}\n}\n"
+
+const CONFIG: str = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"570\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton9-20\"\n\t\t\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\t}\n\t\t\t\t\t\"0\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"proton_9\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+
+test "library paths come from libraryfolders.vdf" {
+    let paths = library_paths(LIBRARY)
+    assert paths.len() == 2
+    assert paths[0] == "/home/u/.steam"
+    assert paths[1] == "/games/steam"
+}
+
+test "compatibility mappings keep the app id and tool name" {
+    let maps = compat_tools(CONFIG)
+    assert maps.len() == 2
+    assert maps[0].app_id == 570
+    assert maps[0].name == "GE-Proton9-20"
+    assert maps[1].app_id == 0
+    assert maps[1].name == "proton_9"
+}
+
+test "values finds a key anywhere" {
+    let names = values(CONFIG, "name")
+    assert names.len() == 2
+    assert names[0] == "GE-Proton9-20"
+}
+
+test "escaped quotes stay one string" {
+    let text = "\"k\" \"a \\\"b\\\" c\"\n"
+    let pairs = parse(text)
+    assert pairs.len() == 1
+    assert pairs[0].value == "a \"b\" c"
+}
+
+test "escape and unescape round trip" (seed: u64, mut random: std.Tape) {
+    let chars = ["a", "b", "\\", "\"", " ", "\t", "_"]
+    let s = ""
+    let count = random.pick(20)
+    let i: u64 = 0
+    while i < count {
+        s.push(chars[random.pick(chars.len())])
+        i += 1
+    }
+    assert unescape(escape(s)) == s
+}
+
+test "quoted line splits raw values" {
+    let line = "\"name\"\t\t\"GE-Proton\\\"9\""
+    let parts = quoted_line(line)
+    assert parts.len() == 2
+    assert parts[0] == "name"
+    assert parts[1] == "GE-Proton\\\"9"
+}

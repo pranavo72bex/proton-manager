@@ -1,0 +1,78 @@
+namespace proton.core.paths
+
+test "normalize folds dots and slashes" {
+    assert normalize("/home/u//.steam/./steam/") == "/home/u/.steam/steam"
+    assert normalize("/home/u/../v/steam") == "/home/v/steam"
+    assert normalize("a/b/../c") == "a/c"
+    assert normalize("/") == "/"
+}
+
+test "join and parent" {
+    assert join("/home/u", ".config/lutris") == "/home/u/.config/lutris"
+    assert join("/home/u", "/abs/path") == "/abs/path"
+    assert parent("/home/u/.steam/steam/config.vdf") == "/home/u/.steam/steam"
+    assert parent("/") == "/"
+    assert basename("/home/u/.steam/steam/") == "steam"
+}
+
+test "is_under checks path boundaries" {
+    assert is_under("/home/u/.steam/steam", "/home/u/.steam")
+    assert !is_under("/home/u/.steam2/steam", "/home/u/.steam")
+    assert is_under("/home/u", "/home/u")
+}
+
+test "packaging badges come from the install folder" {
+    assert packaging_for("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam") == .Flatpak
+    assert packaging_for("/home/u/snap/steam/common/.local/share/Steam") == .Snap
+    assert packaging_for("/home/u/.local/share/Steam") == .Native
+}
+
+test "candidate list covers native, flatpak, snap and additional launchers" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/.local/share/Steam")?
+        std.sys.Fs.make_dir_all("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam")?
+        std.sys.Fs.make_dir_all("/home/u/snap/steam/common/.steam/root")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/lutris")?
+        std.sys.Fs.make_dir_all("/home/u/.var/app/net.lutris.Lutris/data/lutris")?
+        std.sys.Fs.make_dir_all("/home/u/.config/heroic")?
+        std.sys.Fs.make_dir_all("/home/u/.var/app/com.heroicgameslauncher.hgl/config/heroic")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/bottles")?
+        std.sys.Fs.make_dir_all("/home/u/.var/app/com.usebottles.bottles/data/bottles")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/winezgui")?
+        std.sys.Fs.make_dir_all("/home/u/.config/proton-autogen")?
+        let list = candidates("/home/u")
+        assert list.len() == 11
+        let flatpak: u64 = 0
+        let snap: u64 = 0
+        for l in list.view_of() {
+            if l.packaging == .Flatpak { flatpak += 1 }
+            if l.packaging == .Snap { snap += 1 }
+        }
+        assert flatpak == 4
+        assert snap == 1
+    }
+}
+
+test "canonicalize resolves a symlink and survives a broken one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/steam")?
+        std.sys.Fs.symlink("/home/u/steam", "/home/u/link")?
+        std.sys.Fs.symlink("/home/u/missing", "/home/u/broken")?
+        assert canonicalize("/home/u/link") == "/home/u/steam"
+        assert canonicalize("/home/u/broken") == "/home/u/broken"
+        assert canonicalize("/home/u/a/../steam") == "/home/u/steam"
+    }
+}
+
+test "normalize is idempotent" (seed: u64, mut random: std.Tape) {
+    let names = ["home", "steam", "..", ".", "x", ""]
+    let raw = ""
+    let parts = random.pick(8) + 1
+    let i: u64 = 0
+    while i < parts {
+        raw.push("/")
+        raw.push(names[random.pick(names.len())])
+        i += 1
+    }
+    assert normalize(normalize(raw)) == normalize(raw)
+}

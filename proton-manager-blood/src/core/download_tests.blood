@@ -1,0 +1,37 @@
+namespace proton.core.download
+
+test "fresh download starts from zero" {
+    assert plan_resume(0, 1000, true, true) == .Start
+}
+
+test "complete file is not downloaded again" {
+    assert plan_resume(1000, 1000, true, true) == .Complete
+}
+
+test "partial file resumes only with a strong etag and ranges" {
+    assert plan_resume(400, 1000, true, true) == .Resume(400)
+    assert plan_resume(400, 1000, false, true) == .Restart
+    assert plan_resume(400, 1000, true, false) == .Restart
+    assert plan_resume(1200, 1000, true, true) == .Restart
+    assert plan_resume(400, 0, true, true) == .Resume(400)
+}
+
+test "percent is clamped" {
+    assert percent(0, 100) == 0
+    assert percent(50, 100) == 50
+    assert percent(150, 100) == 100
+    assert percent(50, 0) == 0
+}
+
+test "resume decision is stable for any total" (seed: u64, mut random: std.Tape) {
+    let total = random.pick(100000) + 1
+    let have = random.pick(total + 1)
+    let decision = plan_resume(have, total, true, true)
+    if have == 0 {
+        assert decision == .Start
+    } else if have == total {
+        assert decision == .Complete
+    } else {
+        assert decision == .Resume(have)
+    }
+}

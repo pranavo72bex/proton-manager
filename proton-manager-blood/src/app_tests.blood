@@ -1,0 +1,37 @@
+namespace proton.app
+
+fn acf(id: str, name: str, dir: str) -> str {
+    "\"AppState\"\n{\n\t\"appid\"\t\t\"$id\"\n\t\"name\"\t\t\"$name\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"$dir\"\n}\n"
+}
+
+test "bootstrap builds state from a steam folder in memory" {
+    provide { std.sys.MemFs } {
+        let root = "/home/u/.local/share/Steam"
+        std.sys.Fs.make_dir_all("$root/steamapps/common/Portal")?
+        std.sys.Fs.make_dir_all("$root/config")?
+        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
+        std.sys.Fs.write("$root/steamapps/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n\t}\n}\n"))?
+        std.sys.Fs.write("$root/config/config.vdf", std.bytes.of_str("\"Config\"\n{\n\t\"CompatToolMapping\"\n\t{\n\t\t\"400\"\n\t\t{\n\t\t\t\"name\"\t\t\"GE-Proton9-20\"\n\t\t}\n\t}\n}\n"))?
+        std.sys.Fs.write("$root/steamapps/appmanifest_400.acf", std.bytes.of_str(acf("400", "Portal", "Portal")))?
+        let s = bootstrap("/home/u", [])
+        assert s.launchers.len() == 1
+        assert s.games.len() == 1
+        assert s.games[0].name == "Portal"
+        assert s.games[0].runner == .Some("GE-Proton9-20")
+        let ge_installed = false
+        let ge_available = false
+        for tool in s.tools.view_of() {
+            if tool.version == "GE-Proton9-20" && tool.installed { ge_installed = true }
+            if tool.version == "GE-Proton9-19" && !tool.installed { ge_available = true }
+        }
+        assert ge_installed
+        assert ge_available
+    }
+}
+
+test "catalog names become safe folders" {
+    for tool in catalog().view_of() {
+        assert !tool.folder.is_empty()
+        assert !tool.folder.contains("/")
+    }
+}

@@ -1,0 +1,27 @@
+namespace proton.msg
+
+/// Every user action and background result delivered to the state reducer.
+@derive(Eq)
+pub enum Msg {
+    PickFilter(i64)
+    PickTab(u64)
+    Query(str)
+    AddTarget
+    CloseModal
+    TargetName(str)
+    TargetPath(str)
+    SaveTarget
+    SwitchRunner(u64)
+    InstallTool(u64)
+    RemoveTool(u64)
+    VerifyTool(u64)
+    CancelDownload(u64)
+    RetryDownload(u64)
+    OpenDownloads
+    DismissBanner
+    Refresh
+    EditGame { game_index: u64, new_runner: Option<str>, new_launch_options: Option<str> }
+    BackupPrefix { game_index: u64 }
+    ResetPrefix { game_index: u64 }
+    RemoveLeftover { path: str }
+}

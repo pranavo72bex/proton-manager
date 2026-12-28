@@ -1,0 +1,18 @@
+namespace proton_manager
+
+pub fn greet() -> str {
+    "hello from proton_manager\n"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            let s = proton.app.bootstrap(proton.app.home_dir(), [])
+            ui.app.run("Proton Manager", 1060.0, 680.0, s, proton.ui.draw, proton.ui.update)
+        }
+    }
+}
+
+test "greets" {
+    assert greet() == "hello from proton_manager\n"
+}

@@ -1,0 +1,54 @@
+namespace proton.core.settings
+
+test "settings path follows XDG_CONFIG_HOME or home" {
+    assert path_in("/home/u", "") == "/home/u/.config/proton-manager/settings.json"
+    assert path_in("/home/u", "/x/cfg") == "/x/cfg/proton-manager/settings.json"
+}
+
+test "missing settings give defaults without a problem" {
+    provide { std.sys.MemFs } {
+        let (s, problem) = load("/home/u/.config/proton-manager/settings.json")
+        assert problem == ""
+        assert s.theme == "system"
+        assert s.check_updates_on_start
+        assert !s.auto_update
+        assert s.custom_folders.len() == 0
+    }
+}
+
+test "settings save atomically and load again" {
+    provide { std.sys.MemFs } {
+        let path = "/home/u/.config/proton-manager/settings.json"
+        let s = default_settings()
+        s.theme = "dark"
+        s.language = .Some("de")
+        s.show_previews = true
+        s.custom_folders.push("/opt/games")
+        save(path, s)?
+        let (back, problem) = load(path)
+        assert problem == ""
+        assert back.theme == "dark"
+        assert back.language == .Some("de")
+        assert back.show_previews
+        assert back.custom_folders.len() == 1
+        assert back.custom_folders[0] == "/opt/games"
+    }
+}
+
+test "damaged settings are backed up and reported" {
+    provide { std.sys.MemFs } {
+        let path = "/home/u/.config/proton-manager/settings.json"
+        std.sys.Fs.make_dir_all("/home/u/.config/proton-manager")?
+        std.sys.Fs.write(path, std.bytes.of_str("{\"theme\": "))?
+        let (s, problem) = load(path)
+        assert s.theme == "system"
+        assert problem.contains(".damaged")
+        assert std.sys.Fs.read_text("${path}.damaged")? == "{\"theme\": "
+        // Saving the defaults replaces the broken file and keeps the copy.
+        save(path, s)?
+        let (again, problem2) = load(path)
+        assert problem2 == ""
+        assert again.theme == "system"
+        assert std.sys.Fs.read_text("${path}.damaged")? == "{\"theme\": "
+    }
+}

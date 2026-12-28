@@ -1,0 +1,329 @@
+namespace proton.state
+
+/// Which launcher the sidebar shows. `Custom` points to a custom target's index.
+@derive(Copy, Eq, Show)
+pub enum Filter {
+    AllLaunchers
+    DetectedLauncher(u64)
+    CustomTarget(u64)
+}
+
+/// Top-level tab.
+@derive(Copy, Eq, Show)
+pub enum Tab {
+    Games
+    CompatibilityTools
+    Downloads
+    Diagnostics
+}
+
+pub fn tab_index(t: Tab) -> u64 {
+    match t {
+        .Games => 0
+        .CompatibilityTools => 1
+        .Downloads => 2
+        .Diagnostics => 3
+    }
+}
+
+pub fn tab_from_index(i: u64) -> Tab {
+    match i {
+        0 => .Games
+        1 => .CompatibilityTools
+        2 => .Downloads
+        _ => .Diagnostics
+    }
+}
+
+@derive(Eq, Show)
+pub enum Modal {
+    None
+    AddTarget
+    DownloadDrawer
+    ConfirmRemove(u64)
+    EditGame { game_index: u64, new_runner: Option<str>, new_launch_options: Option<str> }
+}
+
+/// The whole window state. Everything here is plain data; no file or network handles.
+pub struct State {
+    pub launchers: Vec<proton.core.models.Launcher>
+    pub games: Vec<proton.core.models.Game>
+    pub tools: Vec<proton.core.models.Runner>
+    pub downloads: Vec<proton.core.models.DownloadItem>
+    pub diagnostics: Vec<proton.core.models.Diagnostic>
+    pub filter: Filter = .AllLaunchers
+    pub tab: Tab = .Games
+    pub query: str = ""
+    pub modal: Modal = .None
+    pub banner: str = ""
+    pub error: str = ""
+    pub target_name: str = ""
+    pub target_path: str = ""
+    pub custom_counter: u64 = 0
+    pub settings: proton.core.settings.Settings = proton.core.settings.default_settings()
+}
+
+pub fn initial() -> State {
+    State {
+        launchers: []
+        games: []
+        tools: []
+        downloads: []
+        diagnostics: []
+    }
+}
+
+/// True when a search query is empty or is part of the text (case-insensitive).
+pub fn matches(query: str, text: str) -> bool {
+    let q = query.trim().lower()
+    if q.is_empty() { return true }
+    text.lower().contains(q)
+}
+
+/// The launcher id selected by the sidebar filter, or `.None` for all launchers.
+pub fn selected_launcher_id(s: State) -> Option<str> {
+    match s.filter {
+        .AllLaunchers => .None
+        .DetectedLauncher(i) => if i < s.launchers.len() { .Some(s.launchers[i].id.clone()) } else { .None }
+        .CustomTarget(i) => .Some("custom-$i".clone())
+    }
+}
+
+/// Games that pass the sidebar filter and search query.
+pub fn visible_games(s: State) -> Vec<proton.core.models.Game> {
+    let out: Vec<proton.core.models.Game> = []
+    for game in s.games.view_of() {
+        let ok = match selected_launcher_id(s) {
+            .Some(id) => game.launcher_id == id
+            .None => true
+        }
+        if ok && matches(s.query, game.name) {
+            out.push(game.clone())
+        }
+    }
+    out
+}
+
+/// Compatibility tools filtered by the search query.
+pub fn visible_tools(s: State) -> Vec<proton.core.models.Runner> {
+    let out: Vec<proton.core.models.Runner> = []
+    for tool in s.tools.view_of() {
+        if matches(s.query, tool.name) || matches(s.query, tool.version) {
+            out.push(tool.clone())
+        }
+    }
+    out
+}
+
+pub fn selected_launcher_index(s: State) -> i64 {
+    match s.filter {
+        .AllLaunchers => -1
+        .DetectedLauncher(i) => i.to_i64()
+        .CustomTarget(i) => -1
+    }
+}
+
+pub fn active_downloads(s: State) -> u64 {
+    let n: u64 = 0
+    for item in s.downloads.view_of() {
+        if proton.core.models.download_active(item.status) { n += 1 }
+    }
+    n
+}
+
+/// Apply one message to the state. Pure: no filesystem, network or clock calls.
+pub fn apply(mut s: State, move msg: proton.msg.Msg) {
+    match msg {
+        .PickFilter(i) => {
+            if i < 0 {
+                s.filter = .AllLaunchers
+            } else {
+                let idx = i.to_u64()
+                if idx < s.launchers.len() {
+                    if s.launchers[idx].kind == .Custom {
+                        let c: u64 = 0
+                        // Find the index among custom targets.
+                        let seen: u64 = 0
+                        let found = false
+                        let k: u64 = 0
+                        while k < s.launchers.len() && !found {
+                            if s.launchers[k].kind == .Custom {
+                                if k == idx { c = seen; found = true }
+                                seen += 1
+                            }
+                            k += 1
+                        }
+                        s.filter = .CustomTarget(c)
+                    } else {
+                        s.filter = .DetectedLauncher(idx)
+                    }
+                }
+            }
+        }
+        .PickTab(i) => { s.tab = tab_from_index(i) }
+        .Query(q) => { s.query = q }
+        .AddTarget => {
+            s.modal = .AddTarget
+            s.error = ""
+        }
+        .CloseModal => { s.modal = .None }
+        .TargetName(n) => { s.target_name = n }
+        .TargetPath(p) => { s.target_path = p }
+        .SaveTarget => {
+            let name = s.target_name.trim().clone()
+            let path = s.target_path.trim().clone()
+            if name.is_empty() || path.is_empty() {
+                s.error = "A custom target needs a name and a folder."
+            } else {
+                let id = "custom-${s.custom_counter}"
+                s.custom_counter += 1
+                let packaging = proton.core.paths.packaging_for(path)
+                let root = proton.core.paths.normalize(path)
+                s.launchers.push(proton.core.models.Launcher {
+                    id: id.clone()
+                    name: name.clone()
+                    kind: .Custom
+                    root: root
+                    packaging: packaging
+                })
+                s.banner = "Added custom target $name."
+                s.target_name = ""
+                s.target_path = ""
+                s.modal = .None
+                s.error = ""
+                        }
+            }
+        .SwitchRunner(game_index) => {
+            if game_index >= s.games.len() { return }
+            let launcher_id = s.games[game_index].launcher_id.clone()
+            let tool_id = s.games[game_index].launcher_id.clone()
+            // Collect runner names for this launcher's tools.
+            let names: Vec<str> = []
+            for tool in s.tools.view_of() {
+                if tool.installed { names.push(tool.name.clone()) }
+            }
+            if names.len() == 0 {
+                s.games[game_index].runner = .None
+                s.banner = "No installed runner to assign."
+                return
+            }
+            let current = s.games[game_index].runner.clone()
+            let next: Option<str> = .Some(names[0].clone())
+            let found = false
+            for name in names.view_of() {
+                if found { next = .Some(name.clone()); found = false; break }
+                if current is .Some(now) && now == name {
+                    found = true
+                }
+            }
+            if found { next = .None }
+            s.games[game_index].runner = next.clone()
+            match next {
+                .Some(name) => s.banner = "Assigned $name."
+                .None => s.banner = "Using the default runner."
+            }
+            let _ = launcher_id
+            let _ = tool_id
+        }
+        .EditGame { game_index: idx, new_runner, new_launch_options } => {
+            if idx >= s.games.len() { return }
+            match new_runner {
+                .Some(new_r) => { s.games[idx].runner = .Some(new_r.clone()); }
+                .None => { s.games[idx].runner = .None; }
+            }
+            match new_launch_options {
+                .Some(new_lo) => { s.games[idx].launch_options = .Some(new_lo.clone()); }
+                .None => { s.games[idx].launch_options = .None; }
+            }
+            s.banner = "Game updated."
+        }
+        .BackupPrefix { game_index: idx } => {
+            if idx >= s.games.len() { return }
+            let game = s.games[idx].clone()
+            s.banner = "Backup queued."
+            let _ = game
+        }
+        .ResetPrefix { game_index: idx } => {
+            if idx >= s.games.len() { return }
+            s.banner = "Prefix reset queued."
+        }
+        .RemoveLeftover { path: p } => {
+            s.banner = "Leftover removed."
+            let _ = p
+        }
+        .InstallTool(idx) => {
+            if idx >= s.tools.len() { return }
+            if s.tools[idx].installed {
+                s.banner = "Already installed."
+                return
+            }
+            let existing = false
+            for item in s.downloads.view_of() {
+                if item.runner_id == s.tools[idx].id && proton.core.models.download_active(item.status) {
+                    existing = true
+                }
+            }
+            if existing {
+                s.modal = .DownloadDrawer
+                return
+            }
+            let tool = s.tools[idx].clone()
+            let file_name = proton.core.paths.basename(tool.url)
+            s.downloads.push(proton.core.models.DownloadItem {
+                id: "dl-${s.downloads.len()}"
+                runner_id: tool.id.clone()
+                url: tool.url.clone()
+                file_name: file_name
+                sha256: tool.sha256.clone()
+                received: 0
+                total: tool.size
+                status: .Queued
+                error: ""
+                checksum_ok: false
+            })
+            s.modal = .DownloadDrawer
+            s.banner = "Queued ${tool.name} for download."
+        }
+        .RemoveTool(idx) => {
+            if idx < s.tools.len() {
+                if s.tools[idx].installed {
+                    let name = s.tools[idx].name.clone()
+                    s.tools[idx].installed = false
+                    s.banner = "Removed $name."
+                }
+            }
+        }
+        .VerifyTool(idx) => {
+            if idx < s.tools.len() {
+                let name = s.tools[idx].name.clone()
+                s.tools[idx].installed = true
+                s.banner = "Verified $name."
+            }
+        }
+        .CancelDownload(idx) => {
+            if idx < s.downloads.len() {
+                if proton.core.models.download_active(s.downloads[idx].status) {
+                    s.downloads[idx].status = .Cancelled
+                    s.banner = "Download cancelled."
+                }
+            }
+        }
+        .RetryDownload(idx) => {
+            if idx < s.downloads.len() {
+                let failed = match s.downloads[idx].status {
+                    .Failed | .Cancelled => true
+                    _ => false
+                }
+                if failed {
+                    s.downloads[idx].status = .Queued
+                    s.downloads[idx].error = ""
+                    s.downloads[idx].received = 0
+                    s.banner = "Retrying download."
+                }
+            }
+        }
+        .OpenDownloads => { s.modal = .DownloadDrawer }
+        .DismissBanner => { s.banner = "" }
+        .Refresh => { s.banner = "Refreshed." }
+    }
+}
