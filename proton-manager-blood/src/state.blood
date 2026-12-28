@@ -75,6 +75,11 @@ pub struct State {
     pub releases: Vec<proton.core.feeds.Entry> = []
     /// Jobs that the window loop has yet to hand to its tasks.
     pub outbox: Vec<proton.jobs.Job> = []
+    pub backups: Vec<proton.core.cleanup.Backup> = []
+    /// True while a cleanup job runs. Only one may run at a time.
+    pub tidying: bool = false
+    /// The path whose delete button was clicked once. The second click acts.
+    pub confirming: str = ""
 }
 
 pub fn initial() -> State {
@@ -149,12 +154,31 @@ fn item_index(s: State, id: str) -> Option<u64> {
     .None
 }
 
+/// Asks for a second click, and is true once that came.
+fn confirmed(mut s: State, key: str) -> bool {
+    let sure = s.confirming == key
+    s.confirming = if sure { "" } else { key.clone() }
+    sure
+}
+
+fn start_tidy(mut s: State, move job: proton.jobs.Job) {
+    s.tidying = true
+    s.confirming = ""
+    s.outbox.push(job)
+}
+
 fn receive(mut s: State, move report: proton.jobs.Report) {
     match report {
         .Loaded { world } => {
             let offered: Vec<proton.core.models.Runner> = []
             for tool in s.tools { if !tool.installed { offered.push(tool.clone()) } }
+            // The open dialog knows its game by position. Close it if another game is there now.
+            if s.modal is .EditGame { game_index, .. } {
+                let same = game_index < s.games.len() && game_index < world.games.len() && s.games[game_index].app_id == world.games[game_index].app_id && s.games[game_index].launcher_id == world.games[game_index].launcher_id
+                if !same { s.modal = .None }
+            }
             s.launchers = world.launchers.clone()
+            s.backups = world.backups.clone()
             s.games = world.games.clone()
             s.diagnostics = world.diagnostics.clone()
             s.tools = world.tools.clone()
@@ -190,6 +214,10 @@ fn receive(mut s: State, move report: proton.jobs.Report) {
             s.outbox.push(.Load)
         }
         .Note { text } => { s.banner = text.clone() }
+        .Tidied { text, why } => {
+            s.tidying = false
+            s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t("cleanup_failed")}: $why" }
+        }
     }
 }
 
@@ -284,7 +312,10 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) {
             s.modal = .AddTarget
             s.error = ""
         }
-        .CloseModal => { s.modal = .None }
+        .CloseModal => {
+            s.modal = .None
+            s.confirming = ""
+        }
         .TargetName(n) => { s.target_name = n }
         .TargetPath(p) => { s.target_path = p }
         .SaveTarget => {
@@ -344,19 +375,37 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) {
             s.banner = proton.i18n.t("game_updated")
             edit(mut s, idx, [.Tool { app_id: app_id, tool: new_runner.clone() }, .LaunchOptions { app_id: app_id, value: new_launch_options.clone() }])
         }
-        .BackupPrefix { game_index: idx } => {
+        .OpenGame(idx) => {
             if idx >= s.games.len() { return }
+            s.confirming = ""
+            s.modal = .EditGame { game_index: idx, new_runner: s.games[idx].runner.clone(), new_launch_options: s.games[idx].launch_options.clone() }
+        }
+        .BackupPrefix { game_index: idx } => {
+            if idx >= s.games.len() || s.tidying { return }
             let game = s.games[idx].clone()
-            s.banner = proton.i18n.t("backup_queued")
-            let _ = game
+            start_tidy(mut s, .BackUp { app_id: game.app_id, launcher_id: game.launcher_id.clone() })
         }
         .ResetPrefix { game_index: idx } => {
-            if idx >= s.games.len() { return }
-            s.banner = proton.i18n.t("prefix_reset_queued")
+            if idx >= s.games.len() || s.tidying { return }
+            let game = s.games[idx].clone()
+            if !confirmed(mut s, game.prefix) { return }
+            start_tidy(mut s, .Reset { app_id: game.app_id, launcher_id: game.launcher_id.clone() })
         }
-        .RemoveLeftover { path: p } => {
-            s.banner = proton.i18n.t("leftover_removed")
-            let _ = p
+        .RestoreBackup { game_index: idx, path } => {
+            if idx >= s.games.len() || s.tidying { return }
+            let game = s.games[idx].clone()
+            if !confirmed(mut s, path) { return }
+            start_tidy(mut s, .Restore { app_id: game.app_id, launcher_id: game.launcher_id.clone(), backup: path.clone() })
+        }
+        .DeleteBackup { path } => {
+            if s.tidying || !confirmed(mut s, path) { return }
+            start_tidy(mut s, .DeleteBackup { path: path.clone() })
+        }
+        .RemoveLeftover { path } => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            if !confirmed(mut s, path) { return }
+            start_tidy(mut s, .RemoveLeftover { root: launcher.root.clone(), path: path.clone() })
         }
         .InstallTool(idx) => {
             if idx >= s.tools.len() { return }

@@ -108,3 +108,32 @@ test "a finished download is marked and the launchers are read again" {
     assert s.banner == "no space"
     assert s.outbox[s.outbox.len() - 1] is .Load
 }
+
+test "a prefix reset needs two clicks and runs once" {
+    let s = sample()
+    apply(mut s, .OpenGame(0))
+    assert s.modal is .EditGame { .. }
+    apply(mut s, .ResetPrefix { game_index: 0 })
+    assert s.outbox.is_empty()
+    assert s.confirming == "/p"
+    apply(mut s, .Tick)
+    assert s.confirming == "/p"
+    apply(mut s, .ResetPrefix { game_index: 0 })
+    assert s.outbox.len() == 1
+    assert s.tidying
+    apply(mut s, .ResetPrefix { game_index: 0 })
+    apply(mut s, .BackupPrefix { game_index: 0 })
+    assert s.outbox.len() == 1
+    apply(mut s, .Report(.Tidied { text: "", why: "disk full" }))
+    assert !s.tidying
+    assert s.banner.contains("disk full")
+}
+
+test "closing the dialog forgets the first click" {
+    let s = sample()
+    apply(mut s, .OpenGame(0))
+    apply(mut s, .ResetPrefix { game_index: 0 })
+    apply(mut s, .CloseModal)
+    apply(mut s, .ResetPrefix { game_index: 0 })
+    assert s.outbox.is_empty()
+}

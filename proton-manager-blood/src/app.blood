@@ -10,6 +10,7 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
     s.games = world.games.clone()
     s.tools = world.tools.clone()
     s.diagnostics = world.diagnostics.clone()
+    s.backups = world.backups.clone()
     if !problem.is_empty() {
         s.banner = problem
     } else if s.launchers.is_empty() {

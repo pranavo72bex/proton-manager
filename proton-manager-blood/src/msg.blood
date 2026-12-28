@@ -25,5 +25,8 @@ pub enum Msg {
     EditGame { game_index: u64, new_runner: Option<str>, new_launch_options: Option<str> }
     BackupPrefix { game_index: u64 }
     ResetPrefix { game_index: u64 }
+    OpenGame(u64)
+    RestoreBackup { game_index: u64, path: str }
+    DeleteBackup { path: str }
     RemoveLeftover { path: str }
 }

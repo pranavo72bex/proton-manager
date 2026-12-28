@@ -362,6 +362,7 @@ fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
                         v.text_box("game-runner-${idx}", runner_text, .Fixed { pt: 180.0 }, .Hug, runner_style)
                         let bs = button_style(mut v, false)
                         v.button_styled("game-switch-${idx}", proton.i18n.t("change_version"), bs, proton.msg.Msg.SwitchRunner(idx))
+                        v.button_styled("game-edit-${idx}", proton.i18n.t("edit_game"), bs, proton.msg.Msg.OpenGame(idx))
                     }
                 }
             }
@@ -502,6 +503,30 @@ fn draw_view_all(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
 
 fn draw_view_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     draw_diagnostics(s, mut v)
+    draw_backups(s, mut v)
+}
+
+fn draw_backups(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+    if s.backups.is_empty() { return }
+    let small = small_text_style(mut v, muted_color())
+    let plain = plain_text_style(mut v, text_color())
+    v.col("backups", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: panel_style(mut v) }) {
+        mut v => {
+            v.text("backups-title", proton.i18n.t("backups"), strong_style(mut v, text_color()))
+            v.text("backups-hint", proton.i18n.t("backups_hint"), small)
+            let i: u64 = 0
+            for backup in s.backups {
+                v.row("backup-row-${i}", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: row_style(mut v) }) {
+                    mut v => {
+                        v.text_box("backup-name-${i}", backup.name.clone(), .Fill, .Hug, plain)
+                        v.text_box("backup-time-${i}", "${backup.time}  ${size_text(backup.size)}", .Fixed { pt: 240.0 }, .Hug, small)
+                        sure_button(s, mut v, "backup-delete-${i}", proton.i18n.t("delete"), proton.i18n.t("delete_saves"), backup.path, .DeleteBackup { path: backup.path.clone() })
+                    }
+                }
+                i += 1
+            }
+        }
+    }
 }
 
 fn draw_view_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
@@ -615,35 +640,51 @@ fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) 
     }
 }
 
-fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, game_index: u64, new_runner: Option<str>, new_launch_options: Option<str>) {
-    let runner_val = new_runner.clone();
-    let options_val = new_launch_options.clone();
+/// A button that needs two clicks. It is only a text while a cleanup job runs.
+fn sure_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, word: str, sure_word: str, path: str, move msg: proton.msg.Msg) {
+    if s.tidying {
+        v.text(key, "…", small_text_style(mut v, muted_color()))
+        return
+    }
+    let label = if s.confirming == path && !path.is_empty() { sure_word.clone() } else { word.clone() }
+    v.button_styled(key, label, button_style(mut v, false), msg)
+}
+
+fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, game_index: u64) {
+    if game_index >= s.games.len() { return }
+    let game = s.games[game_index].clone()
     let backdrop = backdrop_style(mut v)
     v.col("modal-backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop }) {
         mut v => {
             let ms = modal_style(mut v)
             v.col("edit-game-modal", ui.Box { w: .Fixed { pt: 460.0 }, h: .Hug, gap: 12.0, style: ms }) {
                 mut v => {
-                    let hs = strong_style(mut v, text_color())
-                    v.text("modal-title", proton.i18n.t("edit_game"), hs)
-                    if game_index < s.games.len() {
-                        let game = s.games[game_index].clone()
-                        let ts = plain_text_style(mut v, text_color())
-                        v.text("game-name", game.name.clone(), ts)
-                        v.button_styled("game-switch", proton.i18n.t("change_runner"), button_style(mut v, true), proton.msg.Msg.SwitchRunner(game_index))
+                    let small = small_text_style(mut v, muted_color())
+                    v.text("modal-title", proton.i18n.t("edit_game"), strong_style(mut v, text_color()))
+                    v.text("game-name", game.name.clone(), plain_text_style(mut v, text_color()))
+                    v.button_styled("game-switch", proton.i18n.t("change_runner"), button_style(mut v, true), proton.msg.Msg.SwitchRunner(game_index))
+                    v.text("saves-warning", proton.i18n.t("saves_warning"), small)
+                    v.row("prefix-actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) {
+                        mut v => {
+                            sure_button(s, mut v, "modal-backup", proton.i18n.t("back_up"), "", "", .BackupPrefix { game_index: game_index })
+                            sure_button(s, mut v, "modal-reset", proton.i18n.t("reset"), proton.i18n.t("delete_saves"), game.prefix, .ResetPrefix { game_index: game_index })
+                        }
+                    }
+                    let i: u64 = 0
+                    for backup in s.backups {
+                        if proton.core.cleanup.is_of(backup, game) {
+                            v.row("restore-row-${i}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+                                mut v => {
+                                    v.text_box("restore-text-${i}", "${backup.time}  ${size_text(backup.size)}", .Fill, .Hug, small)
+                                    sure_button(s, mut v, "restore-${i}", proton.i18n.t("backup_restore"), proton.i18n.t("backup_replaces"), backup.path, .RestoreBackup { game_index: game_index, path: backup.path.clone() })
+                                }
+                            }
+                        }
+                        i += 1
                     }
                     v.row("modal-actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) {
                         mut v => {
-                            let bs2 = button_style(mut v, false)
-                            let bs = button_style(mut v, true)
-                            v.button_styled("modal-cancel", proton.i18n.t("cancel"), bs2, proton.msg.Msg.CloseModal)
-                            v.button_styled("modal-save", proton.i18n.t("save"), bs, proton.msg.Msg.EditGame {
-                                game_index: game_index,
-                                new_runner: runner_val,
-                                new_launch_options: options_val,
-                            })
-                            v.button_styled("modal-backup", proton.i18n.t("backup_prefix"), bs2, proton.msg.Msg.BackupPrefix { game_index: game_index })
-                            v.button_styled("modal-reset", proton.i18n.t("reset_prefix"), bs, proton.msg.Msg.ResetPrefix { game_index: game_index })
+                            v.button_styled("modal-cancel", proton.i18n.t("cancel"), button_style(mut v, false), proton.msg.Msg.CloseModal)
                         }
                     }
                 }
@@ -699,7 +740,7 @@ pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
             match s.modal {
                 .AddTarget => draw_add_target_modal(s, mut v)
                 .DownloadDrawer => draw_download_modal(s, mut v)
-                .EditGame { game_index, new_runner, new_launch_options } => draw_edit_game_modal(s, mut v, game_index, new_runner, new_launch_options)
+                .EditGame { game_index, .. } => draw_edit_game_modal(s, mut v, game_index)
                 .None => {}
                 .ConfirmRemove(_) => {}
             }

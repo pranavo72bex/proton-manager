@@ -9,6 +9,11 @@ pub enum Job {
     Edit { edits: Vec<proton.core.changes.Edit> }
     Verify { name: str, path: str }
     AddFolder { folder: str }
+    BackUp { app_id: u64, launcher_id: str }
+    Reset { app_id: u64, launcher_id: str }
+    Restore { app_id: u64, launcher_id: str, backup: str }
+    DeleteBackup { path: str }
+    RemoveLeftover { root: str, path: str }
 }
 
 /// Everything that was read from the launchers.
@@ -17,6 +22,7 @@ pub struct World {
     pub games: Vec<proton.core.models.Game>
     pub tools: Vec<proton.core.models.Runner>
     pub diagnostics: Vec<proton.core.models.Diagnostic>
+    pub backups: Vec<proton.core.cleanup.Backup>
 }
 
 /// What a background task tells the window.
@@ -27,6 +33,8 @@ pub enum Report {
     /// An empty `why` means that it worked.
     Finished { id: str, why: str, unverified: bool }
     Note { text: str }
+    /// The end of a cleanup job. An empty `why` means that it worked.
+    Tidied { text: str, why: str }
 }
 
 pub fn settings(dirs: proton.core.paths.Dirs) -> (proton.core.settings.Settings, str) needs { std.sys.Fs } {
@@ -43,6 +51,7 @@ pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher
         games: []
         tools: []
         diagnostics: []
+        backups: proton.core.cleanup.backups(proton.core.cleanup.backup_dir(dirs, data))
     }
     let launchers = world.launchers.clone()
     for launcher in launchers {
@@ -119,6 +128,58 @@ pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.cor
 }
 
 /// A job that reads or changes local files. Changes are followed by a fresh `Loaded`.
+fn refused(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+fn find_game(world: World, app_id: u64, launcher_id: str) -> proton.core.models.Game fails { proton.core.archive.Failure } {
+    for game in world.games {
+        if game.app_id == app_id && game.launcher_id == launcher_id { return game.clone() }
+    }
+    fail refused("the game was not found")
+}
+
+/// Runs one cleanup job and returns the text for the banner. All paths are read again here, not taken from the window.
+fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let world = load(dirs, [], data, config)
+    match job {
+        .BackUp { app_id, launcher_id } => {
+            let game = find_game(world, app_id, launcher_id)?
+            let path = proton.core.cleanup.back_up(game.name, game.prefix, proton.core.cleanup.backup_dir(dirs, data))?
+            "${proton.i18n.t("backup_saved")}: $path"
+        }
+        .Reset { app_id, launcher_id } => {
+            let game = find_game(world, app_id, launcher_id)?
+            if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
+            proton.core.cleanup.reset(game.prefix)?
+            proton.i18n.t("prefix_was_reset")
+        }
+        .Restore { app_id, launcher_id, backup } => {
+            let game = find_game(world, app_id, launcher_id)?
+            if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
+            for one in world.backups {
+                if one.path == backup && proton.core.cleanup.is_of(one, game) {
+                    proton.core.cleanup.restore(backup, game.prefix)?
+                    return proton.i18n.t("backup_restored")
+                }
+            }
+            fail refused("the backup was not found")
+        }
+        .DeleteBackup { path } => {
+            for one in world.backups {
+                if one.path == path {
+                    std.sys.Fs.remove(path) catch { _ => fail refused("the backup could not be deleted") }
+                    return proton.i18n.t("backup_deleted")
+                }
+            }
+            fail refused("the backup was not found")
+        }
+        .RemoveLeftover { root, path } => {
+            proton.core.cleanup.remove_leftover(root, path)?
+            proton.i18n.t("prefix_deleted")
+        }
+        _ => fail refused("not a cleanup job")
+    }
+}
+
 pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str = "") -> Vec<Report> needs { std.sys.Fs, std.sys.Process } {
     let out: Vec<Report> = []
     match job {
@@ -150,6 +211,14 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), changed)? } catch {
                 std.sys.IoError { path, .. } => out.push(.Note { text: "the settings could not be saved: $path" })
             }
+        }
+        .BackUp { .. } | .Reset { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } => {
+            let text = ""
+            let why = ""
+            try { text = tidy(job, dirs, data, config)? } catch {
+                e => { why = e.why.clone() }
+            }
+            out.push(.Tidied { text: text, why: why })
         }
         // Network jobs run on other tasks.
         .Releases { .. } | .Install { .. } => return out

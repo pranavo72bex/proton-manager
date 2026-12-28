@@ -1,0 +1,14 @@
+namespace proton.jobs
+
+test "a cleanup job for an unknown game changes nothing and says why" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        let out = files(.Reset { app_id: 1, launcher_id: "steam-0" }, dirs)
+        assert out.len() == 2
+        assert out[0] is .Tidied { .. }
+        match out[0] {
+            .Tidied { why, .. } => assert why == "the game was not found"
+            _ => assert false
+        }
+    }
+}

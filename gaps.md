@@ -1,241 +1,345 @@
-# START HERE: step-by-step guide to finish the Blood port
+# START HERE: how to finish the Blood port
 
-Written 2026-12-28. **Where this guide and the older checklists below disagree, trust this guide.** Many old boxes were ticked without working code. `[x]` = works and is tested, `[~]` = partly done, `[ ]` = not done.
+This guide is written for small AI models. Do **one task at a time**, from top to bottom.
+If this guide and the old notes at the bottom disagree, this guide is right.
 
-Goal: the Blood app does exactly what the Rust app does. Only the language changes: same screens, words, features and safety checks.
+**Goal:** the Blood app must do the same as the Rust app. Same screens, same words, same safety checks. Only the language changes.
 
-## A. Rules for every step
+- Rust code (the example to copy): `src/` and `core/src/lib.rs`
+- Blood code (the code you write): `proton-manager-blood/src/`
 
-1. The Rust code (`src/`, `core/src/lib.rs`) is the specification. It was restored on purpose and is untracked in git. **Do not delete it** until section F is done.
-2. Do one numbered step per session. Read only the files that step names.
-3. For each step: read the Rust code, write the Blood code, port the Rust tests from the bottom of that Rust file, run the gate, tick the box here.
-4. Never tick a box for a button that only shows a message. The work must really happen, and a test must prove it.
-5. Success messages are shown only after the job succeeded. Failures show the real reason.
-6. Do not add packages, commit, push or delete user files unless the user asks. Keep the user's uncommitted changes. Never run `git checkout`, `git restore`, `git stash` or `git clean` here.
-7. If a step fails three times, write what you tried under that step and stop.
+## 1. Rules
 
-### Commands
+1. Do only the first task that has an empty box `[ ]`. Then stop.
+2. Read the Rust code that the task names before you write Blood code.
+3. Do not guess Blood functions. Look them up (see part 2).
+4. Do not delete or change the Rust code. Git has no copy of it.
+5. Do not run `git checkout`, `git restore`, `git stash`, `git reset`, `git clean`, `git commit` or `git push`.
+6. Do not install programs or packages. Ask the user.
+7. Do not make a button that only shows a message. It must do the real work.
+8. Do not use the user's real games or home folder for tests.
+9. Tick a box `[x]` only when every line under "Done when" is true.
+10. If you fail three times, write the error under the task and stop.
 
-Run from `proton-manager-blood/`:
+## 2. Commands
+
+First run this, every time:
 
 ```sh
+cd /home/pranav/proton-manager/proton-manager-blood
 export PATH="$HOME/.blood/bin:$PATH"
-blood test -k cleanup 2>&1 | tail -n 30   # fast: only tests whose name matches
-blood test  2>&1 | tail -n 30             # the gate: all four must pass
-blood check 2>&1 | tail -n 30
-blood lint  2>&1 | tail -n 30
-blood build 2>&1 | tail -n 30
 ```
 
-Look up an API before using it; do not guess: `blood show SYMBOL`, `blood guide TOPIC`, or search `~/.blood/default/share/skill/std.sig` (standard library) and `pkg.sig` (ui, http, tar). Read `~/.blood/default/share/skill/SKILL.md` once per session.
+| When | Command | Good result |
+|---|---|---|
+| After every file you change (about 1 minute) | `blood check 2>&1 \| tail -n 30` | `ok: check` |
+| To run a few tests | `blood test -k "part of the test name" 2>&1 \| tail -n 30` | `failed=0` and `picked` is not 0 |
+| At the end of a task (a few minutes) | `blood test 2>&1 \| tail -n 30` | `failed=0 refused=0` |
+| At the end of a task | `blood lint 2>&1 \| grep -E "warning\|error"` | No new lines. 4 old warnings are known (task 1) |
+| At the end of a task | `blood build 2>&1 \| tail -n 5` | `ok: built` |
 
-### Blood syntax that caused errors here
+To look something up:
 
-- There is no `use`. Write full paths: `proton.core.paths.join(a, b)`.
-- One statement per line. No `;` needed. There is no struct update syntax.
-- Clone a value before storing it in a struct, list or variable that outlives it: `name.clone()`. Also `(option ?? "").clone()`.
-- A closure that captures values cannot be kept in `let`. Pass it inline.
-- Early exit: `x ?? return`, `x ?? continue`, `x ?? break`. Pattern test: `value is .Some(v)`.
-- `catch { e => ... }` must cover every failure. `Vec.insert` can fail: end it with `?? ()`.
-- File access needs `needs { std.sys.Fs }` on the function and on every caller. `src/state.blood` must stay pure: it only pushes jobs to `s.outbox`.
-- A new enum case must be handled in every `match` on that enum. `blood check` lists the places.
-- `MemFs` in tests has no file modes or real links. Use `std.r#test.TempDir` with `std.sys.Host` for those; copy the pattern in `src/core/cleanup_tests.blood`.
-- `Fs.list` silently skips names that are not UTF-8. Use `list_lossless` before deleting or packing a folder.
+```sh
+blood show std.sys.Fs.remove                              # one function
+grep -n "fn std.sys.Fs" ~/.blood/default/share/skill/std.sig   # standard library
+grep -n "fn ui.View" ~/.blood/default/share/skill/pkg.sig      # window library
+```
 
-### How the app is wired
+## 3. How a button works
+
+Every button goes through the same 6 files. **The "Reset" button already works. Copy how it is done.**
+Search for the word in the last column to find each part.
+
+| Step | File in `proton-manager-blood/src/` | What to add | Search for |
+|---|---|---|---|
+| 1 | `core/cleanup.blood` | The function that does the work | `pub fn reset` |
+| 2 | `jobs.blood` | A line in `enum Job`, and code that runs it | `.Reset` |
+| 3 | `msg.blood` | A line in `enum Msg` | `ResetPrefix` |
+| 4 | `state.blood` | Code in `apply` that sends the job; code in `receive` that reads the result | `.ResetPrefix` and `.Tidied` |
+| 5 | `ui.blood` | The button | `modal-reset` |
+| 6 | `i18n.blood` | The words, copied exactly from `locales/en.json` | `"reset"` |
+
+Then add tests: `state_tests.blood` (search for `two clicks`) and `jobs_tests.blood`.
+
+Three things to remember:
+
+- `state.blood` must never read or write files. It only does `s.outbox.push(...)`. The work is done in `jobs.blood`.
+- A job that uses the internet must also be added in `app.blood`: in `dispatch` and in `net_task`. Search for `.Releases` to see how.
+- Show "it worked" only after the job has finished.
+
+## 4. Blood errors and how to fix them
+
+| Problem | Fix |
+|---|---|
+| You want to write `use` or `import` | Blood has none. Write the full name: `proton.core.paths.join(a, b)` |
+| "moved", "borrowed" or "escapes" error | Add `.clone()` to the value: `name.clone()`, `(x ?? "").clone()` |
+| A function that uses files is refused | Add `needs { std.sys.Fs }` to it and to every function that calls it |
+| A function that can fail is refused | Add `fails { proton.core.archive.Failure }` and put `?` after the call |
+| `match` does not cover a case | You added a line to an `enum`. Add that case to the `match` in the error |
+| A missing field error | You added a field to a `struct`. Add it where the struct is built, or give it a default: `pub x: bool = false` |
+| `Vec.insert` can fail | Write `list.insert(...) ?? ()` |
+| A closure cannot be stored | Write the closure directly inside the call |
+| Two statements on one line | Put each on its own line |
+
+Tests with pretend files start with `provide { std.sys.MemFs, std.sys.Process.Test } {`. They have no real links or file modes. If you need those, copy the first lines of the round trip test in `core/cleanup_tests.blood`.
+
+## 5. What is done
+
+- [x] Finds launchers, games and tools. Reads Steam, Lutris, Heroic, Bottles and the others
+- [x] Downloads, checks, installs and removes versions
+- [x] Changes the version and launch options of a game
+- [x] The command line (`cli.blood`), except the user's own catalog (task 7)
+- [x] Back up, reset, restore and delete backup, from the core to the buttons. The game list has an "Edit Game" button that opens the dialog
+- [x] Removing a leftover prefix: core, job and message. There is no button yet (task 3)
+
+The full set of 130 tests passed on 2026-12-28. **Nobody has seen the window run yet**, so all buttons are tested only by code (task 8).
+
+## 6. Tasks: small things first
+
+### [ ] Task 1: remove the 4 lint warnings
+
+`blood lint` ends with an error code because of these.
+
+1. `src/core/store.blood`, function `swap`: the name `written` is never read. Rename it to `_written`.
+2. `src/cli.blood` (function `show`), `src/core/archive.blood` (function `vacant`), `src/core/install.blood` (function `sweep`): each has a `catch` that ignores an error. Look at the Rust function that does the same. If Rust ignores the error too, search `lint` in `~/.blood/default/share/skill/` to learn how to allow it, and add a short comment that says why. If Rust reports it, report it.
+
+Done when: `blood lint` shows no `warning`.
+
+### [ ] Task 2: find unused files (no button yet)
+
+Rust: `find_unused` in `src/ui/health.rs` and `used_by` in `src/ui.rs`.
+
+1. In `jobs.blood` add `pub struct Unused { pub path: str, pub name: str, pub size: u64, pub is_build: bool }`.
+2. Add `FindUnused { launcher: proton.core.models.Launcher }` to `enum Job`, and `Unused { items: Vec<Unused> }` to `enum Report`.
+3. Write the function that makes the list. A tool is unused only if **all** of these are true:
+   - every game file could be read;
+   - the launcher is Steam, or it has a game library (`proton.core.changes.has_library`) and every game in it names a tool;
+   - the tool was not made by Valve;
+   - `proton.core.changes.users(world.launchers, dirs.home, folder)` is empty.
+4. For Steam, also add every path from `proton.core.cleanup.leftovers(launcher.root)`, with `is_build: false`.
+5. Get sizes with `proton.core.install.size_of(path)`.
+6. If something fails, send `.Tidied` with the reason in `why`. Always send exactly one report, or the buttons stay off.
+7. In `state.blood` add `pub unused: Vec<proton.jobs.Unused> = []` and `pub searched: bool = false`. When the report comes, fill them and set `s.tidying = false`.
+
+Done when: tests show that a used tool is not listed, an unused one is listed, and nothing is listed when a game file cannot be read.
+
+### [ ] Task 3: the "Disk cleanup" box on the System page
+
+Rust: `cleanup_card` in `src/ui/health.rs`. Do task 2 first.
+
+1. In `msg.blood` add `FindUnused`. In `state.blood`, do nothing if `s.tidying` is true; otherwise call `start_tidy` with the job.
+2. In `ui.blood` copy `draw_backups` to a new `draw_cleanup`, and call it in `draw_view_system`.
+3. Show the title `cleanup`, the text `cleanup_hint` and a button `find_unused`.
+4. Show one row for each item: name, size, and a button. For a tool the button is `uninstall`; it must run the existing `Remove` job. For a leftover it is `delete`; use `sure_button` with `.RemoveLeftover { path: ... }`.
+5. A leftover also needs a "Back up" button. Add a job for it that first checks that the path is in `cleanup.leftovers(root)`, then calls `cleanup.back_up`.
+6. If `s.searched` is true and the list is empty, show `nothing_unused`.
+7. Take an item off the list only after its job has worked.
+
+Done when: tests show that one click on Delete does nothing, two clicks send one job, and a failed job keeps the row.
+
+### [ ] Task 4: use the language files
+
+Rust: `src/i18n.rs`. Now `i18n.blood` has a fixed English list that is made again on every call.
+
+1. Find out if Blood can put a file into the program: search `embed` in `~/.blood/default/share/skill/`.
+2. If yes, use the files in `locales/`. If no, write a small script that makes `i18n.blood` from them.
+3. Keep `proton.i18n.t("key")`, so other files need no change. Some keys are only in `i18n.blood`; add those to `locales/en.json`.
+4. Use the language from the settings. If a word is missing, use English. If English is missing too, return the key.
+
+Done when: a test loads every language, and tests for both missing-word cases pass.
+
+### [ ] Task 5: TinkerGame settings
+
+Rust: `old_settings` and `copy_settings` in `src/tinkergame.rs`, and the test `old_settings_are_copied_and_earlier_ones_kept`.
+Blood: `src/core/tinkergame.blood`. Settings that are already there must be kept as a backup.
+
+Done when: the same test passes in Blood.
+
+### [ ] Task 6: missing versions
+
+Rust: `missing_version` in `src/proton.rs`.
+Blood: add it to `src/core/changes.blood`.
+
+Done when: its Rust tests pass in Blood.
+
+### [ ] Task 7: the user's own catalog
+
+Rust: `src/catalog.rs`. Blood: new file `src/core/catalog.blood`. Load it in `jobs.blood` (`releases`) and in `cli.blood`.
+
+Done when: a test with a catalog file shows its versions in both places, and a damaged file gives an error message, not a crash.
+
+### [ ] Task 8: see the window (needs the user)
+
+The window needs the library **wgpu-native v29**. It is not on this computer, and `pacman -Ss wgpu` does not find it.
+
+1. **Ask the user** if you may install it. Stop until they say yes.
+2. Make an empty test home folder. Start the app with it: `HOME=/path/to/test-home ./proton_manager`.
+3. Open every page and dialog. Compare with the Rust app (`HOME=/path/to/test-home cargo run` in the main folder).
+4. Write every difference under this task.
+
+You can do tasks 9 to 23 without this. You cannot finish tasks 24 to 34 without it.
+
+## 7. Tasks: features
+
+Do each one with these same steps:
+
+1. Read the Rust file and its tests (search for `#[test]`).
+2. Write the Blood core file. Copy one function at a time and run `blood check` after each.
+3. Copy the tests to `src/core/NAME_tests.blood`.
+4. Find where Rust uses it: `grep -n "NAME::" -r src`.
+5. Connect the button with the table in part 3.
+6. Run the commands for the end of a task in part 2.
+
+Done when, for each: every Rust test of that file has a Blood test that passes, the button does the real work, and an error shows its reason.
+
+### [ ] Task 9: problem status
+
+- Rust: `src/status.rs`
+- Functions: `problems` (line 35)
+- Blood: new file `src/core/status.blood`
+- What it does: Games show the same warnings as in Rust. Do task 6 first.
+
+### [ ] Task 10: system checks
+
+- Rust: `src/system.rs`
+- Functions: `graphics` (line 26), `version_order` (line 136), `best_build` (line 142)
+- Blood: new file `src/core/system.blood`
+- What it does: The System page shows the same list of checks.
+
+### [ ] Task 11: launch options editor
+
+- Rust: `src/options.rs`
+- Functions: `is_known` (line 136), `parts` (line 274), `with_custom` (line 283), `compose` (line 297), `override_dll` (line 304), `variable` (line 317), `set_variable` (line 323), `has` (line 338), `toggle` (line 349), `preview` (line 365)
+- What it does: The core is done in `src/core/options.blood`. Only the window part is missing. See `src/ui/editor.rs`: switches, text field, preview, save. Send `.EditGame` to save.
+
+### [ ] Task 12: undo
+
+- Rust: `src/history.rs`
+- Functions: `key` (line 76), `snapshots` (line 81), `apply` (line 90), `now` (line 103)
+- What it does: The core is done in `src/core/history.blood`. Show the list of old changes with an undo button. Search `history::` in `src/ui.rs`.
+
+### [ ] Task 13: profiles
+
+- Rust: `src/profiles.rs`
+- Functions: `list` (line 57), `edit` (line 72), `export` (line 133), `import` (line 138)
+- Blood: new file `src/core/profiles.blood`
+- What it does: Save, use and delete a set of launch options.
+
+### [ ] Task 14: run a program
+
+- Rust: `src/runner.rs`
+- Functions: `drive` (line 17), `command` (line 23)
+- Blood: new file `src/core/runner.blood`
+- What it does: Starts a Windows program in the prefix of a game. Search `run_program` in `src/ui/editor.rs`.
+
+### [ ] Task 15: log
+
+- Rust: `src/log.rs`
+- Functions: `note` (line 15), `recent` (line 42)
+- Blood: new file `src/core/log.blood`
+- What it does: Writes the same log lines.
+
+### [ ] Task 16: help and report
+
+- Rust: `src/help.rs`
+- Functions: `log` (line 39), `read_log` (line 60), `report` (line 88), `protondb_report` (line 120), `working` (line 210), `remember` (line 215)
+- Blood: new file `src/core/help.blood`
+- What it does: Do the log task first. The report must hide private details. Copy those tests first.
+
+### [ ] Task 17: compatibility badges
+
+- Rust: `src/compat.rs`
+- Functions: `read_anti_cheat` (line 46), `write` (line 58), `now` (line 63), `saved_ratings` (line 67), `save_ratings` (line 72), `unrated` (line 78), `rate` (line 88), `rating_name` (line 104)
+- Blood: new file `src/core/compat.blood`
+- What it does: Shows ratings on games and keeps them in a file.
+
+### [ ] Task 18: community reports
+
+- Rust: `src/community.rs`
+- Functions: `saved` (line 94), `fetch` (line 128)
+- Blood: new file `src/core/community.blood`
+- What it does: Shows the same reports for a game. Uses the internet.
+
+### [ ] Task 19: OptiScaler
+
+- Rust: `src/optiscaler.rs`
+- Functions: `latest` (line 46), `download` (line 65), `copy` (line 93), `receipt` (line 113), `free_proxy` (line 134), `install` (line 166), `remove` (line 254), `programs` (line 298), `is_program` (line 329)
+- Blood: new file `src/core/optiscaler.blood`
+- What it does: Install and remove. It must never overwrite or delete files of the game.
+
+### [ ] Task 20: LSFG
+
+- Rust: `src/lsfg.rs`
+- Functions: `choice` (line 34), `choose` (line 41), `config_path` (line 56), `is_installed` (line 66), `load` (line 93), `name_for` (line 127), `store` (line 156)
+- Blood: new file `src/core/lsfg.blood`
+- What it does: Reads and writes its settings file. Settings it does not know must stay.
+
+### [ ] Task 21: gamepad
+
+- Rust: `src/gamepad.rs`
+- Blood: new file `src/core/gamepad.blood`
+- What it does: The same buttons do the same things. If Blood cannot read a gamepad, write that here and ask the user.
+
+### [ ] Task 22: updates of versions
+
+- Rust: search `update` and `kept` in `src/proton.rs` and `src/ui.rs`
+- Blood: `src/jobs.blood`, `src/core/versions.blood`
+- What it does: shows that a newer version exists, updates it, moves its games to the new one, and keeps old versions when the user wants that.
+
+### [ ] Task 23: update of the app itself
+
+- Rust: search `update` in `src/ui.rs`
+- Blood: `src/jobs.blood`
+- What it does: shows a message when a new version of Proton Manager exists.
+
+## 8. Tasks: make it look the same
+
+For each: read the Rust drawing code, change `ui.blood`, run `blood check`, then compare with the running Rust app (task 8). Copy sizes, colours and words exactly.
+
+- [ ] **Task 24.** Colours, fonts and themes: `src/theme.rs`
+- [ ] **Task 25.** Title bar, side bar, tabs, search and footer: `src/ui.rs`
+- [ ] **Task 26.** Tool list: groups, badges, sizes, buttons: `src/ui.rs`
+- [ ] **Task 27.** Game list: pictures, badges, filters, sorting, choosing many games: `src/ui.rs`
+- [ ] **Task 28.** Game editor: `src/ui/editor.rs`
+- [ ] **Task 29.** Shelf: `src/ui/shelf.rs`
+- [ ] **Task 30.** System page: `src/ui/health.rs`
+- [ ] **Task 31.** Settings page: `src/ui.rs`. Every setting can be changed and is saved at once. Now the page only shows them
+- [ ] **Task 32.** Welcome page, dialogs, messages and tooltips: `src/ui.rs`
+- [ ] **Task 33.** Keyboard: list all shortcuts of `src/ui.rs` here first, then add them. Escape closes dialogs. The window size is remembered
+- [ ] **Task 34.** Split `ui.blood` into `src/ui/games.blood`, `tools.blood`, `editor.blood`, `system.blood` and `settings.blood`. Look at the folders of <https://github.com/anomalyco/bloodshot> first. Only move code; do not change it
+
+## 9. Known differences
+
+Fix each one, or ask the user if it may stay. Write the answer here.
+
+- [ ] Blood's internet library has no proxy support. Rust has it.
+- [ ] If `HOME` is not set, Rust still finds the home folder. Blood does not.
+- [ ] The old Rust app restores only the first part of a backup made by the Blood app. Blood and `tar xzf` read all of it. Write this in `README.md`.
+
+## 10. The end
+
+1. [ ] All boxes above are ticked.
+2. [ ] `blood test`, `blood check`, `blood lint` and `blood build` all pass.
+3. [ ] In a test home folder, by hand: install a version, use it for a game, change launch options, undo, back up, reset, restore, uninstall, change the language, start again.
+4. [ ] `README.md`, `AGENTS.md` and `.github/workflows/` talk about Blood, not Rust.
+5. [ ] Ask the user before you delete the Rust code.
+
+## 11. Text to give to the AI
+
+Copy this. Change the number for each new task, and start a new chat each time.
 
 ```text
-click -> Msg (src/msg.blood)
-      -> apply() (src/state.blood) pushes a Job to s.outbox
-      -> dispatch() (src/app.blood) sends it to a background task
-      -> files() / install() / releases() (src/jobs.blood) does the work with src/core/*
-      -> Report -> receive() (src/state.blood) updates the state
-      -> draw() (src/ui.blood) shows it
+Open /home/pranav/proton-manager/gaps.md.
+Read parts 1, 2, 3 and 4. Then do Task 1 only.
+Read the Rust code that the task names before you write Blood code.
+Run "blood check" after every file you change and fix all errors.
+When you finish, run blood test, blood lint and blood build and show me the last lines.
+Tick the box only if everything under "Done when" is true. Then stop.
+Do not commit. Do not install anything. Do not delete Rust code.
 ```
 
-Each feature touches the same places: core function, `Job`, `files()`, `Report`, `receive()`, `Msg`, `apply()`, `ui.blood`, words in `i18n.blood`, tests. `Job` variants that need the network also go in the `if` of `dispatch()` and the `match` of `net_task()` in `app.blood`.
-
-## B. What works now
-
-- [x] Reading launchers, games and tools; settings; VDF; shortcuts; Lutris; the other libraries
-- [x] Release lists, download, checksum, unpack, install, uninstall
-- [x] Changing a game's runner and launch options, with waiting changes and history (core and CLI)
-- [x] All commands of the Rust CLI (`src/cli.blood`), except that it does not load the user's own catalog
-- [x] `src/core/cleanup.blood`: back up, restore, reset, leftovers (4 tests pass)
-- [~] The window: the install, remove, verify, runner and add-folder buttons run real jobs. Tested through the state only; **nobody has seen the window run**
-- [ ] Everything in sections C to E
-
-The last full run was 124 of 124 tests, before `cleanup.blood` was added. Run the full gate first.
-
-## C. Do these first
-
-### [ ] C1. Connect backup, reset and cleanup to the window
-
-Now `BackupPrefix`, `ResetPrefix` and `RemoveLeftover` in `src/state.blood` only show a message. Also, **nothing opens the Edit Game dialog**, so its buttons cannot be reached.
-
-Rust: `src/ui/health.rs` (`tidy`, `confirmed`, `find_unused`, `delete_leftover`, `delete_backup`, `backups_card`, `cleanup_card`) and `src/ui/editor.rs` (`reset_prefix`, `restore_backup`, and the code from `let there = cleanup::can_back_up(game)`).
-
-The code below is a sketch that was never compiled. Fix it with `blood check`.
-
-1. `src/jobs.blood`, add to `enum Job`:
-
-   ```blood
-   BackUp { name: str, prefix: str }
-   Reset { app_id: u64, launcher_id: str }
-   Restore { backup: str, app_id: u64, launcher_id: str }
-   FindUnused { launcher: proton.core.models.Launcher }
-   RemoveLeftover { root: str, path: str }
-   DeleteBackup { path: str }
-   ```
-
-   Add to `struct World`: `pub backups: Vec<proton.core.cleanup.Backup>`. Fill it in `load()` with `proton.core.cleanup.backups(proton.core.cleanup.backup_dir(dirs, data))`. Fix every place that builds a `World`.
-
-   Add `pub struct Unused { pub path: str, pub name: str, pub size: u64, pub is_build: bool }` and to `enum Report`:
-
-   ```blood
-   Unused { items: Vec<Unused> }
-   /// The end of a cleanup job. An empty `why` means that it worked.
-   Tidied { text: str, why: str }
-   ```
-
-2. `src/jobs.blood`, in `files()`, one branch per job. Pattern:
-
-   ```blood
-   .BackUp { name, prefix } => {
-       let why = ""
-       let text = ""
-       try {
-           let path = proton.core.cleanup.back_up(name, prefix, proton.core.cleanup.backup_dir(dirs, data))?
-           text = "${proton.i18n.t("backup_saved")}: $path"
-       } catch { e => why = e.why.clone() }
-       out.push(.Tidied { text: text, why: why })
-   }
-   ```
-
-   - `Reset` and `Restore`: call `load(dirs, [], data, config)` again, find the game by `app_id` **and** `launcher_id`, and check `cleanup.can_replace(game, world.games, dirs.home)`. If it is missing or false, report a failure and change nothing. Never trust a prefix path that the window sent.
-   - `Restore` and `DeleteBackup`: accept a path only if it is in `cleanup.backups(...)`. Then `cleanup.restore(backup, game.prefix)` or `std.sys.Fs.remove(path)`.
-   - `RemoveLeftover`: `cleanup.remove_leftover(root, path)`; it checks the path itself.
-   - `FindUnused`: port `find_unused`. A build counts as unused only if all of these hold: no game file was unreadable; the launcher is Steam, or it has a library where every game names a tool; the build is not Valve's own; it is not the default tool; `proton.core.changes.users(world.launchers, dirs.home, folder)` is empty. For Steam, add `cleanup.leftovers(launcher.root)`. Sizes come from `proton.core.install.size_of(path)`. Report failures as `Tidied` with a `why`.
-   - Every branch must send exactly one `Tidied` or `Unused`, or the buttons stay disabled forever.
-
-3. `src/msg.blood`: add `OpenGame(u64)`, `RestoreBackup { game_index: u64, path: str }`, `DeleteBackup { path: str }`, `FindUnused`, `BackUpLeftover { path: str }`. Keep the three existing messages.
-
-4. `src/state.blood`, add to `State`: `backups`, `unused: Vec<proton.jobs.Unused> = []`, `searched: bool = false`, `tidying: bool = false`, `confirming: str = ""`. Copy `world.backups` in `receive()` here and in `bootstrap()` of `src/app.blood`. Two-click helper:
-
-   ```blood
-   /// Asks for a second click, and is true once that came.
-   fn confirmed(mut s: State, key: str) -> bool {
-       let sure = s.confirming == key
-       s.confirming = if sure { "" } else { key.clone() }
-       sure
-   }
-   ```
-
-   - Each of these messages first does `if s.tidying { return }`. Reset, restore, delete backup and delete leftover then do `if !confirmed(mut s, path) { return }`. Then set `s.tidying = true`, `s.confirming = ""`, `s.banner = ""` and push the job.
-   - `.Tidied` sets `tidying = false` and the banner: `text`, or `"${t("cleanup_failed")}: $why"`. `.Unused` sets `tidying = false`, `searched = true` and `unused`.
-   - When a leftover was deleted, remove it from `s.unused`. `CloseModal` clears `confirming`. `Tick` must not clear it.
-   - `OpenGame(i)` sets `s.modal = .EditGame { game_index: i, new_runner: ..., new_launch_options: ... }` with the game's present values.
-   - `s.games` is replaced by each `Loaded`, so an open dialog can point at another game. Keep `app_id` and `launcher_id` in the modal instead of the index, or close the dialog when the game at that index changed.
-
-5. `src/ui.blood`:
-   - `draw_games`: add a button that sends `OpenGame(idx)`. Rust opens the editor from the game row; match its look and word.
-   - `draw_edit_game_modal`: Back up, and Reset (the word becomes `delete_saves` when `s.confirming == game.prefix`), the `saves_warning` text, then one row per backup for which `cleanup.is_of(backup, game)` is true, with its time, size and a Restore button (`backup_restore`, then `backup_replaces`).
-   - `draw_view_system`: keep the diagnostics, then a "Disk cleanup" card (Find button, unused builds with Uninstall, leftover prefixes with Back up and Delete) and a "Backups" card (name, time, size, Delete).
-   - While `s.tidying` is true, leave the click action out of these buttons and show `…`.
-   - `Msg.BackupPrefix` works only for a real prefix. The view has no file access, so check `is_prefix` in the job, not in `ui.blood`.
-
-6. `src/i18n.blood`: copy these keys with their exact words from `locales/en.json`: `back_up backup_deleted backup_replaces backup_restore backup_restored backup_saved backups backups_hint cleanup cleanup_failed cleanup_hint delete delete_saves find_unused leftover_prefix nothing_unused open_folder prefix_deleted prefix_label prefix_was_reset reset saves_warning uninstall unused_build unused_label`. Then remove `backup_queued`, `prefix_reset_queued` and `leftover_removed`.
-
-7. Tests in `src/state_tests.blood`: one click on reset pushes no job and a second click pushes exactly one; a click while `tidying` does nothing; a failed `Tidied` shows the reason and allows a new click; `OpenGame` opens the dialog. In a jobs test with `TempDir`: a reset is refused when two games share the prefix.
-
-Done when: all four gate commands pass, and `grep -n "_queued" src/state.blood` finds none of the removed keys.
-
-### [ ] C2. See the window run
-
-`blood build` for the window needs **wgpu-native v29** (`webgpu/webgpu.h`, `webgpu/wgpu.h` and the library). It is not installed on this computer and `pacman -Ss wgpu` finds nothing. **Ask the user before installing it.** If its files are in a private folder, point `BLOOD_CC` at a small compiler wrapper that adds the include and library paths.
-
-Then run the app with a copy of the home folder, never the real one: `HOME=/path/to/test-home ./proton_manager`. Compare every screen with the Rust app (`cargo run` in the root) and list the differences here. Without this step nobody can claim UI parity.
-
-### [ ] C3. Load the words from `locales/`
-
-Rust: `src/i18n.rs`. Now `src/i18n.blood` has a fixed English table that is rebuilt on every call. Read `locales/*.json` instead, with English for missing keys and the language from the settings. Keep the call `proton.i18n.t(key)`. Look up in the Blood docs how to embed files into the program; if that is not possible, generate `i18n.blood` from the JSON files with a small script. Do this early: every later step needs new words.
-Test: all languages load; a missing key falls back to English; an unknown key returns itself.
-
-### [ ] C4. Small gaps
-
-- [ ] TinkerGame: port `old_settings` and `copy_settings` from `src/tinkergame.rs` to `src/core/tinkergame.blood`. Keep the backup of earlier settings.
-- [ ] Port `missing_version` (`src/proton.rs`), used by `src/status.rs`.
-- [ ] User catalog: port `src/catalog.rs` to `src/core/catalog.blood`. Load it in both the window and `src/cli.blood`.
-- [ ] `src/core/store.blood` line 37: unused local `written` (lint warning).
-- [ ] With `HOME` unset, Rust uses the home folder from the user database; Blood does not.
-- [ ] Blood's HTTP client has no proxy support; Rust does. Check for a newer Blood version, otherwise tell the user and note it in `README.md`.
-- [ ] Backups are written as several gzip parts. `tar xzf` and the Blood app read them, but the old Rust app restores only the first part. Note this in `README.md`.
-
-## D. Remaining features, in this order
-
-For each one: port the core file and its tests, then wire it as described under "How the app is wired".
-
-| Done | Step | Rust source | New Blood file | What must work |
-|---|---|---|---|---|
-| [ ] | D1 Problem status | `src/status.rs` | `src/core/status.blood` | The same warnings on games (missing version and so on) |
-| [ ] | D2 System checks | `src/system.rs` | `src/core/system.blood` | The check list on the System page |
-| [ ] | D3 Launch options editor | `src/ui/editor.rs`, `src/options.rs` | `src/ui.blood` (core exists: `src/core/options.blood`) | Switches, text field, preview, save |
-| [ ] | D4 Undo | `src/history.rs`, history parts of `src/ui.rs` | `src/ui.blood` (core exists: `src/core/history.blood`) | List earlier changes and undo them |
-| [ ] | D5 Profiles | `src/profiles.rs` | `src/core/profiles.blood` | Save, apply, rename and delete |
-| [ ] | D6 Run a program | `src/runner.rs`, `run_program` in `src/ui/editor.rs` | `src/core/runner.blood` | Start an exe in the game's prefix |
-| [ ] | D7 Help, report, log | `src/help.rs`, `src/log.rs` | `src/core/help.blood`, `src/core/log.blood` | The same report, with private details removed; port those tests first |
-| [ ] | D8 Compat badges | `src/compat.rs` | `src/core/compat.blood` | Anti-cheat and ProtonDB ratings, cached |
-| [ ] | D9 Community | `src/community.rs` | `src/core/community.blood` | The same reports for a game |
-| [ ] | D10 Versions | update parts of `src/proton.rs` and `src/ui.rs` | `src/core/versions.blood`, `src/jobs.blood` | Update badges, kept versions, updating the games that use a tool |
-| [ ] | D11 OptiScaler | `src/optiscaler.rs` | `src/core/optiscaler.blood` | Install, update, remove; never overwrite the game's own files |
-| [ ] | D12 LSFG | `src/lsfg.rs` | `src/core/lsfg.blood` | Read and write its settings, keeping unknown ones |
-| [ ] | D13 MangoHud, Gamescope | `src/options.rs`, `src/ui/editor.rs` | `src/ui.blood` | The same switches and values |
-| [ ] | D14 App update check | search `update` in `src/ui.rs` | `src/jobs.blood` | A notice about a new app version |
-| [ ] | D15 Gamepad | `src/gamepad.rs` | `src/core/gamepad.blood` | Same buttons; may need device access that Blood lacks. If so, ask the user |
-
-## E. Make the window look and behave the same
-
-Port in this order, each from `src/ui.rs` unless noted, and compare with the running Rust app (C2):
-
-- [ ] E1 Colours, fonts, spacing and themes (`src/theme.rs`)
-- [ ] E2 Title bar, sidebar, tabs, search, footer
-- [ ] E3 Tool list: groups, badges, sizes, install and uninstall states
-- [ ] E4 Games list: covers, badges, filters, sorting, selecting several games
-- [ ] E5 Game editor (`src/ui/editor.rs`)
-- [ ] E6 Shelf (`src/ui/shelf.rs`)
-- [ ] E7 System page (`src/ui/health.rs`)
-- [ ] E8 Settings page: every setting can be changed and is saved at once. Now it only shows values
-- [ ] E9 Welcome page, dialogs, notices, tooltips
-- [ ] E10 Keyboard shortcuts and focus order. List them from `src/ui.rs` first
-- [ ] E11 Window size is remembered; Escape closes dialogs
-
-When `src/ui.blood` passes about 1,000 lines, split it like the Rust code: `src/ui/games.blood`, `tools.blood`, `editor.blood`, `system.blood`, `settings.blood`. The user wants a layout like <https://github.com/anomalyco/bloodshot>; look at its folders before splitting. Move code without changing it, then run the gate.
-
-## F. Finish
-
-1. [ ] Every box in C, D and E is ticked, or the user accepted the gap in writing here.
-2. [ ] All four gate commands pass.
-3. [ ] List the tests with `grep -rn "#\[test\]" -A1 src core/src tests`; each one has a Blood test or a reason here.
-4. [ ] By hand, in a **test home folder**: install a version, assign it to a game, change launch options, undo, back up, reset, restore, uninstall, change the language, restart.
-5. [ ] Update `README.md`, `AGENTS.md` and `.github/workflows/` (they still build Rust).
-6. [ ] Ask the user before deleting the Rust code. It is untracked, so git cannot bring back this copy.
-
-## G. Prompt to give a free model
-
-Replace `C1` with the next open step:
-
-```text
-Read AGENTS.md, then sections A and C1 of gaps.md in /home/pranav/proton-manager.
-Do only step C1. The Rust code is the specification; copy its behaviour exactly.
-Read the Rust functions that the step names before writing Blood code.
-Look up Blood APIs with `blood show` and never guess them.
-After each file, run `blood check` and fix the errors.
-At the end run blood test, check, lint and build, and show me their last lines.
-Tick the box in gaps.md only if all four pass and the feature really does its work.
-Do not commit, install packages, delete Rust files or undo my uncommitted changes.
-```
-
-If the model has a small context, split C1 by its numbered points: 1 and 2 first, then 3 and 4, then 5 and 6, then 7. Between the parts, `blood check` must pass.
+If the AI stops in the middle, say: `Continue Task 1. Run "blood check" first and fix the first error.`
 
 ---
 
