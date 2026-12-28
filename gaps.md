@@ -120,7 +120,7 @@ If your task changes something the command line can show, add a `same ...` line 
 
 ```text
 Test note (2026-12-30): blood test passed=150 failed=0. compare.sh different=0.
-New tests: "name one", "name two". Not tested: the look of the button (no window).
+New tests: "name one", "name two". Not tested: the button in the window.
 ```
 
 (Do not tick the boxes of this checklist here. It is used again for every task.)
@@ -232,29 +232,67 @@ Call it at the same places as Rust: `grep -rn "log::note" ../src`.
 
 Done when: a test shows that a failed job adds a line to the log.
 
-### [ ] Task 11: see the window. **BLOCKED** (needs the user)
+### [x] Task 11: see the window
 
-The program builds, but the window does not open: `ui linux: built without the wgpu-native v29 renderer; rebuild with webgpu/webgpu.h and webgpu/wgpu.h on the include path.`
+Test note (2026-12-29): the window opens and works. Blood and Rust were compared at 910x490 with equal test home folders (one Steam game, one installed version). Both draw a page in about 0.3 seconds, also with 355 versions in the list. The differences are in tasks 11a to 11c and in part 8.
+Not compared: Rust's Welcome page, the "Add folder" dialog and the information button, installing and removing a version, backups, other launchers, other languages and themes.
 
-The library is in `proton-manager-blood/wgpu/` and `/home/pranav/.local/opt/wgpu-29/`. These did not work:
-
-- `C_INCLUDE_PATH=/home/pranav/.local/opt/wgpu-29/include blood build`: no change. The window library may still have been in the build cache.
-- A `BLOOD_CC` wrapper that adds the folder: Blood refuses files outside the package.
-
-Not tried: the files in `/usr/local/include/webgpu`. **The user must do this**, because it needs `sudo`:
+The window needs wgpu-native v29 in `/usr/local`. It is installed on this computer. If the window does not open and the message says `built without the wgpu-native v29 renderer`, the user must run this, because it needs `sudo`:
 
 ```sh
-sudo mkdir -p /usr/local/include/webgpu
-sudo cp /home/pranav/.local/opt/wgpu-29/include/webgpu/*.h /usr/local/include/webgpu/
+cd /home/pranav/.local/opt/wgpu-29
+sudo install -Dm644 -t /usr/local/include/webgpu include/webgpu/webgpu.h include/webgpu/wgpu.h
+sudo install -Dm755 -t /usr/local/lib lib/libwgpu_native.so
 ```
 
-Then build again. When the window opens:
+Then run `blood build` again. To undo it: `sudo rm -r /usr/local/include/webgpu /usr/local/lib/libwgpu_native.so`
 
-1. Make an empty test home folder. Start the app: `HOME=/path/to/test-home ./proton_manager`.
-2. Open every page and dialog. Compare with Rust: `HOME=/path/to/test-home ../target/debug/proton-manager`.
-3. Write every difference under this task.
+Do not try `C_INCLUDE_PATH`, `CPATH` or a `BLOOD_CC` wrapper instead. Blood 0.0.25 ignores or refuses them (<https://github.com/anomalyco/blood/issues/5959>).
 
-You can do tasks 12 to 23 without the window. You cannot finish tasks 24 to 34 without it.
+**How to compare the windows.** Use test home folders, never the real one: a click can change Steam's files. Make two equal folders, `/tmp/home-rust` and `/tmp/home-blood`, and start one app in each:
+
+```sh
+env HOME=/tmp/home-rust ../target/debug/proton-manager &
+env HOME=/tmp/home-blood ./proton_manager &
+```
+
+Rust shows a launcher only if its program is installed (task 4). In the test files, write Steam's `config.vdf` with one value on each line, as Steam does. Rust does not read a `"620" { "name" ... }` block on one line.
+
+### [ ] Task 11a: "Change version" must ask first. **Important**
+
+Now one click on "Change version" changes Steam's `config.vdf` at once, to the next version in the list. With one installed version, the click removes the version from the game. The user cannot choose and is not asked. "Change runner" in the "Edit Game" dialog sends the same message (`SwitchRunner`), so it has the same fault.
+
+Rust opens a list, "Choose a Proton version": "Steam default" and every installed version, with a mark at the version in use. Rust: search for `open_picker` in `src/ui.rs`. Blood: `.SwitchRunner` in `src/state.blood`.
+
+1. "Change version" only opens the list. It sends no job.
+2. A click on a line of the list sends the job with that version. The X closes the list and changes nothing.
+3. Show "assigned" only after the job is done. Now the message comes first, also when the file was not changed.
+
+Done when: tests show that opening and closing the list sends no job, that a choice sends one job with the chosen version, and that a failed job shows its reason.
+
+### [ ] Task 11b: "Overview" and "Installed" do nothing
+
+The buttons only change their own colour. `s.place` is set in `src/state.blood`, but only the side bar in `src/ui.blood` reads it. With "Installed", the list still shows all 355 versions.
+
+1. "Installed" opens the version list with installed versions only. The number of them is next to the button.
+2. "Overview" opens the version list. See in `src/ui.rs` which versions Rust shows: in the test it was only the newest one, with "Show advanced" off.
+3. Both must also work from the System and Settings pages. Now the page stays the same.
+4. The "All" tab shows only games, the same as the "games" tab. Rust has no such tab. Remove it.
+
+Done when: tests show the right page and the right versions for each button.
+
+### [ ] Task 11c: small faults that are easy to see
+
+All in `src/ui.blood`:
+
+1. The footer text is cut in half. `draw_footer` uses `footer_style` for the row and also for the text, so its padding counts twice. Give the text a style without padding.
+2. The column titles are not above their columns in the games and versions lists. The title row and each title both use `header_cell_style`, and the lists have padding that the titles do not have.
+3. In the versions list, "Source", "Size" and "Status" are at another place in rows with other buttons. Give the buttons one fixed width, as the title row does (190).
+4. At 910 wide, the tabs and buttons at the top are cut: "Comp...", "Add Cu...", "Downl...". Rust fits, because System and Settings are in the side bar.
+5. A game without its own version shows "Using the default runner." Rust shows "Steam default", or "Launcher default" for other launchers.
+6. The "games" tab starts with a small letter.
+
+Done when: a picture of each page at 910x490 shows none of these.
 
 ## 7. Tasks: features
 
@@ -351,6 +389,16 @@ Done when, for each: every Rust test of that file has a Blood test that passes, 
 ## 8. Tasks: make it look the same
 
 For each: read the Rust drawing code, change `ui.blood`, run `blood check`, then compare with the running Rust app (task 11). Copy sizes, colours and words exactly.
+
+Seen on 2026-12-29. Rust has these and Blood does not:
+
+- Icons, another font, and round buttons (task 24).
+- Side bar: icons, "Steam Games", "Show advanced", "System", "Settings" and "Hide side panel". The title shows the name of the page. The footer shows "1 available · 1 installed · 1 updates available" (task 25).
+- Versions: source and size under the name, "Incomplete" mark, "Reinstall", keep and archive buttons, "Update all", information button (task 26).
+- Games: "Ready" mark, boxes to choose many games, sorting, and the filters "All", "Custom version", "Launch options" and "Missing build" (task 27).
+- Game editor: "Open in Steam", "ProtonDB", "Open folder", "Open prefix", and pages for launch options, screen, OptiScaler, frame generation, profiles, community and "Game won't start?" (task 28).
+- System page: the list of checks (tasks 8 and 30). Blood shows only errors.
+- Settings page: Blood shows 3 lines that cannot be changed (task 31).
 
 - [ ] **Task 24.** Colours, fonts and themes: `src/theme.rs`
 - [ ] **Task 25.** Title bar, side bar, tabs, search and footer: `src/ui.rs`
