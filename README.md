@@ -339,64 +339,40 @@ translate the values.
 
 ## For developers
 
+The project is now a Blood port under `proton-manager-blood/`.
+
 ```
-core/            release rules: names, variants and install folders (no UI)
-  src/lib.rs     provider table and archive rules, with tests
-tests/offline.rs the whole program against stand-in launchers
-src/main.rs      window and icons
-src/ui.rs        the interface
-src/ui/editor.rs the editor for one game or several
-src/ui/health.rs the System page
-src/ui/shelf.rs  the All launchers page
-src/system.rs    checks drivers and settings that games need
-src/compat.rs    ProtonDB ratings and anti-cheat status
-src/help.rs      Proton logs and the last working setup
-src/store.rs     reads and writes the app's own files
-src/history.rs   saved earlier setups of games
-src/folders.rs   which tool folders this app installed
-src/status.rs    what stands in the way of a game
-src/runner.rs    runs a program in a game's prefix
-src/cleanup.rs   prefix backups, resets and leftovers
-src/gamepad.rs   reads game controllers
-src/library.rs   games of Heroic, Bottles, Faugus, Proton-Autogen and Epic Games
-src/download.rs  downloads that resume, retry and check SHA-256
-src/proton.rs    releases, install, uninstall, Steam's files
-src/launcher.rs  launchers and their folders
-src/lutris.rs    Lutris games and their settings
-src/shortcuts.rs non-Steam games in Steam
-src/options.rs   the launch options catalog
-src/optiscaler.rs OptiScaler in a game's folder
-src/lsfg.rs      lsfg-vk profiles
-src/tinkergame.rs TinkerGame and SteamTinkerLaunch
-src/catalog.rs   tool sources the user adds
-src/community.rs what worked for other players
-src/profiles.rs  named setups of a game
-src/settings.rs  what the user picks in Settings
-src/log.rs       the app's own log
-src/cli.rs       the command line
-src/theme.rs     colours
-src/i18n.rs      translations (locales/)
-assets/          icon, logo and desktop entry
-integrations/    Decky plugin and mpm definition
+proton-manager-blood/
+  main.blood          entry point
+  package.blood       package manifest
+  src/app.blood       app state and actions
+  src/state.blood     state reducer
+  src/msg.blood       messages
+  src/ui.blood        user interface
+  src/ui_tests.blood  UI tests
+  src/app_tests.blood app tests
+  src/state_tests.blood state tests
+  src/core/          core logic and tests
+  assets/            icon, logo and desktop entry
+  integrations/      Decky plugin
 ```
 
-The `core` crate holds the rules for each source: which releases count, which
-archive fits the machine, and what the install folder is called. It has no UI
-code, so `cargo test -p proton-core` checks it without a display.
-
-Tests need no launcher, no account and no internet. They run the real program
-against stand-in launchers, a stand-in Steam and a local download server. Close
-Steam first.
+Tests need no launcher, no account and no internet. They run against stand-in
+launchers and a local download server. Close Steam first.
 
 ```sh
-cargo test --workspace
-cd core && cargo kani    # proofs; needs https://model-checking.github.io/kani
+cd proton-manager-blood
+export PATH="$HOME/.blood/bin:$PATH"
+blood test
+blood check
+blood lint
+blood build
 ```
 
-`packaging/measure.py "what changed"` measures a release build and redraws the
-graph under [Performance](#performance). [gaps.md](gaps.md) describes the rounds.
+`packaging/measure.py "what changed"` is no longer used. [gaps.md](gaps.md)
+describes the migration rounds.
 
-The app uses [gpui](https://github.com/zed-industries/zed) for the window.
+The app uses Blood's `ui` package for the window.
 
 ## FAQ
 

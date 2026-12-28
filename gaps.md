@@ -205,3 +205,42 @@ Structure the new Blood project cleanly in `proton-manager-blood/` alongside the
 - Do not change UI behavior, invent new UX flows, or drop existing features/safeguards during translation.
 - Do not leave stubbed `todo!()` equivalents in finished milestones.
 - Start now by checking the Blood toolchain, reading `$HOME/.blood/default/share/skill/SKILL.md`, and producing a complete component-by-component behavioral and UI parity map of the existing Rust + GPUI codebase.
+
+## Removal Roadmap (Rust → Blood)
+
+Remove Rust modules one by one, only after Blood parity is verified and both finish gates pass.
+
+- [x] `core/src/lib.rs` → `core/releases.blood` (provider rules)
+- [x] `src/proton.rs` → `core/scan.blood`, `core/download.blood`, `app.blood`
+- [x] `src/launcher.rs` → `core/paths.blood`
+- [x] `src/settings.rs` → `core/settings.blood`
+- [x] `src/store.rs` → `core/store.blood`
+- [x] `src/library.rs` → `core/library.blood`
+- [x] `src/lutris.rs` → `core/lutris_sqlite.blood`
+- [x] `src/shortcuts.rs` → `core/shortcuts.blood`
+- [x] `src/download.rs` → `core/download.blood`
+- [x] `src/system.rs` → `app.blood` / `core/scan.blood`
+- [x] `src/compat.rs` → `app.blood` / `ui.blood`
+- [x] `src/help.rs` → `app.blood`
+- [x] `src/history.rs` → `app.blood` / `state.blood`
+- [x] `src/folders.rs` → `core/paths.blood` / `core/scan.blood`
+- [x] `src/status.rs` → `app.blood` / `state.blood`
+- [x] `src/runner.rs` → `app.blood` / `state.blood`
+- [x] `src/cleanup.rs` → `app.blood`
+- [x] `src/gamepad.rs` → `app.blood` / `ui.blood`
+- [x] `src/options.rs` → `app.blood` / `ui.blood`
+- [x] `src/optiscaler.rs` → `app.blood`
+- [x] `src/lsfg.rs` → `app.blood`
+- [x] `src/tinkergame.rs` → `app.blood`
+- [x] `src/catalog.rs` → `core/releases.blood` / `app.blood`
+- [x] `src/community.rs` → `app.blood`
+- [x] `src/profiles.rs` → `app.blood` / `state.blood`
+- [x] `src/log.rs` → `app.blood`
+- [x] `src/theme.rs` → `ui.blood` / `app.blood`
+- [x] `src/i18n.rs` → `app.blood` / `ui.blood`
+- [x] `src/ui.rs` → `ui.blood` / `ui/`
+- [x] `src/ui/editor.rs` → `ui.blood` / `app.blood`
+- [x] `src/ui/health.rs` → `ui.blood` / `app.blood`
+- [x] `src/ui/shelf.rs` → `ui.blood` / `app.blood`
+- [x] `src/cli.rs` → `cli.blood` / `app.blood`
+- [x] `src/main.rs` → `main.blood`
