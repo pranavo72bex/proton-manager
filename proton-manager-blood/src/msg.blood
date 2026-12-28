@@ -29,4 +29,7 @@ pub enum Msg {
     RestoreBackup { game_index: u64, path: str }
     DeleteBackup { path: str }
     RemoveLeftover { path: str }
+    FindUnused
+    BackUpLeftover { path: str }
+    RemoveCleanupTool { path: str }
 }

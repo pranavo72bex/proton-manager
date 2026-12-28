@@ -1,5 +1,8 @@
 namespace proton.jobs
 
+/// An unused version or leftover prefix found by `FindUnused`.
+pub struct Unused { pub path: str, pub name: str, pub size: u64, pub is_build: bool }
+
 /// Work that the window hands to a background task.
 pub enum Job {
     Load
@@ -14,6 +17,8 @@ pub enum Job {
     Restore { app_id: u64, launcher_id: str, backup: str }
     DeleteBackup { path: str }
     RemoveLeftover { root: str, path: str }
+    FindUnused { launcher: proton.core.models.Launcher }
+    BackUpLeftover { root: str, path: str }
 }
 
 /// Everything that was read from the launchers.
@@ -35,6 +40,8 @@ pub enum Report {
     Note { text: str }
     /// The end of a cleanup job. An empty `why` means that it worked.
     Tidied { text: str, why: str }
+    /// The result of a search for unused files.
+    Unused { items: Vec<Unused> }
 }
 
 pub fn settings(dirs: proton.core.paths.Dirs) -> (proton.core.settings.Settings, str) needs { std.sys.Fs } {
@@ -176,6 +183,14 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str) -> str n
             proton.core.cleanup.remove_leftover(root, path)?
             proton.i18n.t("prefix_deleted")
         }
+        .BackUpLeftover { root, path } => {
+            let leftovers = proton.core.cleanup.leftovers(root)?
+            let found = false
+            for l in leftovers { if l == path { found = true } }
+            if !found { fail refused("not a leftover") }
+            let result = proton.core.cleanup.back_up(proton.core.paths.basename(path), path, proton.core.cleanup.backup_dir(dirs, data))?
+            "${proton.i18n.t("backup_saved")}: $result"
+        }
         _ => fail refused("not a cleanup job")
     }
 }
@@ -212,13 +227,72 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
                 std.sys.IoError { path, .. } => out.push(.Note { text: "the settings could not be saved: $path" })
             }
         }
-        .BackUp { .. } | .Reset { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } => {
+        .BackUp { .. } | .Reset { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } => {
             let text = ""
             let why = ""
             try { text = tidy(job, dirs, data, config)? } catch {
                 e => { why = e.why.clone() }
             }
             out.push(.Tidied { text: text, why: why })
+        }
+        .FindUnused { launcher } => {
+            let items: Vec<Unused> = []
+            let world = load(dirs, [], data, config)
+            // Every game file of this launcher must have been read.
+            let unread = false
+            for diag in world.diagnostics {
+                if diag.launcher_id == launcher.id { unread = true }
+            }
+            let is_steam = launcher.kind == .Steam
+            let has_lib = proton.core.changes.has_library(launcher)
+            // Every game in the library must name a tool.
+            let all_name_tool = true
+            let launcher_games: Vec<proton.core.models.Game> = []
+            for game in world.games {
+                if game.launcher_id == launcher.id {
+                    launcher_games.push(game.clone())
+                    if game.runner is .None { all_name_tool = false }
+                }
+            }
+            let known = !unread && (is_steam || (has_lib && all_name_tool))
+            if known {
+                for tool in world.tools {
+                    if !tool.installed { continue }
+                    if tool.launcher_id != launcher.id && !tool.launcher_id.is_empty() { continue }
+                    // No game in this launcher uses it.
+                    let used = false
+                    for game in launcher_games {
+                        if game.runner is .Some(name) && name == tool.name { used = true }
+                    }
+                    if used { continue }
+                    let folder = tool.folder.clone()
+                    // No game in any other launcher uses it either.
+                    let users: Vec<proton.core.changes.User> = []
+                    let failed = false
+                    try { users = proton.core.changes.users(world.launchers, dirs.home, folder.clone())? } catch {
+                        e => { failed = true; out.push(.Tidied { text: "", why: e.why.clone() }) }
+                    }
+                    if failed { return out }
+                    if !users.is_empty() { continue }
+                    let size = proton.core.install.size_of(folder.clone())
+                    items.push(Unused { path: folder.clone(), name: tool.name.clone(), size: size, is_build: true })
+                }
+            }
+            // Steam also lists leftover prefixes.
+            if is_steam {
+                let leftover_failed = false
+                let leftovers: Vec<str> = []
+                try { leftovers = proton.core.cleanup.leftovers(launcher.root)? } catch {
+                    e => { leftover_failed = true; out.push(.Tidied { text: "", why: e.why.clone() }) }
+                }
+                if leftover_failed { return out }
+                for path in leftovers {
+                    let size = proton.core.install.size_of(path.clone())
+                    items.push(Unused { path: path.clone(), name: proton.core.paths.basename(path), size: size, is_build: false })
+                }
+            }
+            out.push(.Unused { items: items })
+            return out
         }
         // Network jobs run on other tasks.
         .Releases { .. } | .Install { .. } => return out

@@ -220,7 +220,7 @@ pub fn dirs() -> Dirs needs { std.sys.Env } {
 }
 
 /// The specification ignores a value that is not absolute.
-priv fn xdg(name: str, home: str, standard: str) -> str needs { std.sys.Env } {
+pub fn xdg(name: str, home: str, standard: str) -> str needs { std.sys.Env } {
     let value = std.sys.Env.var(name) ?? ""
     if value.starts_with("/") { value } else { join(home, standard) }
 }

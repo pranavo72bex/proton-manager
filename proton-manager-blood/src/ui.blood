@@ -1,46 +1,46 @@
 namespace proton.ui
 
 /// Dark palette that matches the Rust app's default dark theme.
-fn background() -> ui.Color { ui.Color.srgb(0x16, 0x16, 0x18, 1.0) }
-fn sidebar_color() -> ui.Color { ui.Color.srgb(0x12, 0x12, 0x14, 1.0) }
-fn field_color() -> ui.Color { ui.Color.srgb(0x12, 0x12, 0x14, 1.0) }
-fn separator() -> ui.Color { ui.Color.srgb(0x27, 0x27, 0x2a, 1.0) }
-fn text_color() -> ui.Color { ui.Color.srgb(0xed, 0xed, 0xec, 1.0) }
-fn muted_color() -> ui.Color { ui.Color.srgb(0x8a, 0x8a, 0x93, 1.0) }
-fn accent_color() -> ui.Color { ui.Color.srgb(0x25, 0x63, 0xeb, 1.0) }
-fn on_accent() -> ui.Color { ui.Color.srgb(0xff, 0xff, 0xff, 1.0) }
-fn accent_text() -> ui.Color { ui.Color.srgb(0x6e, 0xa8, 0xfe, 1.0) }
-fn chosen_bg() -> ui.Color { ui.Color.srgb(0x20, 0x2e, 0x48, 1.0) }
-fn hover_bg() -> ui.Color { ui.Color.srgb(0x20, 0x20, 0x23, 1.0) }
-fn warning_color() -> ui.Color { ui.Color.srgb(0xf0, 0x85, 0x85, 1.0) }
-fn success_color() -> ui.Color { ui.Color.srgb(0x6e, 0xe7, 0xb7, 1.0) }
-fn stripe_color() -> ui.Color { ui.Color.srgb(0x1b, 0x1b, 0x1e, 1.0) }
-fn overlay_backdrop() -> ui.Color { ui.Color.srgb(0x00, 0x00, 0x00, 0.55) }
+fn background() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x16, 0x16, 0x18, 1.0) }
+fn sidebar_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x12, 0x12, 0x14, 1.0) }
+fn field_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x12, 0x12, 0x14, 1.0) }
+fn separator() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x27, 0x27, 0x2a, 1.0) }
+fn text_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0xed, 0xed, 0xec, 1.0) }
+fn muted_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x8a, 0x8a, 0x93, 1.0) }
+fn accent_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x25, 0x63, 0xeb, 1.0) }
+fn on_accent() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0xff, 0xff, 0xff, 1.0) }
+fn accent_text() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x6e, 0xa8, 0xfe, 1.0) }
+fn chosen_bg() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x20, 0x2e, 0x48, 1.0) }
+fn hover_bg() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x20, 0x20, 0x23, 1.0) }
+fn warning_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0xf0, 0x85, 0x85, 1.0) }
+fn success_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x6e, 0xe7, 0xb7, 1.0) }
+fn stripe_color() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x1b, 0x1b, 0x1e, 1.0) }
+fn overlay_backdrop() -> ui.Color needs { std.sys.Fs } { ui.Color.srgb(0x00, 0x00, 0x00, 0.55) }
 
-fn body_text() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
-fn muted_text() -> ui.Font { ui.Font.sized(12.0, ui.FACE_REGULAR) }
-fn strong_text() -> ui.Font { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
-fn title_text() -> ui.Font { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
+fn body_text() -> ui.Font needs { std.sys.Fs } { ui.Font.sized(13.0, ui.FACE_REGULAR) }
+fn muted_text() -> ui.Font needs { std.sys.Fs } { ui.Font.sized(12.0, ui.FACE_REGULAR) }
+fn strong_text() -> ui.Font needs { std.sys.Fs } { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
+fn title_text() -> ui.Font needs { std.sys.Fs } { ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
 
-fn plain_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+fn plain_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_color(color).with_font(body_text()))
 }
-fn small_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+fn small_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_color(color).with_font(muted_text()))
 }
-fn strong_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+fn strong_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_color(color).with_font(strong_text()))
 }
-fn title_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn title_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_color(text_color()).with_font(title_text()).with_font(
         ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, ui.TextAlign.Center),
     ))
 }
 
-fn sidebar_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn sidebar_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_bg(sidebar_color()).with_pad_all(8.0))
 }
-fn sidebar_row_style(mut v: ui.View<proton.msg.Msg>, selected: bool) -> ui.StyleId {
+fn sidebar_row_style(mut v: ui.View<proton.msg.Msg>, selected: bool) -> ui.StyleId needs { std.sys.Fs } {
     let base = if selected {
         ui.Style.plain().with_bg(chosen_bg()).with_color(accent_text())
     } else {
@@ -48,10 +48,10 @@ fn sidebar_row_style(mut v: ui.View<proton.msg.Msg>, selected: bool) -> ui.Style
     }
     v.style(base.with_pad_xy(10.0, 7.0).with_radius(6.0).with_hover_bg(hover_bg()))
 }
-fn sidebar_section_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn sidebar_section_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_color(muted_color()).with_font(muted_text()).with_pad_xy(10.0, 8.0))
 }
-fn tab_style(mut v: ui.View<proton.msg.Msg>, selected: bool) -> ui.StyleId {
+fn tab_style(mut v: ui.View<proton.msg.Msg>, selected: bool) -> ui.StyleId needs { std.sys.Fs } {
     let base = if selected {
         ui.Style.plain().with_bg(accent_color()).with_color(on_accent()).with_font(strong_text())
     } else {
@@ -59,7 +59,7 @@ fn tab_style(mut v: ui.View<proton.msg.Msg>, selected: bool) -> ui.StyleId {
     }
     v.style(base.with_pad_xy(12.0, 6.0).with_radius(13.0))
 }
-fn button_style(mut v: ui.View<proton.msg.Msg>, primary: bool) -> ui.StyleId {
+fn button_style(mut v: ui.View<proton.msg.Msg>, primary: bool) -> ui.StyleId needs { std.sys.Fs } {
     let base = if primary {
         ui.Style.plain().with_bg(accent_color()).with_color(on_accent()).with_font(strong_text())
     } else {
@@ -67,7 +67,7 @@ fn button_style(mut v: ui.View<proton.msg.Msg>, primary: bool) -> ui.StyleId {
     }
     v.style(base.with_pad_xy(10.0, 5.0).with_radius(6.0).with_hover_bg(hover_bg()))
 }
-fn toolbar_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn toolbar_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(sidebar_color())
@@ -75,7 +75,7 @@ fn toolbar_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_border(1.0, separator()),
     )
 }
-fn title_style_bar(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn title_style_bar(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(sidebar_color())
@@ -83,10 +83,10 @@ fn title_style_bar(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_pad_xy(8.0, 8.0),
     )
 }
-fn content_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn content_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_bg(background()).with_color(text_color()).with_pad_all(14.0))
 }
-fn panel_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn panel_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(stripe_color())
@@ -95,10 +95,10 @@ fn panel_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_pad_all(12.0),
     )
 }
-fn header_cell_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn header_cell_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_color(muted_color()).with_font(muted_text()).with_pad_all(4.0))
 }
-fn row_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn row_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_pad_xy(4.0, 8.0)
@@ -106,7 +106,7 @@ fn row_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_hover_bg(hover_bg()),
     )
 }
-fn badge_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn badge_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(field_color())
@@ -117,7 +117,7 @@ fn badge_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_border(1.0, separator()),
     )
 }
-fn field_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn field_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(field_color())
@@ -126,7 +126,7 @@ fn field_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_radius(8.0),
     )
 }
-fn banner_style(mut v: ui.View<proton.msg.Msg>, error: bool) -> ui.StyleId {
+fn banner_style(mut v: ui.View<proton.msg.Msg>, error: bool) -> ui.StyleId needs { std.sys.Fs } {
     let color = if error { warning_color() } else { accent_text() }
     v.style(
         ui.Style.plain()
@@ -136,10 +136,10 @@ fn banner_style(mut v: ui.View<proton.msg.Msg>, error: bool) -> ui.StyleId {
             .with_pad_xy(12.0, 8.0),
     )
 }
-fn backdrop_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn backdrop_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(ui.Style.plain().with_bg(overlay_backdrop()))
 }
-fn modal_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn modal_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(background())
@@ -149,7 +149,7 @@ fn modal_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
             .with_pad_all(16.0),
     )
 }
-fn footer_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
+fn footer_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs } {
     v.style(
         ui.Style.plain()
             .with_bg(sidebar_color())
@@ -160,7 +160,7 @@ fn footer_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId {
     )
 }
 
-fn view_label(view: proton.state.View) -> str {
+fn view_label(view: proton.state.View) -> str needs { std.sys.Fs } {
     match view {
         .All => proton.i18n.t("all")
         .Tools => proton.i18n.t("compat_tools")
@@ -170,7 +170,7 @@ fn view_label(view: proton.state.View) -> str {
     }
 }
 
-fn selected_filter(s: proton.state.State, idx: u64) -> bool {
+fn selected_filter(s: proton.state.State, idx: u64) -> bool needs { std.sys.Fs } {
     match s.filter {
         .AllLaunchers => false
         .DetectedLauncher(i) => i == idx
@@ -193,7 +193,7 @@ fn selected_filter(s: proton.state.State, idx: u64) -> bool {
     }
 }
 
-fn matches_launcher(s: proton.state.State, launcher_id: str) -> bool {
+fn matches_launcher(s: proton.state.State, launcher_id: str) -> bool needs { std.sys.Fs } {
     if launcher_id.is_empty() { return true }
     match proton.state.selected_launcher_id(s) {
         .Some(id) => launcher_id == id
@@ -201,23 +201,23 @@ fn matches_launcher(s: proton.state.State, launcher_id: str) -> bool {
     }
 }
 
-fn size_text(bytes: u64) -> str {
+fn size_text(bytes: u64) -> str needs { std.sys.Fs } {
     if bytes == 0 { return "" }
     let whole = bytes / 1000000
     let tenth = (bytes / 100000) % 10
     "${whole}.${tenth} MB"
 }
 
-fn percent_text(received: u64, total: u64) -> str {
+fn percent_text(received: u64, total: u64) -> str needs { std.sys.Fs } {
     let p = proton.core.download.percent(received, total)
     "${p}%"
 }
 
-fn download_active(item: proton.core.models.DownloadItem) -> bool {
+fn download_active(item: proton.core.models.DownloadItem) -> bool needs { std.sys.Fs } {
     proton.core.models.download_active(item.status)
 }
 
-fn draw_title(mut v: ui.View<proton.msg.Msg>) {
+fn draw_title(mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let st = title_style_bar(mut v)
     v.col("titlebar", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center, style: st }) {
         mut v => {
@@ -227,7 +227,7 @@ fn draw_title(mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let st = toolbar_style(mut v)
     v.row("toolbar", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, gap: 8.0, align: .Center, style: st }) {
         mut v => {
@@ -263,7 +263,7 @@ fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let st = sidebar_style(mut v)
     v.col("sidebar", ui.Box { w: .Fixed { pt: 230.0 }, h: .Fill, gap: 2.0, style: st }) {
         mut v => {
@@ -301,7 +301,7 @@ fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     if s.error.is_empty() && s.banner.is_empty() { return }
     let is_error = !s.error.is_empty()
     let text = if is_error { s.error.clone() } else { s.banner.clone() }
@@ -317,7 +317,7 @@ fn draw_banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let header = header_cell_style(mut v)
     v.row("games-head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, style: header }) {
         mut v => {
@@ -370,7 +370,7 @@ fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let header = header_cell_style(mut v)
     v.row("tools-head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, style: header }) {
         mut v => {
@@ -427,7 +427,7 @@ fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_downloads(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_downloads(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     if s.downloads.len() == 0 {
         let ts = plain_text_style(mut v, muted_color())
         v.text("downloads-empty", proton.i18n.t("no_downloads"), ts)
@@ -470,7 +470,7 @@ fn draw_downloads(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_diagnostics(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_diagnostics(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     if s.diagnostics.len() == 0 {
         let ts = plain_text_style(mut v, muted_color())
         v.text("diagnostics-empty", proton.i18n.t("no_diagnostics"), ts)
@@ -497,16 +497,16 @@ fn draw_diagnostics(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_view_all(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_view_all(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     draw_games(s, mut v)
 }
 
-fn draw_view_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_view_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     draw_diagnostics(s, mut v)
     draw_backups(s, mut v)
 }
 
-fn draw_backups(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_backups(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     if s.backups.is_empty() { return }
     let small = small_text_style(mut v, muted_color())
     let plain = plain_text_style(mut v, text_color())
@@ -529,7 +529,7 @@ fn draw_backups(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_view_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_view_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let header = header_cell_style(mut v)
     let list_st = panel_style(mut v)
     v.row("settings-head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, style: header }) {
@@ -568,7 +568,7 @@ fn draw_view_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_content(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_content(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let st = content_style(mut v)
     v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: st }) {
         mut v => {
@@ -586,7 +586,7 @@ fn draw_content(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let st = footer_style(mut v)
     let active = proton.state.active_downloads(s)
     let text = "${s.launchers.len()} ${proton.i18n.t("launchers")} · ${s.games.len()} ${proton.i18n.t("games").lower()} · ${s.tools.len()} ${proton.i18n.t("tools")} · ${active} ${proton.i18n.t("active_downloads")}"
@@ -597,7 +597,7 @@ fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     }
 }
 
-fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let backdrop = backdrop_style(mut v)
     v.col("modal-backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop }) {
         mut v => {
@@ -641,7 +641,7 @@ fn draw_add_target_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) 
 }
 
 /// A button that needs two clicks. It is only a text while a cleanup job runs.
-fn sure_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, word: str, sure_word: str, path: str, move msg: proton.msg.Msg) {
+fn sure_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, word: str, sure_word: str, path: str, move msg: proton.msg.Msg) needs { std.sys.Fs } {
     if s.tidying {
         v.text(key, "…", small_text_style(mut v, muted_color()))
         return
@@ -650,7 +650,7 @@ fn sure_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, 
     v.button_styled(key, label, button_style(mut v, false), msg)
 }
 
-fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, game_index: u64) {
+fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, game_index: u64) needs { std.sys.Fs } {
     if game_index >= s.games.len() { return }
     let game = s.games[game_index].clone()
     let backdrop = backdrop_style(mut v)
@@ -693,7 +693,7 @@ fn draw_edit_game_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, g
     }
 }
 
-fn draw_download_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+fn draw_download_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let backdrop = backdrop_style(mut v)
     v.col("modal-backdrop", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: backdrop }) {
         mut v => {
@@ -720,7 +720,7 @@ fn draw_download_modal(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
 }
 
 /// Draw the whole window: title bar, toolbar, sidebar, content and footer, with modal overlays.
-pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
     let root_style = v.style(ui.Style.plain().with_bg(background()).with_color(text_color()))
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) {
         mut v => {
@@ -749,6 +749,6 @@ pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
 }
 
 /// Apply a UI message to the state through the pure reducer.
-pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut _cmds: ui.Cmds<proton.msg.Msg>) {
+pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut _cmds: ui.Cmds<proton.msg.Msg>) needs { std.sys.Fs } {
     proton.state.apply(mut s, move msg)
 }

@@ -183,7 +183,7 @@ struct Answer { text: str, etag: str, same: bool }
 /// No list or checksum file is near this size; a larger answer is not one.
 const MAX_ANSWER: u64 = 33554432
 
-fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str) -> Answer needs { http.Client } fails { proton.core.archive.Failure } {
+fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str) -> Answer needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let request = try {
         let request = proton.core.download.request(url, net)?.with_header("Accept", "application/vnd.github.v3+json")?
         if github && !net.token.is_empty() { request = request.with_header("Authorization", "Bearer ${net.token}")? }
@@ -213,7 +213,7 @@ fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str) -> Answ
 fn on_github(p: proton.core.releases.Provider) -> bool { p.api.kind == .GitHub || p.api.kind == .Actions }
 
 /// The text of a small file, such as a checksum list.
-pub fn small_file(url: str, net: proton.core.download.Net) -> str needs { http.Client } fails { proton.core.archive.Failure } {
+pub fn small_file(url: str, net: proton.core.download.Net) -> str needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     ask(url, false, net, "")?.text
 }
 
@@ -277,7 +277,7 @@ pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.cor
 }
 
 /// One release by its tag, for those too old for the release list.
-pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.download.Net) -> Entry needs { http.Client } fails { proton.core.archive.Failure } {
+pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.download.Net) -> Entry needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let plain = proton.core.paths.is_component(tag)
     for b in std.bytes.of_str(tag) {
         let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')

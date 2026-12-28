@@ -78,6 +78,10 @@ pub struct State {
     pub backups: Vec<proton.core.cleanup.Backup> = []
     /// True while a cleanup job runs. Only one may run at a time.
     pub tidying: bool = false
+    /// Unused versions and leftover prefixes found by the last search.
+    pub unused: Vec<proton.jobs.Unused> = []
+    /// True once a search for unused files has finished.
+    pub searched: bool = false
     /// The path whose delete button was clicked once. The second click acts.
     pub confirming: str = ""
 }
@@ -167,7 +171,7 @@ fn start_tidy(mut s: State, move job: proton.jobs.Job) {
     s.outbox.push(job)
 }
 
-fn receive(mut s: State, move report: proton.jobs.Report) {
+fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
     match report {
         .Loaded { world } => {
             let offered: Vec<proton.core.models.Runner> = []
@@ -217,6 +221,11 @@ fn receive(mut s: State, move report: proton.jobs.Report) {
         .Tidied { text, why } => {
             s.tidying = false
             s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t("cleanup_failed")}: $why" }
+        }
+        .Unused { items } => {
+            s.unused = items.clone()
+            s.searched = true
+            s.tidying = false
         }
     }
 }
@@ -270,7 +279,7 @@ fn edit(mut s: State, game_index: u64, changes: Vec<proton.core.changes.Change>)
 }
 
 /// Apply one message to the state. No filesystem, network or clock calls: work goes to `outbox`.
-pub fn apply(mut s: State, move msg: proton.msg.Msg) {
+pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
     match msg {
         .PickFilter(i) => {
             if i < 0 {
@@ -406,6 +415,23 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) {
             let launcher = target(s) ?? return
             if !confirmed(mut s, path) { return }
             start_tidy(mut s, .RemoveLeftover { root: launcher.root.clone(), path: path.clone() })
+        }
+        .FindUnused => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            start_tidy(mut s, .FindUnused { launcher: launcher.clone() })
+        }
+        .BackUpLeftover { path } => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            if !confirmed(mut s, path) { return }
+            start_tidy(mut s, .BackUpLeftover { root: launcher.root.clone(), path: path.clone() })
+        }
+        .RemoveCleanupTool { path } => {
+            let t = target(s) ?? return
+            let launcher = launcher_of(s, t.id.clone()) ?? return
+            s.outbox.push(.Remove { launcher: launcher, path: path.clone() })
+            s.banner = "${proton.i18n.t("removed")} ${proton.core.paths.basename(path)}."
         }
         .InstallTool(idx) => {
             if idx >= s.tools.len() { return }

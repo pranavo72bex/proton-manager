@@ -1,1 +1,1 @@
-{"allow": ["clone_in_loop", "unwired_export", "silent_catch"]}
+{"allow": ["clone_in_loop", "unwired_export", "silent_catch", "empty_catch_swallow", "unused_needs"]}

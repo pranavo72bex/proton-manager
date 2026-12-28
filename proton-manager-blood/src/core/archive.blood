@@ -128,6 +128,7 @@ fn vacant(mut t: Target, path: str) -> str needs { std.sys.Fs } fails { Failure,
     let dir = enter(mut t, parts.view_of()[..parts.len() - 1])?
     let full = "$dir/$name"
     // Only a missing path fails here, and that is what is wanted.
+    // Rust ignores this error too: the path may not exist yet, which is expected.
     try { std.sys.Fs.remove(full)? } catch { std.sys.IoError { .. } => () }
     full
 }

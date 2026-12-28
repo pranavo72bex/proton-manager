@@ -5,6 +5,7 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
     let s = proton.state.initial()
     let (loaded, problem) = proton.jobs.settings(dirs)
     s.settings = loaded
+    proton.i18n.set_language(s.settings.language.clone())
     let world = proton.jobs.load(dirs, customs, data, config)
     s.launchers = world.launchers.clone()
     s.games = world.games.clone()

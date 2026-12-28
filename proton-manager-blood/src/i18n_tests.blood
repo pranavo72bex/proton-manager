@@ -1,0 +1,17 @@
+namespace proton.i18n
+
+test "language switching changes words" {
+    provide { std.sys.MemFs } {
+        proton.i18n.set_language(.None)
+        assert proton.i18n.t("sidebar_settings") == "Settings"
+        proton.i18n.set_language(.Some("de"))
+        assert proton.i18n.t("sidebar_settings") == "Einstellungen"
+    }
+}
+
+test "missing key returns the key" {
+    provide { std.sys.MemFs } {
+        proton.i18n.set_language(.None)
+        assert proton.i18n.t("nonexistent_key_xyz") == "nonexistent_key_xyz"
+    }
+}

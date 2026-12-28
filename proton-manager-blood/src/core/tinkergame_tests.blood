@@ -1,0 +1,34 @@
+namespace proton.core.tinkergame
+
+test "old settings are copied and earlier ones kept" {
+    provide { std.sys.MemFs } {
+        let dir = "/tmp/proton-test-tinker"
+        let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => {} }
+        let old = "$dir/steamtinkerlaunch"
+        let new = "$dir/tinkergame"
+        let _ = try { std.sys.Fs.remove_tree(dir)? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.make_dir_all("$old/gamecfgs/id")? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.make_dir_all("$old/logs")? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.make_dir_all(new)? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.write("$old/global.conf", std.bytes.of_str("GLOBALMISCDIR=\"/usr/share/x\"\nWINEEXTDIR=\"$old/wine\"\n"))? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.write("$old/gamecfgs/id/620.conf", std.bytes.of_str("USEGAMESCOPE=\"1\"\n"))? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.write("$old/SteamTinkerLaunch.txt", std.bytes.of_str("a\n"))? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.write("$new/global.conf", std.bytes.of_str("new\n"))? } catch { std.sys.IoError { .. } => {} }
+        let _ = try { std.sys.Fs.write("$new/only-new.conf", std.bytes.of_str("kept\n"))? } catch { std.sys.IoError { ..} => {} }
+
+        match (try { copy_settings(old, new)? } catch { proton.core.archive.Failure { .. } => .None }) {
+            .Some(backup) => {
+                assert (std.sys.Fs.read_text("$new/global.conf") ?? "") == "WINEEXTDIR=\"$new/wine\"\n"
+                assert (std.sys.Fs.read_text("$new/gamecfgs/id/620.conf") ?? "") == "USEGAMESCOPE=\"1\"\n"
+                assert (std.sys.Fs.read_text("$new/only-new.conf") ?? "") == "kept\n"
+                assert !is_kind("$new/logs", .Dir)
+                assert (std.sys.Fs.read_text("$backup/global.conf") ?? "") == "new\n"
+                assert (std.sys.Fs.read_text("$old/global.conf") ?? "") == "GLOBALMISCDIR=\"/usr/share/x\"\nWINEEXTDIR=\"$old/wine\"\n"
+            }
+            .None => {
+                assert false
+            }
+        }
+    }
+}

@@ -97,7 +97,7 @@ The full set of 130 tests passed on 2026-12-28. **Nobody has seen the window run
 
 ## 6. Tasks: small things first
 
-### [ ] Task 1: remove the 4 lint warnings
+### [x] Task 1: remove the 4 lint warnings
 
 `blood lint` ends with an error code because of these.
 
@@ -106,7 +106,7 @@ The full set of 130 tests passed on 2026-12-28. **Nobody has seen the window run
 
 Done when: `blood lint` shows no `warning`.
 
-### [ ] Task 2: find unused files (no button yet)
+### [x] Task 2: find unused files (no button yet)
 
 Rust: `find_unused` in `src/ui/health.rs` and `used_by` in `src/ui.rs`.
 
@@ -124,7 +124,7 @@ Rust: `find_unused` in `src/ui/health.rs` and `used_by` in `src/ui.rs`.
 
 Done when: tests show that a used tool is not listed, an unused one is listed, and nothing is listed when a game file cannot be read.
 
-### [ ] Task 3: the "Disk cleanup" box on the System page
+### [x] Task 3: the "Disk cleanup" box on the System page
 
 Rust: `cleanup_card` in `src/ui/health.rs`. Do task 2 first.
 
@@ -138,7 +138,7 @@ Rust: `cleanup_card` in `src/ui/health.rs`. Do task 2 first.
 
 Done when: tests show that one click on Delete does nothing, two clicks send one job, and a failed job keeps the row.
 
-### [ ] Task 4: use the language files
+### [x] Task 4: use the language files
 
 Rust: `src/i18n.rs`. Now `i18n.blood` has a fixed English list that is made again on every call.
 

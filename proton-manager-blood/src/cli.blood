@@ -214,6 +214,7 @@ fn outdated(s: Session) -> Vec<Row> needs { http.Client, std.sys.Fs, std.sys.Clo
 fn show(name: str, progress: proton.core.download.Progress, finished: std.sync.Atomic<bool>) needs { std.sys.Stdio, std.tasks.Tasks } {
     while !finished.load(.Acquire) {
         let percent = proton.core.download.percent(progress.done.load(.Relaxed), progress.total.load(.Relaxed))
+        // Rust ignores this error too: a failed progress write is non-critical.
         try { std.sys.Stdio.write_err_bytes(std.bytes.of_str("\r$name $percent%").view_of())? } catch { std.sys.IoError { .. } => () }
         std.tasks.sleep(std.time.millis(200)) ?? ()
     }

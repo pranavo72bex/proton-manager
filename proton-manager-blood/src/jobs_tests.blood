@@ -12,3 +12,70 @@ test "a cleanup job for an unknown game changes nothing and says why" {
         }
     }
 }
+
+test "find unused lists an unused tool" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        let root = "/home/u/.local/share/Steam"
+        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
+        std.sys.Fs.make_dir_all("$root/steamapps")?
+        std.sys.Fs.write("$root/steamapps/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n\t}\n}\n"))?
+        std.sys.Fs.make_dir_all("$root/config")?
+        std.sys.Fs.write("$root/config/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n\t}\n}\n"))?
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        let launchers = proton.core.scan.detect_launchers("/home/u", [], "", "")
+        let launcher = launchers[0].clone()
+        let out = files(.FindUnused { launcher: launcher }, dirs)
+        assert out.len() == 1
+        match out[0] {
+            .Unused { items } => {
+                assert items.len() >= 1
+            }
+            _ => assert false
+        }
+    }
+}
+
+test "a used tool is not listed as unused" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        let root = "/home/u/.local/share/Steam"
+        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
+        std.sys.Fs.make_dir_all("$root/steamapps/common/Dota 2 beta")?
+        std.sys.Fs.write("$root/steamapps/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n\t}\n}\n"))?
+        std.sys.Fs.make_dir_all("$root/config")?
+        std.sys.Fs.write("$root/config/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n\t}\n}\n"))?
+        std.sys.Fs.write("$root/config/config.vdf", std.bytes.of_str("\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"570\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton9-20\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"))?
+        std.sys.Fs.write("$root/steamapps/appmanifest_570.acf", std.bytes.of_str("\"AppState\"\n{\n\t\"appid\"\t\t\"570\"\n\t\"name\"\t\t\"Dota 2\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"Dota 2 beta\"\n}\n"))?
+        std.sys.Fs.write("$root/compatibilitytools.d/GE-Proton9-20/compatibilitytool.vdf", std.bytes.of_str("\"compatibilitytools\"\n{\n\t\"compat_tools\"\n\t{\n\t\t\"GE-Proton9-20\"\n\t\t{\n\t\t\t\"display_name\"\t\t\"GE-Proton9-20\"\n\t\t}\n\t}\n}\n"))?
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        let launchers = proton.core.scan.detect_launchers("/home/u", [], "", "")
+        let launcher = launchers[0].clone()
+        let out = files(.FindUnused { launcher: launcher }, dirs)
+        assert out.len() == 1
+        match out[0] {
+            .Unused { items } => {
+                // The tool is used by a game, so it should not be listed.
+                assert items.is_empty()
+            }
+            _ => assert false
+        }
+    }
+}
+
+test "nothing is listed when a game file cannot be read" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        let root = "/home/u/.local/share/Steam"
+        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
+        std.sys.Fs.make_dir_all("$root/steamapps")?
+        // No libraryfolders.vdf - so game files cannot be read.
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        let launcher = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: root.clone(), packaging: .System }
+        let out = files(.FindUnused { launcher: launcher }, dirs)
+        assert out.len() == 1
+        match out[0] {
+            .Unused { items } => {
+                assert items.is_empty()
+            }
+            _ => assert false
+        }
+    }
+}

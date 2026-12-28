@@ -34,7 +34,7 @@ pub fn takes_files(dir: str) needs { std.sys.Fs } fails { proton.core.archive.Fa
 fn swap(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     try {
         let file = std.sys.AtomicFile.create(path, mode)?
-        let written = try { std.sys.AtomicFile.write_all(file, bytes)? } catch {
+        let _written = try { std.sys.AtomicFile.write_all(file, bytes)? } catch {
             e => { std.sys.AtomicFile.abort(move file); fail e }
         }
         std.sys.AtomicFile.commit_durable(move file, .Stable)?
