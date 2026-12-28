@@ -30,6 +30,7 @@ pub fn catalog() -> Vec<proton.core.models.Runner> {
             sha256: ""
             size: 0
             notes: item.1.clone()
+            launcher_id: ""
         })
     }
     out
@@ -109,6 +110,7 @@ pub fn merge_catalog(mut s: proton.state.State) -> () {
                     sha256: candidate.sha256.clone()
                     size: candidate.size
                     notes: candidate.notes.clone()
+                    launcher_id: ""
                 })
             }
         } else {
@@ -167,6 +169,7 @@ pub fn refresh_tools(mut s: proton.state.State, owner_repo: str) -> proton.state
             sha256: release.sha256.clone()
             size: release.size
             notes: release.notes.clone()
+            launcher_id: steam_root.clone()
         })
     }
     s.tools = merged

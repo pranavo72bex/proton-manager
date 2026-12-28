@@ -259,6 +259,7 @@ pub fn installed_tools(launcher: proton.core.models.Launcher) -> Vec<proton.core
                 sha256: ""
                 size: 0
                 notes: ""
+                launcher_id: launcher.id.clone()
             })
         }
     }
@@ -280,6 +281,7 @@ pub fn installed_tools(launcher: proton.core.models.Launcher) -> Vec<proton.core
                 sha256: ""
                 size: 0
                 notes: "Distribution package"
+                launcher_id: launcher.id.clone()
             })
         }
     }

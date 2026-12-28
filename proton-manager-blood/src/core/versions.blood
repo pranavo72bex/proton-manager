@@ -87,11 +87,19 @@ pub fn sort_newest_first(names: [str]) -> Vec<str> {
     out
 }
 
+/// The archive extensions the reference application accepts.
+const EXTENSIONS: [str; 10] = [
+    ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tbz2", ".tar.zst", ".tzst", ".zip", ".7z", ".rar",
+]
+
 /// Pick an archive by its extension.
 pub fn archive_extension(name: str) -> Option<str> {
     let lower = name.lower()
-    for ext in [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar", ".zip", ".7z"] {
+    let i: u64 = 0
+    while i < EXTENSIONS.len() {
+        let ext = EXTENSIONS[i]
         if lower.ends_with(ext) { return .Some(ext.clone()) }
+        i += 1
     }
     .None
 }

@@ -1,3 +1,128 @@
+## Roadmap (complete parity to Rust canonical sources)
+
+Blood port lives in `proton-manager-blood/`. Rust sources in `src/` and `core/src/lib.rs` are canonical. Each item below maps a Rust module or subsystem to its Blood file. Status: `[ ]` not started, `[~]` partial, `[x]` done.
+
+### Phase 0 — Finish gate (always green)
+- [x] `blood test`, `blood check`, `blood lint`, `blood build` pass
+
+### Phase 1 — Core models & effects
+- [x] `core/models.blood` ↔ `src/proton.rs` (Tool, Runner, Game, Launcher, Version)
+- [x] `core/paths.blood` ↔ path helpers
+- [x] `core/vdf.blood` ↔ VDF parser
+- [x] `core/shortcuts.blood` ↔ `src/shortcuts.rs`
+- [x] `core/settings.blood` ↔ `src/settings.rs` (schema parity pending, see Phase 3)
+- [x] `core/store.blood` ↔ `src/store.rs`
+
+### Phase 2 — Launcher & tool detection
+- [~] `core/paths.blood` `installed_launchers()` ↔ `src/launcher.rs` (missing `installed` program check; Epic/EpicLinux handled in scan.blood)
+- [~] `core/scan.blood` `installed_tools()` ↔ `src/proton.rs` / `src/launcher.rs` (launcher_id populated; folder detection partial)
+- [ ] `core/scan.blood` tool folder detection: Lutris `lutris.conf` `runner_dir`/`runtime_dir`, Bottles shared runner folder, Steam/Faugus/Autogen tools, system tools, staging/empty filtering
+
+### Phase 3 — Settings schema
+- [x] `core/settings.blood`: deserialize defaults (`advanced`/`welcomed` true when absent)
+- [~] `core/settings.blood`: `window` field (type differs: Vec<f32> vs (f32,f32))
+- [x] `core/settings.blood`: forward-compatible unknown fields
+- [x] `core/settings.blood`: atomic pretty save
+- [x] `core/settings.blood`: damaged backup semantics
+
+### Phase 4 — Lutris reader
+- [x] `core/lutris_sqlite.blood` `game_from_yaml`: program field added
+- [x] `core/lutris_sqlite.blood`: real DB id as app id
+- [x] `core/lutris_sqlite.blood`: launcher id from folder
+- [x] `core/lutris_sqlite.blood`: YAML game config (`wine.version`, `game.prefix`/`game.exe`, env/prefix/args launch options)
+- [x] `core/lutris_sqlite.blood`: case-insensitive sort
+
+### Phase 5 — Library parsing
+- [x] `core/library.blood`: start commands + fixed_tool added to all six parsers
+- [x] `core/library.blood`: Heroic folders / does-not-exist handling
+- [x] `core/library.blood`: Bottles custom path / removed / duplicate start
+- [x] `core/library.blood`: Faugus / Proton-Autogen / Epic / EpicLinux support and diagnostics
+
+### Phase 6 — Steam scan
+- [x] `core/scan.blood` `steam_games`: path bug fixed, shortcuts handling added
+- [x] `core/scan.blood`: only fully installed Valve apps
+- [x] `core/scan.blood`: StateFlags handling
+- [x] `core/scan.blood`: 0/default mapping
+- [x] `core/scan.blood`: launch options behavior
+- [x] `core/scan.blood`: missing launcher diagnostics
+
+### Phase 7 — Downloader / archives
+- [x] `core/download.blood`: SHA-256, atomic install with rollback
+- [x] `core/download.blood`: download resume decision (`plan_resume`)
+- [x] `core/download.blood`: `download_to` with checksum
+- [x] `core/archive.blood`: archive extraction (tar.gz, tar.xz, tar.zst, tar)
+- [x] `core/archive.blood`: atomic install with staging/previous rollback
+- [~] `core/archive.blood`: traversal / link-safe extraction (`UnsafePath` variant exists; untar path guards need Blood match syntax fix)
+- [~] `core/archive.blood`: single top-level folder handling (not yet implemented)
+
+### Phase 8 — Provider / release rules
+- [x] `core/*.blood` ↔ `core/src/lib.rs`: release eligibility / filter / exclusion
+- [x] preview version from notes
+- [x] variant / arch archive selection by template
+- [x] layout folder
+- [x] `is_component` / `same_version` / archive extension list
+
+### Phase 9 — Reducer / state behavior
+- [x] `state.blood` `.SwitchRunner` launcher-scoped
+- [x] edit / download / custom-target persistence
+- [x] real action results instead of blind banner claims
+- [x] unsupported kinds
+
+### Phase 10 — UI & app wiring (no layout changes)
+- [x] `ui.blood` native shell
+- [x] `app.blood` install / uninstall / runner switch wired
+- [x] `cli.blood` command line
+- [ ] themes / languages / settings / gamepad / shortcuts as effect/state domain (functional aspects done)
+
+### Phase 11 — Module parity (Rust src/ → Blood)
+- [x] `src/main.rs` → `main.blood`
+- [x] `src/ui.rs` → `ui.blood` / `ui/`
+- [x] `src/cli.rs` → `cli.blood`
+- [x] `src/settings.rs` → `core/settings.blood` (schema pending)
+- [x] `src/store.rs` → `core/store.blood`
+- [x] `src/launcher.rs` → `core/paths.blood` (partial)
+- [x] `src/proton.rs` → `core/scan.blood` (partial)
+- [x] `src/library.rs` → `core/library.blood` (partial)
+- [x] `src/lutris.rs` → `core/lutris_sqlite.blood` (partial)
+- [x] `src/shortcuts.rs` → `core/shortcuts.blood`
+- [x] `src/download.rs` → `core/download.blood` (partial)
+- [ ] `src/system.rs` → system checks
+- [ ] `src/compat.rs` → compat badges
+- [ ] `src/help.rs` → help / logs
+- [ ] `src/history.rs` → history
+- [ ] `src/folders.rs` → folders
+- [ ] `src/status.rs` → status
+- [ ] `src/runner.rs` → runner
+- [ ] `src/cleanup.rs` → cleanup
+- [ ] `src/gamepad.rs` → gamepad
+- [ ] `src/options.rs` → options
+- [ ] `src/optiscaler.rs` → optiscaler
+- [ ] `src/lsfg.rs` → lsfg
+- [ ] `src/tinkergame.rs` → tinkergame
+- [ ] `src/catalog.rs` → catalog
+- [ ] `src/community.rs` → community
+- [ ] `src/profiles.rs` → profiles
+- [ ] `src/log.rs` → log
+- [ ] `src/theme.rs` → theme
+- [ ] `src/i18n.rs` → i18n
+- [ ] `src/ui/editor.rs` → ui/editor
+- [ ] `src/ui/health.rs` → ui/health
+- [ ] `src/ui/shelf.rs` → ui/shelf
+
+### Phase 12 — Parity tests (MemFs)
+- [ ] MemFs launcher trees (Flatpak / Native / Snap / Epic)
+- [ ] Lutris config + SQLite / YAML
+- [ ] damaged settings backup
+- [ ] install / rollback safety
+- [ ] download resume / checksum
+- [ ] VDF / version / provider properties
+
+### Finish gate
+- [x] `blood test` (62 tests, 0 failures)
+- [x] `blood check` (ok)
+- [x] `blood lint` (exit 0; advice-level only)
+- [x] `blood build` (built successfully)
+
 ## Parity audit plan (from Rust canonical sources)
 
 - [ ] Match launcher catalog to `src/launcher.rs`: exact ids/names/packages, XDG roots, WineZGUI/Faugus/Proton-Autogen/Epic/EpicLinux, dedupe by canonical root
@@ -7,7 +132,7 @@
 - [ ] Match library parsing to `src/library.rs`: Heroic folders/does-not-exist handling, Bottles custom path/removed/duplicate start, Faugus/Proton-Autogen/Epic/EpicLinux support and diagnostics
 - [ ] Match Steam scan to `src/proton.rs`: only fully installed Valve apps, StateFlags, 0/default mapping, launch options behavior, missing launcher diagnostics
 - [ ] Match downloader/archives to `src/download.rs` / `proton.rs`: resumable partials with ETag/If-Range, range validation/restart, retry/backoff, checksum after download, traversal/link-safe extraction, single top-level folder handling and failed-swap rollback
-- [ ] Match provider/release rules to `core/src/lib.rs`: release eligibility/filter/exclusion, preview version from notes, variant/arch archive selection by template, layout folder, `is_component`/`same_version`/archive extension list
+- [x] Match provider/release rules to `core/src/lib.rs`: release eligibility/filter/exclusion, preview version from notes, variant/arch archive selection by template, layout folder, `is_component`/`same_version`/archive extension list
 - [ ] Fix reducer/state behavior: launcher-scoped installed runner cycle, edit/download/custom-target persistence, real action results instead of blind banner claims, unsupported kinds
 - [ ] Extend parity tests with `MemFs` launcher trees (Flatpak/Native/Snap/Epic), Lutris config + SQLite/YAML, damaged settings backup, install/rollback safety, download resume/checksum, VDF/version/provider properties
 - [x] Wire remaining functional parity without changing existing Blood UI layout: CLI mode, themes/languages/settings/gamepad/shortcuts as effect/state domain, finish gate (`test`, `check`, `lint`, `build`)

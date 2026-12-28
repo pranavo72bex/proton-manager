@@ -200,7 +200,9 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) {
             // Collect runner names for this launcher's tools.
             let names: Vec<str> = []
             for tool in s.tools.view_of() {
-                if tool.installed { names.push(tool.name.clone()) }
+                if tool.installed && (tool.launcher_id.is_empty() || tool.launcher_id == launcher_id) {
+                    names.push(tool.name.clone())
+                }
             }
             if names.len() == 0 {
                 s.games[game_index].runner = .None

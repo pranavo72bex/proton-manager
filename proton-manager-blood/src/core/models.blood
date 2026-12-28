@@ -113,6 +113,8 @@ pub struct Runner {
     pub sha256: str
     pub size: u64
     pub notes: str
+    /// The launcher this runner belongs to, when known.
+    pub launcher_id: str = ""
 }
 
 /// One installed game and the runner it uses.
