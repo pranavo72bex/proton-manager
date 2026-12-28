@@ -314,6 +314,43 @@ pub fn default_tool(root: str) -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
+/// The release a game names while it is not installed, when its project is known.
+pub fn missing_version(launcher: proton.core.models.Launcher, installed: Vec<str>, tool: str) -> Option<proton.core.feeds.Entry> needs { std.sys.Fs } {
+    let provider = "proton-ge"
+    if !proton.core.install.supports(launcher, provider, .Proton) { return .None }
+    let rest = try { tool.strip_prefix("GE-Proton")? } catch { std.NotFound { .. } => return .None }
+    let parts = rest.split("-")
+    if parts.len() != 2 { return .None }
+    let major = parts[0]
+    let minor = parts[1]
+    if major.is_empty() || minor.is_empty() { return .None }
+    for b in std.bytes.of_str(major) { if b < '0' || b > '9' { return .None } }
+    for b in std.bytes.of_str(minor) { if b < '0' || b > '9' { return .None } }
+    // Already installed.
+    for folder in installed {
+        if proton.core.paths.basename(folder) == tool { return .None }
+    }
+    // System tools from the distribution count as installed.
+    let system_dir = "/usr/share/steam/compatibilitytools.d"
+    for entry in std.sys.Fs.list(system_dir) ?? [] {
+        let path = proton.core.paths.join(system_dir, entry.name)
+        let stat = std.sys.Fs.stat(path) ?? continue
+        if stat.kind != .Dir { continue }
+        if entry.name == tool { return .None }
+    }
+    .Some(proton.core.feeds.Entry {
+        provider: provider
+        category: .Proton
+        name: tool.clone()
+        folder: tool.clone()
+        url: ""
+        size: 0
+        sha256: .None
+        sums: .None
+        preview: false
+    })
+}
+
 /// Removes a tool, which must be directly in one of the launcher's tool folders.
 pub fn uninstall(launcher: proton.core.models.Launcher, path: str, dirs: proton.core.paths.Dirs) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let inside = proton.core.paths.normalize(path) == path && tool_folders(launcher).contains(proton.core.paths.parent(path))

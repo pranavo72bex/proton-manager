@@ -71,7 +71,11 @@ fn releases(s: Session, p: proton.core.releases.Provider) -> Vec<proton.core.fee
             break
         }
     }
-    let (entries, problem) = proton.core.feeds.releases(feed, s.dirs.cache, s.net, false)?
+    let (entries, problem) = if p.id.starts_with("custom-") {
+        proton.core.feeds.releases_single(p.clone(), s.dirs.cache, s.net, false)?
+    } else {
+        proton.core.feeds.releases(feed, s.dirs.cache, s.net, false)?
+    }
     if !problem.is_empty() { std.sys.Stdio.eprintln("${p.title}: showing the saved list: $problem") }
     let found: Vec<proton.core.feeds.Entry> = []
     for entry in entries { if entry.provider == p.id { found.push(entry.clone()) } }
@@ -87,10 +91,17 @@ fn folders(l: proton.core.models.Launcher) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// The tools a launcher can use whose id, title or description has `wanted`.
-fn tools(l: proton.core.models.Launcher, wanted: str) -> Vec<Row> needs { std.sys.Fs } {
+fn tools(l: proton.core.models.Launcher, wanted: str) -> Vec<Row> needs { http.Client, std.sys.Env, std.sys.Fs } {
     let needle = std.text.lower(wanted)
     let rows: Vec<Row> = []
-    for p in proton.core.releases.providers() {
+    let dirs = proton.core.paths.dirs()
+    let providers: Vec<proton.core.releases.Provider> = proton.core.releases.providers()
+    let (settings, _) = proton.core.settings.load(proton.core.paths.join(dirs.config, "settings.json"))
+    if !settings.catalog.is_empty() {
+        let net = proton.core.download.net_of(settings)
+        try { for p in proton.core.catalog.load(settings.catalog, net)? { providers.push(p.clone()) } } catch { _ => {} }
+    }
+    for p in providers {
         if !proton.core.install.supports(l, p.id, proton.core.feeds.category_of(p.category)) { continue }
         if !p.id.contains(needle) && !std.text.lower(p.title).contains(needle) && !std.text.lower(p.description).contains(needle) { continue }
         let value = std.json.object()
@@ -187,7 +198,13 @@ fn available(s: Session, id: str) -> Vec<Row> needs { http.Client, std.sys.Fs, s
 fn updates(s: Session, only: str) -> Vec<proton.core.install.Update> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let l = launcher(s)?
     let online: Vec<proton.core.feeds.Entry> = []
-    for p in proton.core.releases.providers() {
+    let providers: Vec<proton.core.releases.Provider> = proton.core.releases.providers()
+    let (settings, _) = proton.core.settings.load(proton.core.paths.join(s.dirs.config, "settings.json"))
+    if !settings.catalog.is_empty() {
+        let net = proton.core.download.net_of(settings)
+        try { for p in proton.core.catalog.load(settings.catalog, net)? { providers.push(p.clone()) } } catch { _ => {} }
+    }
+    for p in providers {
         if !only.is_empty() && p.id != only { continue }
         if !proton.core.install.supports(l, p.id, proton.core.feeds.category_of(p.category)) { continue }
         // One list that cannot be read must not stop the other updates.

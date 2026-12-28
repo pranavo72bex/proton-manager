@@ -1,0 +1,80 @@
+namespace proton.core.system
+
+@derive(Copy, Eq, Show)
+pub enum Gpu {
+    Nvidia
+    Amd
+    Intel
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fit {
+    Works
+    NotInstalled
+    OtherGpu
+}
+
+pub struct Check {
+    pub name: str
+    pub problem: str
+    pub ok: bool
+    pub found: str
+    pub fix: Option<str>
+}
+
+pub struct System {
+    pub cards: Vec<Gpu>
+    pub wrappers: Vec<str>
+    pub family: Option<str>
+    pub checks: Vec<Check>
+}
+
+pub fn default_system() -> System {
+    System { cards: [], wrappers: [], family: .None, checks: [] }
+}
+
+pub fn has(system: System, gpu: Gpu) -> bool {
+    system.cards.contains(gpu)
+}
+
+pub fn fit(system: System, option: str) -> Fit {
+    let parts = std.text.split(option, " ")
+    let program = if parts.len() == 0 { "" } else { parts[0] }
+    let wrappers_list: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
+    let is_wrapper = wrappers_list.contains(program)
+    if is_wrapper && !system.wrappers.contains(program) {
+        return .NotInstalled
+    }
+    let only_for: Vec<(str, Gpu)> = [
+        ("ENABLE_LAYER_MESA_ANTI_LAG=1", .Amd),
+        ("PROTON_DLSS_UPGRADE=1", .Nvidia),
+        ("PROTON_DLSS_INDICATOR=1", .Nvidia),
+        ("PROTON_STREAMLINE_UPGRADE=1", .Nvidia),
+        ("PROTON_ENABLE_NGX_UPDATER=1", .Nvidia),
+        ("PROTON_HIDE_NVIDIA_GPU=1", .Nvidia),
+        ("PROTON_NVIDIA_LIBS=1", .Nvidia),
+        ("NVPRESENT_ENABLE_SMOOTH_MOTION=1", .Nvidia),
+        ("__NV_PRIME_RENDER_OFFLOAD=1", .Nvidia),
+        ("__VK_LAYER_NV_optimus=NVIDIA_only", .Nvidia),
+        ("__GLX_VENDOR_LIBRARY_NAME=nvidia", .Nvidia),
+        ("PROTON_HIDE_INTEL_GPU=1", .Intel),
+    ]
+    for (name, gpu) in only_for {
+        if name == option {
+            if !system.cards.is_empty() && !has(system, gpu) {
+                return .OtherGpu
+            }
+        }
+    }
+    .Works
+}
+
+
+
+pub fn recommended(system: System) -> Vec<str> {
+    []
+}
+
+pub fn install_wrapper(system: System, option: str) -> Option<str> {
+    .None
+}

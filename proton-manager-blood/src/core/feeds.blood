@@ -276,6 +276,36 @@ pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.cor
     }
 }
 
+/// Reads a release list for one provider only (used for user catalogs).
+pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
+    let old: Option<Vec<Entry>> = try { .Some(parse(p.clone(), std.sys.Fs.read_text(list_path(cache, p.clone()))?)?) } catch { _ => .None }
+    if !fresh && old is .Some(entries) {
+        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(list_path(cache, p.clone()))? }
+        if stat is .Some(stat) {
+            let age = std.sys.Clock.wall().ns - stat.modified.ns
+            if age >= 0 && age < FRESH_NS { return (entries.clone(), "") }
+        }
+    }
+    let etag = if old is .Some(_) { std.sys.Fs.read_text(etag_path(cache, p.clone())) ?? "" } else { "" }
+    let query = if p.api.kind == .Actions { "per_page=30&status=success&branch=master" } else { "per_page=100&page=1" }
+    try {
+        let answer = ask("${p.api.url}?$query", on_github(p.clone()), net, etag)?
+        if answer.same {
+            let entries = old ?? fail failure("the server sent no list")
+            std.sys.Fs.set_times(list_path(cache, p.clone()), .Now, .Now) ?? ()
+            return (entries.clone(), "")
+        }
+        let entries = parse(p.clone(), answer.text)?
+        keep(cache, p.clone(), answer) ?? ()
+        (entries, "")
+    } catch {
+        e => match old {
+            .Some(entries) => (entries.clone(), e.why)
+            .None => fail failure(e.why)
+        }
+    }
+}
+
 /// One release by its tag, for those too old for the release list.
 pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.download.Net) -> Entry needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let plain = proton.core.paths.is_component(tag)

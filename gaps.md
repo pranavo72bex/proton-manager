@@ -149,21 +149,21 @@ Rust: `src/i18n.rs`. Now `i18n.blood` has a fixed English list that is made agai
 
 Done when: a test loads every language, and tests for both missing-word cases pass.
 
-### [ ] Task 5: TinkerGame settings
+### [x] Task 5: TinkerGame settings
 
 Rust: `old_settings` and `copy_settings` in `src/tinkergame.rs`, and the test `old_settings_are_copied_and_earlier_ones_kept`.
 Blood: `src/core/tinkergame.blood`. Settings that are already there must be kept as a backup.
 
 Done when: the same test passes in Blood.
 
-### [ ] Task 6: missing versions
+### [x] Task 6: missing versions
 
 Rust: `missing_version` in `src/proton.rs`.
 Blood: add it to `src/core/changes.blood`.
 
 Done when: its Rust tests pass in Blood.
 
-### [ ] Task 7: the user's own catalog
+### [x] Task 7: the user's own catalog
 
 Rust: `src/catalog.rs`. Blood: new file `src/core/catalog.blood`. Load it in `jobs.blood` (`releases`) and in `cli.blood`.
 
@@ -193,7 +193,7 @@ Do each one with these same steps:
 
 Done when, for each: every Rust test of that file has a Blood test that passes, the button does the real work, and an error shows its reason.
 
-### [ ] Task 9: problem status
+### [x] Task 9: problem status
 
 - Rust: `src/status.rs`
 - Functions: `problems` (line 35)

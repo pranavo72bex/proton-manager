@@ -76,14 +76,14 @@ pub fn copy_settings(old: str, new: str) -> Option<str> needs { std.sys.Fs } fai
     }
     let staging = proton.core.paths.join(parent, ".tinkergame-staging")
     let _ = try { std.sys.Fs.remove_tree(staging.clone())? } catch { std.sys.IoError { .. } => {} }
-    std.sys.Fs.make_dir_all(staging.clone())?
+    try { std.sys.Fs.make_dir_all(staging.clone())? } catch { e => fail proton.core.archive.io_failure(e) }
     let made = proton.core.paths.join(staging, "new")
-    std.sys.Fs.make_dir_all(made.clone())?
+    try { std.sys.Fs.make_dir_all(made.clone())? } catch { e => fail proton.core.archive.io_failure(e) }
     let had = is_kind(new, .Dir)
     if had {
-        copy(new.clone(), made.clone(), .None)?
+        try { copy(new.clone(), made.clone(), .None)? } catch { e => fail e }
     }
-    copy(old.clone(), made.clone(), .Some((old.clone(), new.clone())))?
+    try { copy(old.clone(), made.clone(), .Some((old.clone(), new.clone())))? } catch { e => fail e }
     // Find backup name
     let backup: Option<str> = .None
     if had {
@@ -99,7 +99,7 @@ pub fn copy_settings(old: str, new: str) -> Option<str> needs { std.sys.Fs } fai
     }
     // Rename new to backup
     if backup.clone() is .Some(b) {
-        std.sys.Fs.rename(new.clone(), b.clone())?
+        try { std.sys.Fs.rename(new.clone(), b.clone())? } catch { e => fail proton.core.archive.io_failure(e) }
     }
     // Rename made to new
         let rename_result = try { std.sys.Fs.rename(made.clone(), new.clone())?; true } catch { std.sys.IoError { ..} => false }
@@ -113,19 +113,21 @@ pub fn copy_settings(old: str, new: str) -> Option<str> needs { std.sys.Fs } fai
 }
 
 /// Copy files from `from` to `to`. If `moved` is Some, transform names and content.
-fn copy(from: str, to: str, moved: Option<(str, str)>) needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
-    std.sys.Fs.make_dir_all(to)?
-    let entries = std.sys.Fs.list(from)?
+fn copy(from: str, to: str, moved: Option<(str, str)>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    try { std.sys.Fs.make_dir_all(to)? } catch { e => fail proton.core.archive.io_failure(e) }
+    let entries = try { std.sys.Fs.list(from)? } catch { e => fail proton.core.archive.io_failure(e) }
     for entry in entries {
         let path = proton.core.paths.join(from, entry.name)
-        let name = entry.name
+        let name = entry.name.clone()
         if moved.is_some() {
             name = name.replace("SteamTinkerLaunch", "TinkerGame")
         }
         // Skip logs when copying from old
-        if moved.is_some() && from == moved.unwrap().0 && entry.name == "logs" {
-            continue
+        let skip_logs = false
+        if moved is .Some(mv) {
+            if from == mv.0 && entry.name == "logs" { skip_logs = true }
         }
+        if skip_logs { continue }
         let target = proton.core.paths.join(to, name)
         if entry.kind == .Dir {
             copy(path, target, moved)?
@@ -140,11 +142,10 @@ fn copy(from: str, to: str, moved: Option<(str, str)>) needs { std.sys.Fs } fail
             // Can't create symlinks in Blood, skip
             continue
         }
-        std.sys.Fs.copy_file_with(path.clone(), target.clone(), std.sys.CopyOptions { overwrite: true })?
+        try { std.sys.Fs.copy_file_with(path.clone(), target.clone(), std.sys.CopyOptions { overwrite: std.sys.CopyOverwrite.Replace })? } catch { e => fail proton.core.archive.io_failure(e) }
         // If moved and .conf file, transform content
-        if moved.is_some() && path.ends_with(".conf") {
-            let old_new = moved.unwrap()
-            let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "" }
+        if moved is .Some(old_new) && path.ends_with(".conf") {
+            let text = try { std.sys.Fs.read_text(path.clone())? } catch { _ => "" }
             if !text.is_empty() {
                 let fixed = ""
                 let is_global = name == "global.conf"
@@ -158,7 +159,7 @@ fn copy(from: str, to: str, moved: Option<(str, str)>) needs { std.sys.Fs } fail
                 // Remove trailing newline if original didn't have one
                 // (simplified: always write with newline)
                 if fixed != text {
-                    std.sys.Fs.write(target, std.bytes.of_str(fixed))?
+                                        try { std.sys.Fs.write(target, std.bytes.of_str(fixed))? } catch { e => fail proton.core.archive.io_failure(e) } 
                 }
             }
         }

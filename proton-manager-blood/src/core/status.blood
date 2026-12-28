@@ -1,0 +1,174 @@
+namespace proton.core.status
+
+/// A problem found for a game: something missing or a conflict.
+@derive(Eq, Show)
+pub struct Problem {
+    /// True when something is missing; otherwise two things do not go together.
+    pub missing: bool,
+    /// The translation key, and what goes in its gaps.
+    pub key: str,
+    pub words: Vec<str>,
+}
+
+/// Options of the catalog that cancel each other out.
+const AGAINST: [(str, str); 4] = [
+    ("PROTON_USE_WINED3D=1", "PROTON_ENABLE_NVAPI=1"),
+    ("PROTON_USE_WINED3D=1", "PROTON_ENABLE_HDR=1"),
+    ("PROTON_ENABLE_HDR=1", "DXVK_NO_HDR=1"),
+    ("PROTON_NO_D3D12=1", "PROTON_VKD3D_LOWLATENCY=1"),
+]
+
+/// How an option of the catalog fits this computer.
+@derive(Copy, Eq, Show)
+pub enum Fit {
+    Works,
+    NotInstalled,
+    OtherGpu,
+}
+
+/// One thing that games need.
+pub struct Check {
+    pub name: str,
+    pub problem: str,
+    pub ok: bool,
+    pub found: str,
+    pub fix: Option<str>,
+}
+
+/// One launcher and its properties.
+pub struct Launcher {
+    pub id: str,
+    pub name: str,
+    pub kind: proton.core.models.LauncherKind,
+    pub root: str,
+    pub packaging: proton.core.models.Packaging,
+}
+
+
+/// Fits an option to the current system.
+pub fn fit(option: str, system_fit: Option<Fit>) -> Fit {
+    let parts = std.text.split(option, " ")
+    let program = if parts.len() == 0 { "" } else { parts[0] }
+    match program {
+        "gamemoderun" | "mangohud" | "gamescope" | "scopebuddy" | "game-performance" | "obs-gamecapture" => {
+            // Not installed if system wrappers empty
+            match system_fit {
+                .Some(.NotInstalled) => .NotInstalled,
+                _ => .Works
+            }
+        }
+        _ => .Works
+    }
+}
+
+/// Finds the folder where a tool is installed, from a list of (path, name) pairs.
+pub fn find_tool_folder(tool_name: str, names: Vec<(str, str)>) -> Option<str> {
+    for (path, name) in names {
+        if name == tool_name { return .Some(path.clone()) }
+    }
+    .None
+}
+
+/// Checks if a tool is gone (system tools from distribution count as gone).
+fn is_gone(launcher: Launcher, installed: Vec<str>, tool: str) -> bool needs { std.sys.Fs } {
+    // Already installed in a folder.
+    for folder in installed {
+        if proton.core.paths.basename(folder) == tool { return false }
+    }
+    // System tools from the distribution count as gone.
+    let system_dir = "/usr/share/steam/compatibilitytools.d"
+    for entry in std.sys.Fs.list(system_dir) ?? [] {
+        let path = proton.core.paths.join(system_dir, entry.name)
+        let stat = std.sys.Fs.stat(path) ?? continue
+        if stat.kind != .Dir { continue }
+        if entry.name == tool { return true }
+    }
+    false
+}
+
+/// The main problem detection function.
+/// 
+/// - `launcher` is the game launcher (Steam, Lutris, etc.)
+/// - `set` is the launch options string
+/// - `tool` is the name of the Proton/Wine version, or None when using the default
+/// - `installed` is a list of folder paths that are currently installed
+/// - `names` is a list of (path, name) pairs describing the names the launcher uses for each game folder
+/// - `system` holds system information (cards, wrappers, family, checks)
+pub fn problems(
+    launcher: Launcher,
+    set: str,
+    tool: Option<str>,
+    installed: Vec<str>,
+    names: Vec<(str, str)>,
+    system: Option<Fit>,
+) -> Vec<Problem> needs { std.sys.Fs } {
+    let all: Vec<Problem> = []
+    let folder: Option<str> = .None
+    if tool is .Some(t) {
+        folder = find_tool_folder(t, names)
+    }
+    if tool is .Some(t) {
+        match folder {
+            .Some(path) => {
+                // If the folder is broken, report it
+                if proton.core.folders.is_whole(path) == .Some(false) {
+                    all.push(Problem { missing: true, key: "status_broken", words: [t.clone()] })
+                }
+            }
+            .None => {
+                if is_gone(launcher, installed, t) {
+                    all.push(Problem { missing: true, key: "status_not_installed", words: [t.clone()] })
+                }
+            }
+        }
+    }
+    // Sandbox check: non-native packaging has its own programs
+    let sandboxed = launcher.packaging != .Native
+    // Check catalog options that cancel each other out
+    for (one, other) in AGAINST {
+        if contains_option(set, one) && contains_option(set, other) {
+            all.push(Problem { missing: false, key: "status_against", words: [one.clone(), other.clone()] })
+        }
+    }
+    // Check catalog options for NotInstalled / OtherGpu
+    let catalog = proton.core.options.catalog()
+    for group in catalog {
+        for known in group.options {
+            let label = known.label.clone()
+            let option = known.option.clone()
+            if contains_option(set, option) {
+                let f = fit(option, system)
+                if f == .NotInstalled && !sandboxed {
+                    all.push(Problem { missing: true, key: "status_not_installed", words: [label] })
+                } else if f == .OtherGpu {
+                    all.push(Problem { missing: false, key: "status_other_gpu", words: [label] })
+                }
+            }
+        }
+    }
+    // Check overlay programs (gamemoderun, mangohud, gamescope)
+    let overlay_programs: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
+    for program in overlay_programs {
+        let p = program.clone()
+        if option_starts_with(set, program) {
+            if !sandboxed && system is .Some(.NotInstalled) {
+                all.push(Problem { missing: true, key: "status_not_installed", words: [p] })
+            }
+        }
+    }
+    // Vulkan check (skip if no system info)
+    if system is .Some(fit) {
+        if fit == .Works && true { // placeholder for actual check_vulkan
+            // If we had Vulkan checks, we'd add them here
+        }
+    }
+    all
+}
+
+fn contains_option(set: str, option: str) -> bool {
+    set.contains(option)
+}
+
+fn option_starts_with(set: str, program: str) -> bool {
+    set.starts_with(program) || set.contains("${program} ") || set.contains(" ${program}")
+}

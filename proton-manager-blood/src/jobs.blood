@@ -120,6 +120,22 @@ pub fn releases(launcher: proton.core.models.Launcher, dirs: proton.core.paths.D
             proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
         }
     }
+    // User's own catalog, if one is set.
+    if !saved.catalog.is_empty() {
+        let added: Vec<proton.core.releases.Provider> = []
+        try { added = proton.core.catalog.load(saved.catalog, net)? } catch {
+            proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
+        }
+        for p in added {
+            try {
+                let (found, problem) = proton.core.feeds.releases_single(p, dirs.cache, net, false)?
+                for entry in found { entries.push(entry.clone()) }
+                if !problem.is_empty() && !problems.contains(problem) { problems.push(problem.clone()) }
+            } catch {
+                proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
+            }
+        }
+    }
     let out: Vec<Report> = [available(launcher, entries)]
     for problem in problems { out.push(.Note { text: problem.clone() }) }
     out
