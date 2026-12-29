@@ -13,93 +13,114 @@ fn sample() -> State {
             proton.core.models.Runner { id: "ge", name: "GE-Proton9-20", version: "9-20", source: .ProtonGe, category: .Proton, installed: true, folder: "/t", url: "https://x/GE-Proton9-20.tar.gz", sha256: "abc", size: 100, notes: "", launcher_id: "steam-0" },
             proton.core.models.Runner { id: "ge2", name: "GE-Proton9-21", version: "9-21", source: .ProtonGe, category: .Proton, installed: false, folder: "/t2", url: "https://x/GE-Proton9-21.tar.gz", sha256: "def", size: 120, notes: "", launcher_id: "steam-0" },
         ]
-        downloads: []
         diagnostics: []
+        selected_launcher: "steam-0"
+        shown_page: ""
     }
+    // The first message would also remember the page.
+    follow_page(mut s)
+    s.outbox = []
     s
+}
+
+fn sample_entry(name: str) -> proton.core.feeds.Entry {
+    proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: name.clone(), folder: name.clone(), url: "https://x/$name.tar.gz", size: 120, sha256: .None, sums: .None, preview: false }
 }
 
 test "tabs and search query update state" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .PickView(2))
+        apply(mut s, .PickView(1))
         assert s.view == .Games
-        assert view_index(s.view) == 2
+        assert view_index(s.view) == 1
         apply(mut s, .Query("portal"))
-        assert visible_games(s).len() == 1
-        assert visible_games(s)[0].name == "Portal"
+        assert shown_games(s).len() == 1
+        assert s.games[shown_games(s)[0]].name == "Portal"
         apply(mut s, .Query(""))
-        assert visible_games(s).len() == 2
+        assert shown_games(s).len() == 2
     }
 }
 
 test "sidebar filter narrows games and tools" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .PickFilter(-1))
-        assert selected_launcher_index(s) == -1
-        assert visible_games(s).len() == 2
-        apply(mut s, .PickFilter(0))
-        assert visible_games(s).len() == 2
+        let other = s.launchers[0].clone()
+        other.id = "lutris"
+        other.kind = .Lutris
+        s.launchers.push(other)
+        apply(mut s, .ChooseLauncher(1))
+        assert s.selected_launcher == "lutris"
+        assert shown_games(s).is_empty()
+        assert shown_tools(s).is_empty()
+        apply(mut s, .ChooseLauncher(0))
+        assert shown_games(s).len() == 2
     }
 }
 
 test "save custom target validates and adds a launcher" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .AddTarget)
-        assert s.modal == .AddTarget
-        apply(mut s, .SaveTarget)
-        assert s.error != ""
+        std.sys.Fs.make_dir_all("/home/u/.local/share/Steam/compatibilitytools.d")?
+        std.sys.Fs.make_dir_all("/opt/games")?
+        use_folder(mut s, "/home/u/.local/share/Steam/compatibilitytools.d")
+        assert !s.error.is_empty()
         assert s.launchers.len() == 1
-        apply(mut s, .TargetName("My Games"))
-        apply(mut s, .TargetPath("/opt/games"))
-        apply(mut s, .SaveTarget)
-        assert s.error == ""
+        use_folder(mut s, "/opt/games")
         assert s.launchers.len() == 2
         assert s.launchers[1].kind == .Custom
-        assert s.launchers[1].name == "My Games"
-        assert s.modal == .None
+        assert s.settings.custom_folders == ["/opt/games"]
     }
 }
 
 test "install queues a download, cancel stops it, retry restarts it" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .InstallTool(1))
-        assert s.downloads.len() == 1
-        assert s.downloads[0].status == .Queued
-        assert s.modal == .DownloadDrawer
-        assert active_downloads(s) == 1
+        let entry = sample_entry("GE-Proton9-21")
+        apply(mut s, .InstallNew { entry: entry.clone(), replace: "" })
+        assert s.queue.len() == 1
+        assert s.running
         // A second click while active does not add another row.
-        apply(mut s, .InstallTool(1))
-        assert s.downloads.len() == 1
-        apply(mut s, .CancelDownload(0))
-        assert s.downloads[0].status == .Cancelled
-        assert active_downloads(s) == 0
-        apply(mut s, .RetryDownload(0))
-        assert s.downloads[0].status == .Queued
-        assert s.downloads[0].received == 0
+        apply(mut s, .InstallNew { entry: entry.clone(), replace: "" })
+        assert s.queue.len() == 1
+        apply(mut s, .CancelAt(0))
+        assert s.stopping
+        apply(mut s, .Report(.Finished { id: "dl-0", why: "stopped", unverified: false }))
+        assert s.queue.is_empty()
+        assert !s.running
+        assert s.error.is_empty()
+        apply(mut s, .InstallNew { entry: entry, replace: "" })
+        apply(mut s, .Report(.Finished { id: "dl-1", why: "no space", unverified: false }))
+        assert !s.error.is_empty()
+        assert s.retry is .Download(_)
+        apply(mut s, .TryAgain)
+        assert s.queue.len() == 1
+        assert s.running
     }
 }
 
-test "switch runner cycles through installed tools and default" {
+test "switch runner offers the default and the installed tools" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .SwitchRunner(0))
-        assert s.games[0].runner == .Some("GE-Proton9-20")
-        apply(mut s, .SwitchRunner(0))
-        assert s.games[0].runner == .None
+        let picker = s.picker.clone() ?? Picker { game_index: 9, options: [] }
+        assert picker.game_index == 0
+        assert picker.options.len() == 2
+        assert picker.options[0].1 == .None
+        assert picker.options[1].1 == .Some("GE-Proton9-20")
     }
 }
 
 test "remove and verify update tool state" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .RemoveTool(0))
+        let row = ToolRow { source: "proton-ge", name: "GE-Proton9-20", entry: .None, path: "/t", installed: true }
+        apply(mut s, .Uninstall(row.clone()))
+        assert s.outbox.len() == 1
         assert s.outbox[0] is .Remove { .. }
-        apply(mut s, .VerifyTool(0))
-        assert s.outbox[1] is .Verify { .. }
+        assert !s.removing.is_empty()
+        // A second click while it is being removed does nothing.
+        apply(mut s, .Uninstall(row))
+        assert s.outbox.len() == 1
     }
 }
 
@@ -114,22 +135,21 @@ test "matches is case insensitive" {
 test "a finished download is marked and the launchers are read again" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .InstallTool(1))
-        apply(mut s, .Report(.Started { id: "dl-0", slot: 1 }))
-        assert s.downloads[0].running
+        apply(mut s, .InstallNew { entry: sample_entry("GE-Proton9-21"), replace: "" })
+        assert s.running
         apply(mut s, .Report(.Finished { id: "dl-0", why: "no space", unverified: false }))
-        assert s.downloads[0].status == .Failed
-        assert !s.downloads[0].running
-        assert s.banner == "no space"
-        assert s.outbox[s.outbox.len() - 1] is .Load
+        assert !s.running
+        assert s.queue.is_empty()
+        assert s.error.contains("no space")
     }
 }
 
 test "a prefix reset needs two clicks and runs once" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .OpenGame(0))
-        assert s.modal is .EditGame { .. }
+        apply(mut s, .OpenEditor(0))
+        s.outbox = []
+        assert s.editor is .Some(_)
         apply(mut s, .ResetPrefix { game_index: 0 })
         assert s.outbox.is_empty()
         assert s.confirming == "/p"
@@ -143,16 +163,17 @@ test "a prefix reset needs two clicks and runs once" {
         assert s.outbox.len() == 1
         apply(mut s, .Report(.Tidied { text: "", why: "disk full" }))
         assert !s.tidying
-        assert s.banner.contains("disk full")
+        assert s.error.contains("disk full")
     }
 }
 
 test "closing the dialog forgets the first click" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
-        apply(mut s, .OpenGame(0))
+        apply(mut s, .OpenEditor(0))
+        s.outbox = []
         apply(mut s, .ResetPrefix { game_index: 0 })
-        apply(mut s, .CloseModal)
+        apply(mut s, .Editor(.Close))
         apply(mut s, .ResetPrefix { game_index: 0 })
         assert s.outbox.is_empty()
     }
@@ -208,7 +229,7 @@ test "a copy error shows its reason" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .Report(.Copied { text: "", why: "disk full" }))
-        assert s.banner.contains("disk full")
+        assert s.error.contains("disk full")
     }
 }
 
@@ -227,9 +248,127 @@ test "clicking install for a missing version queues one install" {
         let s = sample()
         let entry = proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: "GE-Proton9-99", folder: "GE-Proton9-99", url: "", size: 0, sha256: .None, sums: .None, preview: false }
         apply(mut s, .InstallEntry { game_index: 0, entry: entry })
-        assert s.downloads.len() == 1
-        assert s.downloads[0].status == .Queued
+        assert s.queue.len() == 1
+        assert s.running
         assert s.outbox.len() == 1
         assert s.outbox[0] is .Install { .. }
+    }
+}
+
+test "the game list is filtered and sorted" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        let first = s.games[0].clone()
+        s.games = []
+        let given: Vec<(str, u64, Option<str>)> = [("beta", 1, .Some("GE-Proton9-20")), ("Alpha", 2, .None), ("gamma", 3, .Some("GE-Proton9-4"))]
+        for (name, id, tool) in given {
+            let game = first.clone()
+            game.name = name.clone()
+            game.app_id = id
+            game.runner = tool.clone()
+            s.games.push(game)
+        }
+        assert shown_games(s) == [1, 0, 2]
+        apply(mut s, .SortGames(true))
+        assert shown_games(s) == [2, 0, 1]
+        apply(mut s, .FilterGames(.Custom))
+        assert shown_games(s) == [2, 0]
+        apply(mut s, .Query(" BET "))
+        assert shown_games(s) == [0]
+    }
+}
+
+test "all shown games are selected and changed at once" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.games = [s.games[0].clone()]
+        let more = s.games[0].clone()
+        more.app_id = 77
+        let fixed = s.games[0].clone()
+        fixed.app_id = 78
+        fixed.fixed_tool = true
+        s.games.push(more)
+        s.games.push(fixed)
+        apply(mut s, .SelectShown)
+        assert s.selected.len() == 2
+        assert !s.selected.contains(78)
+        apply(mut s, .ChangeSelected)
+        let picker = s.picker.clone() ?? Picker { game_index: 9, options: [] }
+        assert picker.bulk
+        apply(mut s, .ChooseRunner { game_index: picker.game_index, version: .Some("GE-Proton9-20") })
+        assert s.selected.is_empty()
+        assert s.outbox[0] is .Remember { setups, .. } && setups.len() == 2
+        apply(mut s, .SelectShown)
+        apply(mut s, .SelectShown)
+        assert s.selected.is_empty()
+    }
+}
+
+test "a bug report is shown or copied" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        apply(mut s, .MakeReport { copy: false })
+        assert s.outbox[0] is .MakeReport { copy, .. } && !copy
+        assert s.tidying
+        apply(mut s, .Report(.ReportMade { text: "words", copy: false }))
+        assert !s.tidying
+        assert s.report == "words"
+        assert s.copied.is_empty()
+        apply(mut s, .Report(.ReportMade { text: "more", copy: true }))
+        assert s.copied == "more"
+        assert s.report == "words"
+    }
+}
+
+test "ratings are asked for a few at a time" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.settings.badges = true
+        let many: Vec<u64> = []
+        for id in 1..12 { many.push(id) }
+        apply(mut s, .Report(.Badges { ratings: [], anti_cheat: .None, unrated: many, why: "" }))
+        assert s.outbox[0] is .Rate { games, rest } && games.len() == 8 && rest == [9, 10, 11]
+        s.outbox = []
+        s.settings.badges = false
+        apply(mut s, .Report(.Rated { ratings: [], rest: [9], why: "" }))
+        assert s.outbox.is_empty()
+    }
+}
+
+test "the reports of players are counted once at a time" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.settings.advanced = true
+        apply(mut s, .OpenEditor(0))
+        s.outbox = []
+        apply(mut s, .Editor(.Page(.ProtonDb)))
+        assert s.outbox[0] is .ReadCommunity { .. }
+        s.outbox = []
+        apply(mut s, .Editor(.GetCommunity))
+        apply(mut s, .Editor(.GetCommunity))
+        assert s.outbox.len() == 1
+        apply(mut s, .Report(.Counted { fresh: true, why: "" }))
+        assert s.counting is .None
+        assert s.outbox[1] is .ReadCommunity { .. }
+        apply(mut s, .Editor(.GetCommunity))
+        apply(mut s, .Report(.Counted { fresh: false, why: "no network" }))
+        assert s.error.contains("no network")
+    }
+}
+
+test "a tip shows after half a second, stays in place, and goes after a click" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        apply(mut s, .Tip { text: "Refresh", x: 10.0, y: 20.0 })
+        for _ in 0..TIP_TICKS - 1 { apply(mut s, .Tick) }
+        assert s.tip.ticks < TIP_TICKS
+        apply(mut s, .Tip { text: "Refresh", x: 30.0, y: 40.0 })
+        apply(mut s, .Tick)
+        apply(mut s, .Tip { text: "Refresh", x: 50.0, y: 60.0 })
+        assert s.tip.ticks == TIP_TICKS && s.tip.x == 30.0
+        apply(mut s, .Tip { text: "Sort", x: 1.0, y: 2.0 })
+        assert s.tip.ticks == 0
+        apply(mut s, .Query("ge"))
+        assert s.tip.text == ""
     }
 }

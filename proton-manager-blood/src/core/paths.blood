@@ -117,7 +117,7 @@ pub fn lutris_config_dir(root: str) -> str needs { std.sys.Fs } {
     }
 }
 
-fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
+pub fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
     let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
     st.kind == .Dir
 }
@@ -152,6 +152,8 @@ pub struct Programs {
     pub commands: Vec<str> = []
     pub menus: Vec<str> = []
     pub flatpaks: Vec<str> = []
+    /// The variable that makes games draw without the graphics card.
+    pub forced: Option<str> = .None
 }
 
 /// Reads the places where launcher programs are looked up.
@@ -181,7 +183,13 @@ pub fn environment(data: str) -> Programs needs { std.sys.Env, std.sys.Fs } {
         }
     }
     let flatpaks: Vec<str> = ["/var/lib/flatpak/app", join(data, "flatpak/app")]
-    Programs { commands: commands, menus: menus, flatpaks: flatpaks }
+    let forced: Option<str> = .None
+    for name in ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"] {
+        if forced is .None && (std.sys.Env.var(name) ?? "").contains("lvp") { forced = .Some(name.clone()) }
+    }
+    let software = std.sys.Env.var("LIBGL_ALWAYS_SOFTWARE") ?? ""
+    if forced is .None && (software == "1" || software == "true") { forced = .Some("LIBGL_ALWAYS_SOFTWARE") }
+    Programs { commands: commands, menus: menus, flatpaks: flatpaks, forced: forced }
 }
 
 /// True when the launcher program is still installed: in PATH, as a Flatpak app, or as a menu entry.

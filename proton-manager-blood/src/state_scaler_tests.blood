@@ -1,0 +1,56 @@
+namespace proton.state
+
+test "a lutris override is added and removed" {
+    let game = proton.core.models.Game { app_id: 1, name: "G", launcher_id: "lutris", runner: .None, folder: "", prefix: "", launch_options: .None, settings: std.json.Value.parse("{\"wine\":{\"overrides\":{\"d3d9\":\"b\"}}}")? }
+    let on = lutris_override(game, "dxgi", true)
+    assert proton.core.yaml.scalar(proton.core.yaml.field(on, "dxgi")) == "n,b"
+    assert proton.core.yaml.scalar(proton.core.yaml.field(on, "d3d9")) == "b"
+    assert lutris_override(game, "d3d9", false) is .Null
+}
+
+test "optiscaler is changed once at a time, in the folder of the chosen program" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.settings.advanced = true
+        apply(mut s, .OpenEditor(0))
+        let e = s.editor.clone().get()?
+        assert e.programs is .None && s.outbox.any(|job| job is .FindPrograms { .. }) && s.outbox.any(|job| job is .ReadFrames { .. })
+        s.outbox = []
+        apply(mut s, .Editor(.Page(.OptiScaler)))
+        assert s.outbox[0] is .LatestScaler
+        s.outbox = []
+        let programs: Vec<str> = ["/g/bin/b.exe"]
+        apply(mut s, .Report(.ProgramsFound { launcher_id: e.launcher_id.clone(), app_id: e.app_id, programs: programs, program: .Some("/g/bin/b.exe"), receipt: .None, dll: "winmm" }))
+        // Nothing is installed before the newest release is known.
+        apply(mut s, .Editor(.ChangeScaler { remove: false }))
+        assert s.scaling is .None && s.outbox.is_empty()
+        apply(mut s, .Report(.ScalerLatest { release: .Some(proton.core.optiscaler.Release { version: "1", url: "", sha256: "" }), why: "" }))
+        apply(mut s, .Editor(.ChangeScaler { remove: false }))
+        apply(mut s, .Editor(.ChangeScaler { remove: true }))
+        assert s.outbox.len() == 1 && s.outbox[0] is .ChangeScaler { folder, dll, release, .. } && folder == "/g/bin" && dll == "winmm" && release is .Some(_)
+        s.outbox = []
+        apply(mut s, .Report(.ScalerChanged { launcher_id: e.launcher_id.clone(), app_id: e.app_id, dll: "winmm", on: true, why: "" }))
+        assert s.scaling is .None
+        assert s.editor.clone().get()?.draft.contains("winmm=n,b")
+        assert s.outbox.any(|job| job is .ReadProgram { .. })
+        // The answer for a program that is no longer chosen is dropped.
+        apply(mut s, .Report(.ProgramRead { program: "/other.exe", receipt: .None, dll: "dbghelp" }))
+        assert s.editor.clone().get()?.dll == "winmm"
+        apply(mut s, .Report(.ScalerChanged { launcher_id: e.launcher_id.clone(), app_id: e.app_id, dll: "winmm", on: false, why: "the game runs" }))
+        assert s.error.contains("the game runs")
+    }
+}
+
+test "a new lsfg profile is chosen for the game" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.settings.advanced = true
+        apply(mut s, .OpenEditor(0))
+        let e = s.editor.clone().get()?
+        let new = proton.core.lsfg.Profile { name: "One", programs: ["one.exe"], multiplier: 2, flow_scale: 1.0, performance: false }
+        apply(mut s, .Report(.FramesRead { launcher_id: e.launcher_id.clone(), app_id: e.app_id, profiles: [new.clone()], installed: false, chosen: .Some("One") }))
+        let after = s.editor.clone().get()?
+        assert !after.has_layer && proton.core.lsfg.choice(after.draft) == .Profile("One")
+        assert proton.core.lsfg.matching(after.profiles, "ONE.EXE") == .Some(new)
+    }
+}

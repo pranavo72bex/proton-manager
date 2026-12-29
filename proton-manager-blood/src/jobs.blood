@@ -6,12 +6,32 @@ pub struct Unused { pub path: str, pub name: str, pub size: u64, pub is_build: b
 /// Work that the window hands to a background task.
 pub enum Job {
     Load
-    Releases { launcher: proton.core.models.Launcher }
+    /// Reads one release list; `fresh` skips the cache.
+    Releases { feed: proton.core.releases.Provider, fresh: bool }
+    /// Reads the user's list of tool sources; `asked` is true when the user wants to hear of it.
+    Catalog { asked: bool }
+    /// Looks for a newer version of this app.
+    CheckApp
+    /// Reads the kept ratings and the anti-cheat list; `known` is true when that list was read before.
+    ReadBadges { games: Vec<u64>, known: bool }
+    /// Asks for the ratings of some games; `rest` waits for its turn.
+    Rate { games: Vec<u64>, rest: Vec<u64> }
+    /// Reads what is kept of the reports of other players for one game.
+    ReadCommunity { app_id: u64 }
+    /// Gets the newest reports from `place`; `old` is the archive that is here already.
+    GetCommunity { place: str, old: str }
+    ProtonReport { game: proton.core.models.Game, tool: str, options: str }
+    ClearCache
+    Save { settings: proton.core.settings.Settings }
+    /// Sends a request to a launcher and then says `text`.
+    Tell { run: proton.core.runner.Run, text: str }
+    Sizes { folders: Vec<str> }
+    Unpack { launcher: proton.core.models.Launcher, files: Vec<str> }
+    Notify { text: str }
     Install { id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry }
-    Remove { launcher: proton.core.models.Launcher, path: str }
+    Remove { launcher: proton.core.models.Launcher, path: str, name: str }
     Edit { edits: Vec<proton.core.changes.Edit> }
     Verify { name: str, path: str }
-    AddFolder { folder: str }
     BackUp { app_id: u64, launcher_id: str }
     Reset { app_id: u64, launcher_id: str }
     Restore { app_id: u64, launcher_id: str, backup: str }
@@ -21,6 +41,41 @@ pub enum Job {
     BackUpLeftover { root: str, path: str }
     FindOldSettings
     CopyOldSettings { old: str, new: str }
+    /// Backs the prefix up and makes a new one.
+    FixPrefix { app_id: u64, launcher_id: str }
+    ReadHelp { launcher: proton.core.models.Launcher, app_id: u64 }
+    ReadProfiles { launcher: proton.core.models.Launcher, app_id: u64 }
+    ImportProfiles { launcher: proton.core.models.Launcher, app_id: u64, path: str }
+    ExportProfiles { profiles: Vec<proton.core.profiles.Profile>, path: str }
+    EditProfiles { launcher: proton.core.models.Launcher, app_id: u64, one: proton.core.profiles.Edit }
+    /// Keeps the setups of games; `replace` is true when the user marks one as working.
+    Remember { launcher: proton.core.models.Launcher, setups: Vec<(u64, proton.core.help.Setup)>, replace: bool }
+    /// Starts a program and does not wait for it.
+    Start { run: proton.core.runner.Run }
+    /// Opens a folder, a file or a web page with the system's own program.
+    Open { what: str }
+    RunProgram { launcher: proton.core.models.Launcher, game: proton.core.models.Game, exe: str }
+    MakeReport { launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>, copy: bool }
+    /// Opens the page of Steam in the software centre, or on the web without one.
+    GetSteam
+    /// Looks for the programs of a game, and for OptiScaler beside them.
+    FindPrograms { launcher_id: str, app_id: u64, folder: str, program: Option<str> }
+    ReadProgram { program: str }
+    LatestScaler
+    /// Installs a release of OptiScaler, or removes it when there is none.
+    ChangeScaler { launcher_id: str, app_id: u64, folder: str, dll: str, release: Option<proton.core.optiscaler.Release> }
+    ReadFrames { launcher_id: str, app_id: u64 }
+    StoreFrames { launcher_id: str, app_id: u64, profile: proton.core.lsfg.Profile, choose: bool }
+    /// Asks for a file; the answer comes as `Chosen`.
+    Choose { ask: proton.core.portal.Ask, purpose: Purpose }
+}
+
+/// What a file is chosen for.
+pub enum Purpose {
+    RunProgram { launcher: proton.core.models.Launcher, game: proton.core.models.Game }
+    ImportProfiles { launcher: proton.core.models.Launcher, app_id: u64 }
+    ExportProfiles { profiles: Vec<proton.core.profiles.Profile> }
+    AddFolder
 }
 
 /// Everything that was read from the launchers.
@@ -30,15 +85,39 @@ pub struct World {
     pub tools: Vec<proton.core.models.Runner>
     pub diagnostics: Vec<proton.core.models.Diagnostic>
     pub backups: Vec<proton.core.cleanup.Backup>
+    pub system: proton.core.system.System
+    pub folders: Vec<FolderState> = []
+    /// The app ids of Valve's own versions that Steam has installed.
+    pub valve: Vec<u64> = []
 }
+
+/// What is known of an installed folder.
+pub struct FolderState { pub path: str, pub external: bool, pub broken: bool }
 
 /// What a background task tells the window.
 pub enum Report {
+    /// `unrated` holds the games whose rating is still to be asked for.
+    Badges { ratings: Vec<proton.core.compat.Rating>, anti_cheat: Option<Vec<(u64, proton.core.compat.AntiCheat)>>, unrated: Vec<u64>, why: str }
+    ProgramsFound { launcher_id: str, app_id: u64, programs: Vec<str>, program: Option<str>, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
+    ProgramRead { program: str, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
+    ScalerLatest { release: Option<proton.core.optiscaler.Release>, why: str }
+    /// The end of a change; an empty `why` means that it worked.
+    ScalerChanged { launcher_id: str, app_id: u64, dll: str, on: bool, why: str }
+    /// `chosen` names the profile that the game uses from now on.
+    FramesRead { launcher_id: str, app_id: u64, profiles: Vec<proton.core.lsfg.Profile>, installed: bool, chosen: Option<str> }
+    CommunityRead { app_id: u64, found: Option<proton.core.community.Community> }
+    /// `fresh` is false when there was nothing newer.
+    Counted { fresh: bool, why: str }
+    Rated { ratings: Vec<proton.core.compat.Rating>, rest: Vec<u64>, why: str }
     Loaded { world: World }
-    Available { tools: Vec<proton.core.models.Runner>, entries: Vec<proton.core.feeds.Entry> }
-    Started { id: str, slot: u64 }
+    /// One release list. `why` says why it could not be read, `problem` why a saved copy was used.
+    Newer { version: str, why: str }
+    Listed { feed: proton.core.releases.Provider, entries: Vec<proton.core.feeds.Entry>, problem: str, why: str }
+    CatalogRead { sources: Vec<proton.core.releases.Provider>, asked: bool }
+    Sizes { found: Vec<(str, u64)> }
+    Unpacked { launcher: proton.core.models.Launcher, folders: Vec<str>, problem: str }
     /// An empty `why` means that it worked.
-    Finished { id: str, why: str, unverified: bool }
+    Finished { id: str, why: str, unverified: bool, folder: str = "" }
     Note { text: str }
     /// The end of a cleanup job. An empty `why` means that it worked.
     Tidied { text: str, why: str }
@@ -52,6 +131,21 @@ pub enum Report {
     Edited { text: str, why: str }
     /// The remove job succeeded. `text` is a success message, `why` is empty on success.
     Removed { text: str, why: str }
+    /// What the help page shows, except the log.
+    HelpRead { launcher_id: str, app_id: u64, working: Option<proton.core.help.Setup>, snapshots: Vec<proton.core.history.Snapshot>, can_replace: bool }
+    LogRead { launcher_id: str, app_id: u64, log: Option<proton.core.help.Log> }
+    /// `named` is true when a profile got the name in the field.
+    ProfilesRead { launcher_id: str, app_id: u64, list: Vec<proton.core.profiles.Profile>, named: bool }
+    /// `launcher_id` and `app_id` name the game whose setup was marked as working.
+    Marked { launcher_id: str, app_id: u64 }
+    Chosen { purpose: Purpose, path: str }
+    /// A program was sent to its launcher.
+    GameStarted
+    ReportMade { text: str, copy: bool }
+    /// A result to show.
+    Said { text: str }
+    /// `what` is the translation key of the thing that failed.
+    Failed { what: str, why: str }
 }
 
 pub fn settings(dirs: proton.core.paths.Dirs) -> (proton.core.settings.Settings, str) needs { std.sys.Fs } {
@@ -69,6 +163,7 @@ pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher
         tools: []
         diagnostics: []
         backups: proton.core.cleanup.backups(proton.core.cleanup.backup_dir(dirs, data))
+        system: proton.core.system.default_system()
     }
     let launchers = world.launchers.clone()
     for launcher in launchers {
@@ -78,85 +173,100 @@ pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher
         for tool in proton.core.scan.installed_tools(launcher) { world.tools.push(tool.clone()) }
         for problem in proton.core.scan.problems(launcher) { world.diagnostics.push(problem.clone()) }
     }
-    world
-}
-
-fn source_of(entry: proton.core.feeds.Entry) -> proton.core.models.RunnerSource {
-    if entry.provider == "proton-ge" { return .ProtonGe }
-    match entry.category { .Dxvk => .Dxvk, .Vkd3d => .Vkd3d, _ => .Custom }
-}
-
-/// The releases that one launcher can use and does not have.
-pub fn available(launcher: proton.core.models.Launcher, entries: Vec<proton.core.feeds.Entry>) -> Report needs { std.sys.Fs } {
-    let installed: Vec<str> = []
-    for tool in proton.core.scan.installed_tools(launcher) { installed.push(tool.folder.clone()) }
-    let tools: Vec<proton.core.models.Runner> = []
-    let usable: Vec<proton.core.feeds.Entry> = []
-    for entry in entries {
-        if !proton.core.install.supports(launcher, entry.provider, entry.category) { continue }
-        usable.push(entry.clone())
-        if proton.core.install.folder_of(launcher, installed, entry) is .Some(_) { continue }
-        tools.push(proton.core.models.Runner {
-            id: "release:${entry.provider}:${entry.folder}"
-            name: entry.name.clone()
-            version: entry.name.clone()
-            source: source_of(entry)
-            category: entry.category
-            installed: false
-            folder: entry.folder.clone()
-            url: entry.url.clone()
-            sha256: entry.sha256.clone() ?? ""
-            size: entry.size
-            notes: ""
-            launcher_id: launcher.id.clone()
-        })
+    world.system = read_system(world.launchers, programs)
+    let own: Vec<str> = try { proton.core.folders.own(dirs, world.launchers)? } catch { _ => [] }
+    for tool in world.tools {
+        world.folders.push(FolderState { path: tool.folder.clone(), external: proton.core.folders.is_external(tool.folder, own), broken: proton.core.folders.is_whole(tool.folder) == .Some(false) })
     }
-    .Available { tools: tools, entries: usable }
-}
-
-/// The release lists of every tool, as `Available` and any problems.
-pub fn releases(launcher: proton.core.models.Launcher, dirs: proton.core.paths.Dirs) -> Vec<Report> needs { http.Client, std.sys.Fs, std.sys.Clock } {
-    let (saved, _) = settings(dirs)
-    let words = proton.i18n.load(saved.language.clone())
-    let net = proton.core.download.net_of(saved)
-    let entries: Vec<proton.core.feeds.Entry> = []
-    let problems: Vec<str> = []
-    for feed in proton.core.feeds.feeds() {
-        // One list that cannot be read must not stop the others.
-        try {
-            let (found, problem) = proton.core.feeds.releases(feed, dirs.cache, net, false, words)?
-            for entry in found { entries.push(entry.clone()) }
-            if !problem.is_empty() && !problems.contains(problem) { problems.push(problem.clone()) }
-        } catch {
-            proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
-        }
-    }
-    // User's own catalog, if one is set.
-    if !saved.catalog.is_empty() {
-        let added: Vec<proton.core.releases.Provider> = []
-        try { added = proton.core.catalog.load(saved.catalog, net)? } catch {
-            proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
-        }
-        for p in added {
-            try {
-                let (found, problem) = proton.core.feeds.releases_single(p, dirs.cache, net, false, words)?
-                for entry in found { entries.push(entry.clone()) }
-                if !problem.is_empty() && !problems.contains(problem) { problems.push(problem.clone()) }
-            } catch {
-                proton.core.archive.Failure { why } => if !problems.contains(why) { problems.push(why.clone()) }
+    for launcher in world.launchers {
+        if launcher.kind != .Steam { continue }
+        for library in proton.core.scan.steam_libraries(launcher.root) {
+            for (_, id) in proton.core.valve.TOOLS {
+                let text = std.sys.Fs.read_text("$library/steamapps/appmanifest_$id.acf") ?? continue
+                if proton.core.valve.is_installed(text) && !world.valve.contains(id) { world.valve.push(id) }
             }
         }
     }
-    let out: Vec<Report> = [available(launcher, entries)]
-    for problem in problems { out.push(.Note { text: problem.clone() }) }
-    out
+    world
 }
 
-pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+// shortcut: only the libraries of Steam are checked for NTFS, add the game folders of the others if someone needs it.
+fn read_system(launchers: Vec<proton.core.models.Launcher>, programs: proton.core.paths.Programs) -> proton.core.system.System needs { std.sys.Fs } {
+    let libraries: Vec<str> = []
+    for launcher in launchers {
+        if launcher.kind != .Steam { continue }
+        for path in proton.core.scan.steam_libraries(launcher.root) {
+            if proton.core.paths.dir_exists(path) { libraries.push(path.clone()) }
+        }
+    }
+    let available: Vec<str> = []
+    for name in proton.core.system.WRAPPERS {
+        for dir in programs.commands {
+            if proton.core.paths.file_exists(proton.core.paths.join(dir, name)) { available.push(name.clone()); break }
+        }
+    }
+    proton.core.system.look("/", available, programs.forced.clone(), libraries)
+}
+
+/// Reads one release list.
+pub fn listed(feed: proton.core.releases.Provider, fresh: bool, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let (saved, _) = settings(dirs)
+    let words = proton.i18n.chosen(saved.language.clone())
+    let net = proton.core.download.net_of(saved)
+    try {
+        // A source of the user's own list shares its list with no other.
+        let (entries, problem) = if proton.core.releases.provider(feed.id) is .Some(_) { proton.core.feeds.releases(feed, dirs.cache, net, fresh, words)? } else { proton.core.feeds.releases_single(feed, dirs.cache, net, fresh, words)? }
+        .Listed { feed: feed.clone(), entries: entries, problem: problem, why: "" }
+    } catch { e => .Listed { feed: feed.clone(), entries: [], problem: "", why: e.why.clone() } }
+}
+
+pub fn catalog(asked: bool, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs } {
+    let (saved, _) = settings(dirs)
+    try {
+        let sources: Vec<proton.core.releases.Provider> = if saved.catalog.is_empty() { [] } else { proton.core.catalog.load(saved.catalog, proton.core.download.net_of(saved.clone()))? }
+        .CatalogRead { sources: sources, asked: asked }
+    } catch { e => .Failed { what: "catalog_failed", why: e.why.clone() } }
+}
+
+pub fn check_app(dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    let (saved, _) = settings(dirs)
+    try { .Newer { version: proton.core.feeds.newer_app(proton.cli.VERSION, proton.core.download.net_of(saved))?, why: "" } }
+    catch { e => .Newer { version: "", why: e.why.clone() } }
+}
+
+pub fn badges(games: Vec<u64>, known: bool, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    let ratings = proton.core.compat.saved_ratings(dirs.cache)
+    let unrated = proton.core.compat.unrated(ratings, games)
+    if known && unrated.is_empty() { return .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "" } }
+    let (saved, _) = settings(dirs)
+    try {
+        let list = proton.core.compat.read_anti_cheat(dirs.cache, proton.core.download.net_of(saved))?
+        .Badges { ratings: ratings, anti_cheat: .Some(list), unrated: unrated, why: "" }
+    } catch { e => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: e.why.clone() } }
+}
+
+pub fn rate(games: Vec<u64>, rest: Vec<u64>, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    let (saved, _) = settings(dirs)
+    try {
+        let found = proton.core.compat.rate(games, proton.core.download.net_of(saved))?
+        let ratings = proton.core.compat.merge(proton.core.compat.saved_ratings(dirs.cache), found)
+        proton.core.compat.save_ratings(dirs.cache, ratings)?
+        .Rated { ratings: ratings, rest: rest.clone(), why: "" }
+    } catch { e => .Rated { ratings: [], rest: [], why: e.why.clone() } }
+}
+
+pub fn count_reports(place: str, old: str, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let (saved, _) = settings(dirs)
+    try { .Counted { fresh: proton.core.community.fetch(place, old, dirs.cache, proton.core.download.net_of(saved), progress)?, why: "" } }
+    catch { e => .Counted { fresh: false, why: e.why.clone() } }
+}
+
+pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.tasks.Tasks } {
     let (saved, _) = settings(dirs)
     let net = proton.core.download.net_of(saved.clone())
-    let words = proton.i18n.load(saved.language.clone())
+    let words = proton.i18n.chosen(saved.language.clone())
     let why = ""
+    let folder = ""
     let target = entry.clone()
     // A missing version has no address yet. Ask its provider for the release with this name.
     if target.url.is_empty() {
@@ -170,11 +280,11 @@ pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.cor
         }
     }
     if why.is_empty() {
-        try { let _ = proton.core.install.install(launcher, target, dirs, net, progress)? } catch {
+        try { folder = proton.core.install.install(launcher, target, dirs, net, progress)? } catch {
             e => why = e.why.clone()
         }
     }
-    .Finished { id: id.clone(), why: why, unverified: progress.unverified.load(.Relaxed) }
+    .Finished { id: id.clone(), why: why, unverified: progress.unverified.load(.Relaxed), folder: folder }
 }
 
 /// A job that reads or changes local files. Changes are followed by a fresh `Loaded`.
@@ -201,6 +311,14 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: p
             if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
             proton.core.cleanup.reset(game.prefix)?
             proton.i18n.t(words, "prefix_was_reset")
+        }
+        .FixPrefix { app_id, launcher_id } => {
+            let game = find_game(world, app_id, launcher_id)?
+            if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
+            // The reset runs only once the backup is whole.
+            let path = proton.core.cleanup.back_up(game.name, game.prefix, proton.core.cleanup.backup_dir(dirs, data))?
+            proton.core.cleanup.reset(game.prefix)?
+            "${proton.i18n.t(words, "prefix_fixed")}: $path"
         }
         .Restore { app_id, launcher_id, backup } => {
             let game = find_game(world, app_id, launcher_id)?
@@ -238,12 +356,85 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: p
     }
 }
 
-pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> Vec<Report> needs { std.sys.Fs, std.sys.Process } {
+pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> Vec<Report> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let out: Vec<Report> = []
     let (words_settings, _) = settings(dirs)
-    let words = proton.i18n.load(words_settings.language.clone())
+    let words = proton.i18n.chosen(words_settings.language.clone())
     match job {
         .Load => ()
+        .ReadHelp { launcher, app_id } => return read_help(launcher, app_id, load(dirs, [], data, config, programs).games, dirs)
+        .ReadProfiles { launcher, app_id } => {
+            try {
+                out.push(.ProfilesRead { launcher_id: launcher.id.clone(), app_id: app_id, list: proton.core.profiles.list(dirs, launcher, app_id)?, named: false })
+            } catch { e => out.push(.Failed { what: "read_failed", why: e.why.clone() }) }
+            return out
+        }
+        .ReadFrames { launcher_id, app_id } => return frames(launcher_id, app_id, .None, dirs.home)
+        .StoreFrames { launcher_id, app_id, profile, choose } => {
+            try { proton.core.lsfg.store(proton.core.lsfg.config_path(launcher_id, dirs.home), profile)? }
+            catch { e => { out.push(.Failed { what: "lsfg_failed", why: e.why.clone() }); return out } }
+            return frames(launcher_id, app_id, if choose { .Some(profile.name.clone()) } else { .None }, dirs.home)
+        }
+        .EditProfiles { launcher, app_id, one } => {
+            let named = match one { .Save(_) => true, .Rename { .. } => true, _ => false }
+            try {
+                let list = proton.core.profiles.edit(dirs, launcher, app_id, one)?
+                out.push(.ProfilesRead { launcher_id: launcher.id.clone(), app_id: app_id, list: list, named: named })
+            } catch { e => out.push(.Failed { what: "profile_failed", why: e.why.clone() }) }
+            return out
+        }
+        .ImportProfiles { launcher, app_id, path } => {
+            try {
+                let list = proton.core.profiles.edit(dirs, launcher, app_id, .Import(proton.core.profiles.import(path)?))?
+                out.push(.ProfilesRead { launcher_id: launcher.id.clone(), app_id: app_id, list: list, named: false })
+            } catch { e => out.push(.Failed { what: "profile_failed", why: e.why.clone() }) }
+            return out
+        }
+        .ExportProfiles { profiles, path } => {
+            try {
+                proton.core.profiles.export(path, profiles)?
+                out.push(.Said { text: "${proton.i18n.t(words, "profile_exported")}: $path" })
+            } catch { e => out.push(.Failed { what: "profile_failed", why: e.why.clone() }) }
+            return out
+        }
+        .Remember { launcher, setups, replace } => {
+            try {
+                proton.core.help.remember(dirs, launcher, setups, replace)?
+                if replace { for one in setups { out.push(.Marked { launcher_id: launcher.id.clone(), app_id: one.0 }) } }
+            } catch { e => out.push(.Failed { what: "setup_failed", why: e.why.clone() }) }
+            return out
+        }
+        .Start { run } => {
+            try { proton.core.runner.start(run)?; out.push(.GameStarted) } catch { e => out.push(.Failed { what: "run_failed", why: e.why.clone() }) }
+            return out
+        }
+        .Open { what } => {
+            try { proton.core.runner.start(proton.core.runner.Run { program: "xdg-open", args: [what.clone()], env: [], cwd: "" })? } catch { e => out.push(.Failed { what: "run_failed", why: e.why.clone() }) }
+            return out
+        }
+        .MakeReport { launchers, checks, copy } => {
+            out.push(.ReportMade { text: proton.core.help.report(dirs.home, launchers, checks), copy: copy })
+            return out
+        }
+        .ProtonReport { game, tool, options } => {
+            let opened = files(.Open { what: "https://www.protondb.com/contribute?appId=${game.app_id}" }, dirs)
+            out.push(.ReportMade { text: proton.core.help.protondb_report(game, tool, options), copy: true })
+            for one in opened { out.push(one.clone()) }
+            return out
+        }
+        .GetSteam => {
+            let ask = std.sys.command("xdg-mime")
+            ask.args = ["query", "default", "x-scheme-handler/appstream"]
+            let store = try { std.sys.Process.run(ask)?.stdout } catch { _ => "" }
+            return files(.Open { what: if store.trim().is_empty() { "https://flathub.org/apps/com.valvesoftware.Steam" } else { "appstream://com.valvesoftware.Steam" } }, dirs)
+        }
+        .RunProgram { launcher, game, exe } => {
+            try {
+                proton.core.runner.start(proton.core.runner.command(launcher, game, exe)?)?
+                out.push(.Said { text: "${proton.i18n.t(words, "run_started")}: ${proton.core.paths.basename(exe)}" })
+            } catch { e => out.push(.Failed { what: "run_failed", why: e.why.clone() }) }
+            return out
+        }
         .FindOldSettings => {
             let config_root = proton.core.paths.parent(dirs.config.clone())
             match proton.core.tinkergame.old_settings_in(config_root) {
@@ -281,20 +472,20 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
                 }
             }
         }
-        .Remove { launcher, path } => {
+        .Remove { launcher, path, name } => {
             let world = load(dirs, [], data, config, programs)
             // A folder that takes no files cannot hold a removed version; refuse with a reason.
             try { proton.core.store.takes_files(proton.core.paths.parent(path.clone()))? } catch {
-                e => { out.push(.Note { text: e.why.clone() }); return out }
+                e => { out.push(.Removed { text: "", why: e.why.clone() }); return out }
             }
             let why = ""
             try { proton.core.install.remove(world.launchers, launcher, path, dirs)? } catch {
                 e => { why = e.why.clone() }
             }
             if why.is_empty() {
-                out.push(.Removed { text: proton.i18n.t(words, "uninstalled"), why: "" })
+                out.push(.Removed { text: "${proton.i18n.t(words, "uninstalled")}: $name", why: "" })
             } else {
-                out.push(.Note { text: why.clone() })
+                out.push(.Removed { text: "", why: why })
             }
         }
         .Edit { edits } => {
@@ -306,20 +497,43 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             if why.is_empty() {
                 out.push(.Edited { text: proton.i18n.t(words, "game_updated"), why: "" })
             } else {
-                out.push(.Note { text: why.clone() })
+                out.push(.Edited { text: "", why: why.clone() })
             }
         }
-        .AddFolder { folder } => {
-            let (saved, problem) = settings(dirs)
-            // A damaged file was set aside by `load`; saving the defaults over it is then safe.
-            if !problem.is_empty() { out.push(.Note { text: problem }) }
-            let changed = saved.clone()
-            if !changed.custom_folders.contains(folder) { changed.custom_folders.push(folder.clone()) }
-            try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), changed)? } catch {
-                std.sys.IoError { path, .. } => out.push(.Note { text: "the settings could not be saved: $path" })
+        .Save { settings } => {
+            try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), settings)? } catch {
+                e => out.push(.Failed { what: "save_failed", why: proton.core.archive.io_failure(e).why })
             }
+            return out
         }
-        .BackUp { .. } | .Reset { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } => {
+        .ClearCache => {
+            try { proton.core.install.clear_cache(dirs.cache)?; out.push(.Said { text: proton.i18n.t(words, "cache_cleared") }) } catch { e => out.push(.Failed { what: "cache_failed", why: e.why.clone() }) }
+            return out
+        }
+        .Tell { run, text } => {
+            try { proton.core.runner.start(run)?; if !text.is_empty() { out.push(.Said { text: text.clone() }) } } catch { e => out.push(.Failed { what: "run_failed", why: e.why.clone() }) }
+            return out
+        }
+        .Notify { text } => {
+            // The notice in the window says the same.
+            proton.core.runner.start(proton.core.runner.Run { program: "notify-send", args: ["Proton Manager", text.clone()], env: [], cwd: "" }) ?? ()
+            return out
+        }
+        .Sizes { folders } => {
+            let found: Vec<(str, u64)> = []
+            for path in folders { found.push((path.clone(), proton.core.install.size_of(path))) }
+            out.push(.Sizes { found: found })
+            return out
+        }
+        .Unpack { launcher, files } => {
+            let folders: Vec<str> = []
+            let problem = ""
+            for file in files {
+                try { folders.push(proton.core.install.install_file(launcher, file, dirs)?) } catch { e => problem = "${proton.core.paths.basename(file)}: ${e.why}" }
+            }
+            out.push(.Unpacked { launcher: launcher.clone(), folders: folders, problem: problem })
+        }
+        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } => {
             let text = ""
             let why = ""
             try { text = tidy(job, dirs, data, config, words, programs)? } catch {
@@ -387,8 +601,111 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             return out
         }
         // Jobs handled above and network jobs run on other tasks.
-        .Releases { .. } | .Install { .. } => return out
+        .Releases { .. } | .Catalog { .. } | .Install { .. } | .CheckApp | .ReadBadges { .. } | .Rate { .. } | .ReadCommunity { .. } | .GetCommunity { .. } | .FindPrograms { .. } | .ReadProgram { .. } | .LatestScaler | .ChangeScaler { .. } | .Choose { .. } => return out
     }
     out.push(.Loaded { world: load(dirs, [], data, config, programs) })
     out
+}
+
+fn frames(launcher_id: str, app_id: u64, chosen: Option<str>, home: str) -> Vec<Report> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Report> = []
+    let profiles: Vec<proton.core.lsfg.Profile> = []
+    try { profiles = proton.core.lsfg.load(proton.core.lsfg.config_path(launcher_id, home))? }
+    catch { e => out.push(.Failed { what: "lsfg_failed", why: e.why.clone() }) }
+    out.push(.FramesRead { launcher_id: launcher_id.clone(), app_id: app_id, profiles: profiles, installed: proton.core.lsfg.is_installed(launcher_id, home), chosen: chosen.clone() })
+    out
+}
+
+fn free_dll(folder: str) -> str needs { std.sys.Fs } { proton.core.optiscaler.free_proxy(folder) ?? proton.core.optiscaler.PROXIES[0].clone() }
+
+pub fn read_program(program: str) -> Report needs { std.sys.Fs } {
+    let folder = proton.core.paths.parent(program)
+    .ProgramRead { program: program.clone(), receipt: proton.core.optiscaler.receipt(folder), dll: free_dll(folder) }
+}
+
+pub fn find_programs(launcher_id: str, app_id: u64, folder: str, program: Option<str>) -> Report needs { std.sys.Fs } {
+    // The start folder of a non-Steam game can be anything, even the home folder.
+    let from = match program { .Some(own) => proton.core.paths.parent(own), .None => folder.clone() }
+    let programs = proton.core.optiscaler.programs(from)
+    if program is .Some(own) {
+        if !programs.contains(own) && proton.core.optiscaler.is_program(own) { programs.push(own.clone()) }
+    }
+    let chosen: Option<str> = if programs.is_empty() { .None } else { .Some(programs[0].clone()) }
+    for one in programs.view_of() {
+        if proton.core.optiscaler.receipt(proton.core.paths.parent(one)) is .Some(_) { chosen = .Some(one.clone()); break }
+    }
+    let receipt: Option<proton.core.optiscaler.Receipt> = .None
+    let dll = proton.core.optiscaler.PROXIES[0].clone()
+    if chosen is .Some(one) {
+        receipt = proton.core.optiscaler.receipt(proton.core.paths.parent(one))
+        dll = free_dll(proton.core.paths.parent(one))
+    }
+    .ProgramsFound { launcher_id: launcher_id.clone(), app_id: app_id, programs: programs, program: chosen, receipt: receipt, dll: dll }
+}
+
+pub fn latest_scaler(dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs } {
+    let (saved, _) = settings(dirs)
+    try { .ScalerLatest { release: .Some(proton.core.optiscaler.latest(proton.core.download.net_of(saved))?), why: "" } }
+    catch { e => .ScalerLatest { release: .None, why: e.why.clone() } }
+}
+
+pub fn change_scaler(launcher_id: str, app_id: u64, folder: str, dll: str, release: Option<proton.core.optiscaler.Release>, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let (saved, _) = settings(dirs)
+    let on = release is .Some(_)
+    try {
+        let done = match release {
+            .Some(new) => proton.core.optiscaler.install(folder, dll, new.version, proton.core.optiscaler.download(new, dirs.cache, proton.core.download.net_of(saved), progress)?)?
+            .None => proton.core.optiscaler.remove(folder)?
+        }
+        .ScalerChanged { launcher_id: launcher_id.clone(), app_id: app_id, dll: done.dll.clone(), on: on, why: "" }
+    } catch { e => .ScalerChanged { launcher_id: launcher_id.clone(), app_id: app_id, dll: dll.clone(), on: on, why: e.why.clone() } }
+}
+
+fn read_help(launcher: proton.core.models.Launcher, app_id: u64, games: Vec<proton.core.models.Game>, dirs: proton.core.paths.Dirs) -> Vec<Report> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Report> = []
+    let can_replace = false
+    for game in games {
+        if game.app_id == app_id && game.launcher_id == launcher.id { can_replace = proton.core.cleanup.can_replace(game, games, dirs.home) }
+    }
+    let snapshots: Vec<proton.core.history.Snapshot> = []
+    try { snapshots = proton.core.history.snapshots(dirs, launcher, app_id)? } catch {
+        e => out.push(.Failed { what: "read_failed", why: e.why.clone() })
+    }
+    out.push(.HelpRead { launcher_id: launcher.id.clone(), app_id: app_id, working: proton.core.help.working(dirs, launcher, app_id), snapshots: snapshots, can_replace: can_replace })
+    if launcher.kind != .Steam { return out }
+    let log: Option<proton.core.help.Log> = .None
+    try {
+        if proton.core.help.log(dirs.home, launcher, app_id) is .Some(path) { log = .Some(proton.core.help.read_log(path)?) }
+        out.push(.LogRead { launcher_id: launcher.id.clone(), app_id: app_id, log: log })
+    } catch { e => out.push(.Failed { what: "read_failed", why: e.why.clone() }) }
+    out
+}
+
+/// A file dialog to show, with the connection to show it on.
+pub linear struct Dialog {
+    pub fd: std.os.Fd
+    pub ask: proton.core.portal.Ask
+    pub purpose: Purpose
+}
+
+/// The translation key for a file dialog that fails.
+pub fn dialog_error(purpose: Purpose) -> str { match purpose { .RunProgram { .. } => "run_failed", .AddFolder => "add_folder_failed", _ => "profile_failed" } }
+
+pub fn open_dialog(ask: proton.core.portal.Ask, purpose: Purpose) -> Dialog needs { std.sys.Env, std.sys.Unix } fails { proton.core.archive.Failure } {
+    let fd = proton.core.portal.connect()?
+    Dialog { fd: move fd, ask: ask.clone(), purpose: purpose.clone() }
+}
+
+pub fn drop_dialog(move dialog: Dialog) needs { std.sys.Fs } {
+    let Dialog { fd, ask: _, purpose: _ } = move dialog
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// Asks for a file and tells what it was chosen for.
+pub fn choose(move dialog: Dialog, stop: proton.core.download.Progress) -> Vec<Report> needs { std.sys.Fs, std.sys.Poll } {
+    let Dialog { fd, ask, purpose } = move dialog
+    try {
+        let path = proton.core.portal.choose(move fd, ask, stop)? ?? return []
+        [.Chosen { purpose: purpose.clone(), path: path }]
+    } catch { e => [.Failed { what: dialog_error(purpose), why: e.why.clone() }] }
 }

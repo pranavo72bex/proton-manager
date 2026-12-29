@@ -171,6 +171,16 @@ test "compose turns release into tool" {
     assert tool.size == 1234
 }
 
+test "compose accepts the older Proton-GE archive without a processor in its name" {
+    let .Some(p) = provider("proton-ge") else { assert false }
+    let assets: Vec<Asset> = []
+    assets.push(Asset { name: "GE-Proton9-20.sha512sum", url: "https://example.test/sum", size: 100 })
+    assets.push(Asset { name: "GE-Proton9-20.tar.gz", url: "https://example.test/ge.tar.gz", size: 1234 })
+    let .Some(tool) = compose(p.clone(), "GE-Proton9-20", "", false, assets) else { assert false }
+    assert tool.folder == "GE-Proton9-20"
+    assert tool.url == "https://example.test/ge.tar.gz"
+}
+
 test "compose rejects release without assets" {
     let .Some(p) = provider("proton-ge") else { assert false }
     assert compose(p.clone(), "GE-Proton11-14", "", false, []).is_none()

@@ -59,7 +59,8 @@ priv fn heroic_wine(launcher: proton.core.models.Launcher, name: str) -> std.jso
 
 priv fn set_heroic(mut files: proton.core.store.Files, launcher: proton.core.models.Launcher, home: str, app_id: u64, tool: Option<str>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let id = ""
-    for game in heroic_games(launcher, home) {
+    let unread: Vec<str> = []
+    for game in heroic_games(launcher, home, mut unread) {
         if game.app_id != app_id { continue }
         if game.fixed_tool { fail refused(NO_PROTON) }
         // The address that starts a game carries its ID, which has only plain characters.
@@ -98,7 +99,8 @@ priv fn bottle_text(file: str, key: str) -> Option<str> needs { std.sys.Fs } {
 priv fn set_runner(launcher: proton.core.models.Launcher, home: str, cli: Vec<str>, app_id: u64, tool: Option<str>) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
     let wanted = (tool ?? fail refused("Bottles has no default runner, choose a version")).clone()
     let prefix = ""
-    for game in bottles_games(launcher, home) {
+    let unread: Vec<str> = []
+    for game in bottles_games(launcher, home, mut unread) {
         if game.app_id != app_id { continue }
         if game.runner == .Some(wanted.clone()) { return }
         prefix = game.prefix.clone()

@@ -1,0 +1,117 @@
+/// The pages for OptiScaler and for the frame generation of lsfg-vk.
+namespace proton.ui
+
+const LSFG_SITE: str = "https://lsfg-vk.dev/docs/installation/"
+
+fn scaler_status(s: proton.state.State, e: proton.editor.Editor) -> str {
+    if s.scaling is .Some((done, total, retrying)) {
+        return if retrying { proton.i18n.t(s.lang, "retrying") } else { "${proton.i18n.t(s.lang, "installing")} ${share(done, total)}" }
+    }
+    let new: Option<str> = match s.scaler { .Some(release) => .Some(release.version.clone()), .None => .None }
+    match e.receipt {
+        .Some(old) => {
+            if new is .Some(version) { if version != old.version { return "${old.version} (${old.dll}.dll) → $version" } }
+            "${proton.i18n.t(s.lang, "installed")} ${old.version} (${old.dll}.dll)"
+        }
+        .None => "${proton.i18n.t(s.lang, "not_installed")} · ${new ?? "…"}"
+    }
+}
+
+fn optiscaler_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    hint(mut v, "about", proton.i18n.t(s.lang, "optiscaler_hint"))
+    let .Some(programs) = e.programs else { hint(mut v, "waiting", proton.i18n.t(s.lang, "waiting")); return }
+    if programs.is_empty() { hint(mut v, "none", proton.i18n.t(s.lang, "no_program")); return }
+    hint(mut v, "program", proton.i18n.t(s.lang, "program"))
+    let all: Vec<Chip> = []
+    for path in programs {
+        if all.len() == 6 { break }
+        all.push(Chip { key: path.clone(), word: proton.core.paths.basename(path), look: look(e.program == Option<str>.Some(path.clone())), tip: path.clone(), msg: on_editor(.Program(path.clone())) })
+    }
+    chips(mut v, "programs", all, PAGE_WIDTH)
+    if e.receipt is .None {
+        hint(mut v, "dll", proton.i18n.t(s.lang, "optiscaler_dll"))
+        let dlls: Vec<Chip> = []
+        for dll in proton.core.optiscaler.PROXIES { dlls.push(Chip { key: dll.clone(), word: "$dll.dll", look: look(e.dll == dll), msg: on_editor(.Dll(dll.clone())) }) }
+        chips(mut v, "dlls", dlls, PAGE_WIDTH)
+    }
+    let current = false
+    if e.receipt is .Some(old) { if s.scaler is .Some(new) { current = old.version == new.version } }
+    let idle = s.scaling is .None
+    v.row("scaler", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+        mut v => {
+            v.text_box("status", scaler_status(s, e), .Fill, .Hug, plain_text_style(mut v, text_color()))
+            let is_there = e.receipt is .Some(_)
+            if is_there { pill(mut v, "remove", proton.i18n.t(s.lang, "uninstall"), .Danger, idle, on_editor(.ChangeScaler { remove: true })) }
+            if !current { pill(mut v, "install", proton.i18n.t(s.lang, if is_there { "update" } else { "install" }), .Main, idle && s.scaler is .Some(_), on_editor(.ChangeScaler { remove: false })) }
+        }
+    }
+}
+
+fn store_msg(profile: proton.core.lsfg.Profile) -> proton.msg.Msg { on_editor(.StoreFrames { profile: profile.clone(), choose: false }) }
+
+fn frames_page(e: proton.editor.Editor, lang: proton.i18n.Words, game: str, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let program = match e.program { .Some(path) => proton.core.paths.basename(path), .None => "" }
+    let choice = proton.core.lsfg.choice(e.draft)
+    let automatic = proton.core.lsfg.matching(e.profiles, program)
+    hint(mut v, "about", proton.i18n.t(lang, "lsfg_hint"))
+    if !e.has_layer {
+        v.row("missing", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+            mut v => {
+                v.text_box("word", proton.i18n.t(lang, "lsfg_missing"), .Fill, .Hug, plain_text_style(mut v, text_color()))
+                pill(mut v, "site", proton.i18n.t(lang, "lsfg_install"), .Plain, true, .Open(LSFG_SITE))
+            }
+        }
+    }
+    let matched = match automatic { .Some(profile) => profile.name.clone(), .None => proton.i18n.t(lang, "lsfg_no_match") }
+    let all: Vec<Chip> = [
+        Chip { key: "automatic", word: "${proton.i18n.t(lang, "lsfg_automatic")} ($matched)", look: look(choice == .Automatic), msg: draft_msg(proton.core.lsfg.choose(e.draft, .Automatic)) },
+        Chip { key: "off", word: proton.i18n.t(lang, "lsfg_off"), look: look(choice == .Off), msg: draft_msg(proton.core.lsfg.choose(e.draft, .Off)) },
+    ]
+    let chosen: Option<proton.core.lsfg.Profile> = if choice == .Automatic { automatic.clone() } else { .None }
+    let own = proton.core.lsfg.name_for(game)
+    let known = false
+    for nth in 0..e.profiles.len() {
+        let profile = e.profiles[nth].clone()
+        let this: proton.core.lsfg.Choice = .Profile(profile.name.clone())
+        if choice == this && chosen is .None { chosen = .Some(profile.clone()) }
+        if profile.name == own { known = true }
+        all.push(Chip { key: "profile-$nth", word: profile.name.clone(), look: look(choice == this), msg: draft_msg(proton.core.lsfg.choose(e.draft, this)) })
+    }
+    chips(mut v, "choices", all, PAGE_WIDTH)
+    if chosen is .Some(profile) { profile_controls(profile, lang, mut v) }
+    if !known {
+        let programs: Vec<str> = if program.is_empty() { [] } else { [program] }
+        let new = proton.core.lsfg.Profile { name: own, programs: programs, multiplier: 2, flow_scale: 1.0, performance: false }
+        pill(mut v, "new", proton.i18n.t(lang, "lsfg_new"), .Plain, true, on_editor(.StoreFrames { profile: new, choose: true }))
+    }
+}
+
+fn profile_controls(profile: proton.core.lsfg.Profile, lang: proton.i18n.Words, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let multipliers: Vec<Chip> = []
+    for one in 2..5 {
+        let new = profile.clone()
+        new.multiplier = one.to_i64()
+        multipliers.push(Chip { key: "multiplier-$one", word: "$one×", look: look(profile.multiplier == one.to_i64()), msg: store_msg(new) })
+    }
+    let less = profile.clone()
+    less.flow_scale = std.f64.clamp(profile.flow_scale - 0.05, 0.1, 1.0)
+    let more = profile.clone()
+    more.flow_scale = std.f64.clamp(profile.flow_scale + 0.05, 0.1, 1.0)
+    let fast = profile.clone()
+    fast.performance = !profile.performance
+    v.col("profile", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
+        mut v => {
+            setting_row(mut v, "multiplier", proton.i18n.t(lang, "lsfg_multiplier"), "", { mut v => chips(mut v, "all", multipliers, 300.0) })
+            setting_row(mut v, "flow", proton.i18n.t(lang, "lsfg_flow"), "", { mut v =>
+                v.row("flow", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) {
+                    mut v => {
+                        pill(mut v, "less", "−", .Plain, true, store_msg(less))
+                        v.text("scale", "${(profile.flow_scale * 100.0 + 0.5).to_i64()}%", plain_text_style(mut v, text_color()))
+                        pill(mut v, "more", "+", .Plain, true, store_msg(more))
+                    }
+                }
+            })
+            setting_row(mut v, "performance", proton.i18n.t(lang, "lsfg_performance"), "", { mut v => switch(mut v, "fast", proton.i18n.t(lang, "lsfg_performance"), profile.performance, true, store_msg(fast)) })
+        }
+    }
+}

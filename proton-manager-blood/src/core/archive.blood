@@ -246,6 +246,42 @@ pub fn unpack(file: str, name: str, root: str, go: (u64, u64) -> bool) needs { s
     })?
 }
 
+/// Gives the first file of a .tar.gz whose name ends with `kind` to `each`, piece by piece.
+pub fn read_member<E>(file: str, kind: str, go: () -> bool, each: ([u8]) -> () fails E) needs { std.sys.Fs } fails { Failure, E } {
+    let fd = try { std.sys.Fs.open(file, .Read)? } catch { e => fail io_failure(e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let input = std.bytes.Bytes.new()
+    let gz = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: std.u64.MAX })
+    let offset: u64 = 0
+    let ended = false
+    let reader = tar.Reader.with_options(tar.Options { members: .Stream, validate_paths: false, allow_backslash: true, fold_ascii_case: false })
+    let chunk = std.bytes.Bytes.new()
+    let inside = false
+    loop {
+        let step = next_step<Failure>(mut reader, mut chunk, { out =>
+            let plain: Vec<u8> = []
+            while plain.is_empty() && !ended {
+                if !go() { fail Failure { why: "cancelled" } }
+                input.clear()
+                let n = try { std.sys.Fs.read_at(fd, offset, 65536, mut input)? } catch { e => fail io_failure(e) }
+                offset += n
+                ended = n == 0
+                try {
+                    if ended { let _ = gz.finish(mut plain)? } else { let _ = gz.push_bounded(input.view_of(), std.u64.MAX, mut plain)? }
+                } catch { _ => fail Failure { why: DAMAGED } }
+            }
+            out.push_bytes(plain.view_of())
+            plain.len()
+        })?
+        match step {
+            .Entry { header } => { inside = header.kind == .Regular && header.path.ends_with(kind) }
+            .Data { at, len } => { if inside { each(reader.buffer()[at..at + len])? } }
+            .End => fail Failure { why: "the archive has no such file" }
+            _ => { if inside { return } }
+        }
+    }
+}
+
 /// Unpacks a zip file into `root`. It is held in memory, which suits the small tools that come as zip.
 pub fn unzip(file: str, root: str, go: (u64, u64) -> bool) needs { std.sys.Fs } fails { Failure, std.sys.IoError } {
     let t = Target { root: std.sys.Fs.resolve(root)?, checked: Set.new() }

@@ -1,0 +1,353 @@
+/// Help for a game that does not start: what its Proton log says, and the setup that worked before.
+namespace proton.core.help
+
+/// The part read from each end of a log, which can grow to gigabytes.
+const PART: u64 = 4194304
+const HEAD: u64 = 100
+const TAIL: u64 = 900
+const WIDTH: u64 = 1000
+
+/// A Proton log. `causes` are the translation keys of the known errors, each with the file it
+/// names, if any; `lines` are the start and the end, without private details.
+pub struct Log {
+    pub path: str
+    pub causes: Vec<(str, str)>
+    pub lines: Vec<str>
+}
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+/// Words in a Proton log and the translation key that explains them, the clearest causes first.
+fn errors() -> Vec<(Vec<str>, str)> {
+    [
+        (["Prefix has an invalid version"], "log_prefix")
+        (["No space left on device"], "log_disk")
+        (["VK_ERROR_INCOMPATIBLE_DRIVER", "vkCreateInstance failed", "No adapters found", "Failed to create Vulkan instance"], "log_vulkan")
+        (["VK_ERROR_OUT_OF_DEVICE_MEMORY", "VK_ERROR_OUT_OF_HOST_MEMORY"], "log_memory")
+        (["VK_ERROR_DEVICE_LOST"], "log_gpu")
+        (["Wine Mono is not installed"], "log_mono")
+        (["Too many open files"], "log_files")
+        (["err:module:import_dll"], "log_dll")
+        (["Unhandled page fault", "Unhandled exception"], "log_crash")
+    ]
+}
+
+/// The newest log that Proton wrote for a Steam game.
+pub fn log(home: str, launcher: proton.core.models.Launcher, app_id: u64) -> Option<str> needs { std.sys.Fs } {
+    if home.is_empty() { return .None }
+    let dir = if launcher.id == "steam-flatpak" { proton.core.paths.join(home, ".var/app/com.valvesoftware.Steam") }
+        else if launcher.id == "steam-snap" { proton.core.paths.join(home, "snap/steam/common") }
+        else { home.clone() }
+    // Steam gives a non-Steam game a longer id when it runs.
+    let ids: Vec<u64> = [app_id, (app_id << 32) | 0x02000000]
+    let best: Option<str> = .None
+    let newest: i64 = 0
+    for id in ids {
+        let path = proton.core.paths.join(dir, "steam-$id.log")
+        let stat = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => continue }
+        if stat.kind != .File { continue }
+        if best is .None || stat.modified.ns >= newest {
+            newest = stat.modified.ns
+            best = .Some(path)
+        }
+    }
+    best
+}
+
+fn ends(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = std.sys.Fs.stat(path)?.len
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let bytes = std.sys.Fs.read_exact_at(fd, 0, if size < PART { size } else { PART })?
+    if size > PART {
+        let from = if size - PART > PART { size - PART } else { PART }
+        for byte in std.sys.Fs.read_exact_at(fd, from, size - from)? { bytes.push(byte) }
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+pub fn read_log(path: str) -> Log needs { std.sys.Fs, std.sys.Env } fails { proton.core.archive.Failure } {
+    let text = try { ends(path)? } catch { e => fail proton.core.archive.io_failure(e) }
+    let private = here()
+    let lines: Vec<str> = []
+    for line in excerpt(text) { lines.push(hide(private, line)) }
+    Log { path: path.clone(), causes: causes(text), lines }
+}
+
+fn cut(line: str) -> str {
+    if line.len() <= WIDTH { return line.clone() }
+    let bytes = std.bytes.of_str(line)
+    let end = WIDTH
+    while bytes[end] & 0xC0 == 0x80 { end -= 1 }
+    line[..end].clone()
+}
+
+/// The start of a log names the versions, and its end what went wrong.
+fn excerpt(text: str) -> Vec<str> {
+    let all = text.lines()
+    let count = all.len()
+    let out: Vec<str> = []
+    for i in 0..count {
+        if count > HEAD + TAIL {
+            if i == HEAD { out.push("…") }
+            if i >= HEAD && i < count - TAIL { continue }
+        }
+        out.push(cut(all[i]))
+    }
+    out
+}
+
+/// Why `files` cannot be replaced and `dirs` do not take new files.
+fn blocked(files: Vec<str>, dirs: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let folders: Vec<str> = []
+    for file in files {
+        if !(std.sys.Fs.exists(file) ?? false) { continue }
+        let real = std.sys.Fs.resolve(file) ?? file.clone()
+        try { proton.core.store.writable(real)? } catch { proton.core.archive.Failure { why } => { out.push(why); continue } }
+        folders.push(proton.core.paths.parent(real))
+    }
+    for dir in dirs { folders.push(dir.clone()) }
+    for dir in folders {
+        try { proton.core.store.takes_files(dir)? } catch {
+            proton.core.archive.Failure { why } => if !out.contains(why) { out.push(why) }
+        }
+    }
+    out
+}
+
+/// Why the files that hold the setup of its games cannot be changed; empty when they can.
+pub fn config_problems(launcher: proton.core.models.Launcher) -> Vec<str> needs { std.sys.Fs } {
+    let root = launcher.root.clone()
+    match launcher.kind {
+        .Steam => {
+            let files: Vec<str> = [proton.core.paths.join(root, "config/config.vdf")]
+            if proton.core.scan.localconfig(root) is .Some(path) { files.push(path.clone()) }
+            if proton.core.scan.shortcuts_file(root) is .Some(path) { files.push(path.clone()) }
+            blocked(files, [])
+        }
+        .Lutris => blocked([], [proton.core.paths.join(proton.core.paths.lutris_config_dir(root), "games")])
+        .Faugus => blocked([], [root])
+        .ProtonAutogen => blocked([], [proton.core.paths.join(root, "games")])
+        .Heroic => blocked([], [proton.core.paths.join(root, "GamesConfig")])
+        // Their files are only read; Bottles changes its own.
+        _ => []
+    }
+}
+
+/// Why versions cannot be installed or removed here; empty when they can.
+pub fn tool_problems(launcher: proton.core.models.Launcher) -> Vec<str> needs { std.sys.Fs } {
+    blocked([], proton.core.changes.tool_folders(launcher))
+}
+
+/// What a bug report needs, without private details.
+pub fn report(home: str, launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>) -> str needs { std.sys.Fs, std.sys.Env } {
+    report_of(home, launchers, checks, proton.core.log.recent(50), here())
+}
+
+fn report_of(home: str, launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>, recent: Vec<str>, private: Private) -> str needs { std.sys.Fs } {
+    let lines: Vec<str> = ["Proton Manager ${proton.cli.VERSION} on ${distribution()}"]
+    for launcher in launchers {
+        lines.push("\n${launcher.name} [${launcher.id}] ${launcher.root}")
+        for dir in proton.core.changes.tool_folders(launcher) { lines.push("  tools: $dir") }
+        let problems = config_problems(launcher)
+        for one in tool_problems(launcher) { problems.push(one.clone()) }
+        if proton.core.changes.has_library(launcher) { let _ = proton.core.scan.games(launcher, home, mut problems) }
+        for problem in problems { lines.push("  ! $problem") }
+    }
+    lines.push("")
+    for check in checks { lines.push("${if check.ok { "ok" } else { "! " }} ${check.name} ${check.found}") }
+    if !recent.is_empty() {
+        lines.push("\nLog:")
+        for line in recent { lines.push(line.clone()) }
+    }
+    shared(private, lines)
+}
+
+fn shared(private: Private, lines: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for line in lines { out.push(hide(private, line)) }
+    std.text.join(out, "\n")
+}
+
+/// The name of this Linux distribution.
+fn distribution() -> str needs { std.sys.Fs } {
+    for line in (std.sys.Fs.read_text("/etc/os-release") ?? "").lines() {
+        if line.starts_with("PRETTY_NAME=") { return line.replace("PRETTY_NAME=", "").replace("\"", "") }
+    }
+    "Linux"
+}
+
+/// The facts that a report on ProtonDB asks for, to paste into its form.
+pub fn protondb_report(game: proton.core.models.Game, tool: str, options: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let kernel = std.sys.Fs.read_text("/proc/sys/kernel/osrelease") ?? ""
+    protondb_report_of(game, tool, options, [distribution(), "Linux ${kernel.trim()}"], proton.core.system.graphics(), here())
+}
+
+fn protondb_report_of(game: proton.core.models.Game, tool: str, options: str, system: Vec<str>, cards: Vec<str>, private: Private) -> str {
+    let lines: Vec<str> = [
+        "Game: ${game.name} (${game.app_id})"
+        "Proton version: ${if tool.is_empty() { "none" } else { tool }}"
+        "Launch options: ${if options.is_empty() { "none" } else { options }}"
+        "System: ${std.text.join(system, ", ")}"
+    ]
+    for card in cards { lines.push("GPU: $card") }
+    shared(private, lines)
+}
+
+/// What must not leave this computer with a log.
+struct Private { rules: Vec<Rule> }
+
+/// `keep` says that the first group stays before the new text.
+struct Rule { pattern: regex.PcreMatcher, new: str, keep: bool }
+
+fn here() -> Private needs { std.sys.Fs, std.sys.Env } {
+    let host = std.sys.Fs.read_text("/proc/sys/kernel/hostname") ?? ""
+    private_of(std.sys.Env.var("HOME") ?? "", std.sys.Env.var("USER") ?? "", host.trim())
+}
+
+fn escaped(name: str) -> str {
+    let out: Vec<u8> = []
+    for byte in std.bytes.of_str(name) {
+        let plain = byte >= 128 || byte == 95 || (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+        if !plain { out.push(92) }
+        out.push(byte)
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+fn add(mut rules: Vec<Rule>, pattern: str, folds: bool, new: str, keep: bool = false) {
+    let compiled = regex.compile_pcre_with(pattern, regex.PcreOptions { case_insensitive: folds }) ?? return
+    rules.push(Rule { pattern: compiled, new: new.clone(), keep })
+}
+
+fn private_of(home: str, user: str, host: str) -> Private {
+    let rules: Vec<Rule> = []
+    // The folder can have another name than the user.
+    let folder = proton.core.paths.basename(home)
+    // Windows cuts the name of a computer.
+    let short = if host.len() >= 15 { host[..15].clone() } else { "" }
+    for pair in [(home.clone(), "~"), (user.clone(), "<user>"), (folder, "<user>"), (host.clone(), "<host>"), (short, "<host>")] {
+        if pair.0.is_empty() || pair.0 == "/" { continue }
+        add(mut rules, "${if pair.0.starts_with("/") { "" } else { "\\b" }}${escaped(pair.0)}\\b", true, pair.1)
+    }
+    // Some versions of files look like addresses; they go too, for safety.
+    add(mut rules, "([\\w-]*(?:password|passwd|token|secret|ticket|auth|session|api_?key|jwt)[\\w-]*['\"]?\\s*(?:[=:]|['\"],)\\s*(?:bearer\\s+)?['\"]?)[^\\s'\"&,]+", true, "<secret>", true)
+    add(mut rules, "\\b7656119\\d{10}\\b", false, "<steam-id>")
+    add(mut rules, "(U:1:|userdata[/\\\\]+)\\d+", false, "<steam-id>", true)
+    add(mut rules, "[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)*\\.[A-Za-z]{2,}\\b", false, "<email>")
+    add(mut rules, "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b", false, "<address>")
+    add(mut rules, "\\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\\b", true, "<address>")
+    Private { rules }
+}
+
+fn hide(private: Private, line: str) -> str {
+    let text = line.clone()
+    for rule in private.rules {
+        // A line that is too hard to search is not shared.
+        text = try { replaced(rule, text)? } catch { regex.MatchLimitExceeded { .. } => return "<hidden>" }
+    }
+    text
+}
+
+fn replaced(rule: Rule, line: str) -> str fails { regex.MatchLimitExceeded } {
+    let bytes = std.bytes.of_str(line)
+    let out = ""
+    let at: u64 = 0
+    while at <= bytes.len() {
+        let found = rule.pattern.try_captures_at(bytes, at)? ?? break
+        let whole = found[0] ?? break
+        let start = whole.lo
+        if rule.keep { if found[1] is .Some(group) { start = group.hi } }
+        out = "$out${line[at..start]}${rule.new}"
+        at = whole.hi
+    }
+    if at == 0 { return line.clone() }
+    "$out${line[at..]}"
+}
+
+fn causes(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let lines = text.lines()
+    for (words, key) in errors() {
+        for line in lines {
+            if !words.any(|word| line.contains(word)) { continue }
+            // err:module:import_dll Library X.dll (which is needed by L"C:\\game.exe") not found
+            let library = ""
+            let parts = line.split("Library ")
+            if parts.len() > 1 { for word in parts[1].split(" ") { if library.is_empty() { library = word.trim().clone() } } }
+            out.push((key.clone(), library))
+            break
+        }
+    }
+    out
+}
+
+/// A Proton version and launch options that belong together.
+@derive(Eq)
+pub struct Setup {
+    pub tool: Option<str>
+    pub options: Option<str>
+}
+
+pub fn file(dirs: proton.core.paths.Dirs) -> str { proton.core.paths.join(dirs.config, "working.json") }
+
+/// The stored setups; a damaged file is an error, so that nothing replaces it.
+fn read(path: str) -> std.json.Value needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, path: at } => {
+            if kind == .NotFound { return std.json.object().finish() }
+            fail failure("$at: $kind")
+        }
+        _ => fail failure("$path is damaged")
+    }
+    let all = std.json.Value.parse(text) ?? fail failure("$path is damaged")
+    if !all.is_object() { fail failure("$path is damaged") }
+    all
+}
+
+fn text_of(value: Option<str>) -> std.json.Value {
+    match value {
+        .Some(found) => .Str { value: found.clone() }
+        .None => .Null
+    }
+}
+
+fn text_in(value: std.json.Value, key: str) -> Option<str> {
+    let found = proton.core.yaml.field(value, key).as_str() ?? return .None
+    .Some(found.clone())
+}
+
+fn setup_in(all: std.json.Value, key: str) -> Option<Setup> {
+    let one = proton.core.yaml.field(all, key)
+    if !one.is_object() { return .None }
+    .Some(Setup { tool: text_in(one, "tool"), options: text_in(one, "options") })
+}
+
+pub fn working(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Launcher, app_id: u64) -> Option<Setup> needs { std.sys.Fs } {
+    let all = read(file(dirs)) ?? return .None
+    setup_in(all, proton.core.history.key(launcher, app_id))
+}
+
+/// Remembers the setup of games. Without `replace`, one that is already there wins.
+pub fn remember(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Launcher, setups: Vec<(u64, Setup)>, replace: bool) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let keyed: Vec<(str, Setup)> = []
+    for pair in setups { keyed.push((proton.core.history.key(launcher, pair.0), pair.1.clone())) }
+    store(file(dirs), keyed, replace)?
+}
+
+fn store(path: str, setups: Vec<(str, Setup)>, replace: bool) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let all = read(path)?
+    let changed = false
+    for (key, setup) in setups {
+        let old = setup_in(all, key)
+        if old is .Some(_) && !replace { continue }
+        if old == .Some(setup.clone()) { continue }
+        let one = std.json.object()
+        one.push("tool", text_of(setup.tool))
+        one.push("options", text_of(setup.options))
+        all = proton.core.yaml.put(all, key, one.finish())
+        changed = true
+    }
+    if changed { proton.core.store.save(path, std.json.encode_pretty(all))? }
+}

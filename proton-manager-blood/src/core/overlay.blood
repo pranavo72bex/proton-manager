@@ -19,7 +19,7 @@ const FLAGS: [(str, str, str); 11] = [
 const VALUED: [str; 11] = ["-o", "-m", "-S", "-s", "-O", "-R", "-T", "-C", "--backend", "--prefer-output", "--prefer-vk-device"]
 
 /// ScopeBuddy fits Gamescope to the screen by itself.
-const ADAPTIVE: [(str, str); 4] = [
+pub const ADAPTIVE: [(str, str); 4] = [
     ("scope_auto_resolution", "SCB_AUTO_RES=1"),
     ("scope_auto_refresh", "SCB_AUTO_REFRESH=1"),
     ("scope_auto_hdr", "SCB_AUTO_HDR=1"),
@@ -28,13 +28,333 @@ const ADAPTIVE: [(str, str); 4] = [
 
 const HUD: str = "MANGOHUD_CONFIG"
 
-/// True when the word names the given program.
 fn is(word: str, program: str) -> bool {
-    let base = proton.core.paths.basename(word)
-    base == program
+    proton.core.paths.basename(proton.core.options.unquote(word)) == program
 }
 
-/// True when the word names gamescope, scopebuddy or scb.
 fn is_scope(word: str) -> bool {
     is(word, "gamescope") || is(word, "scopebuddy") || is(word, "scb")
+}
+
+fn forms(flag: str) -> (str, str, str) {
+    for (short, long, old) in FLAGS { if long == flag { return (short.clone(), long.clone(), old.clone()) } }
+    ("", flag.clone(), "")
+}
+
+fn takes_value(word: str) -> bool {
+    if word.is_empty() { return false }
+    // The first seven flags have a value.
+    for i in 0..7 {
+        let (short, long, old) = FLAGS[i]
+        if word == short || word == long || word == old { return true }
+    }
+    for other in VALUED { if word == other { return true } }
+    false
+}
+
+/// Where Gamescope or ScopeBuddy is, and where its options end.
+fn place(before: Vec<str>) -> Option<(u64, u64)> {
+    let at: u64 = 0
+    while at < before.len() && !is_scope(before[at]) { at += 1 }
+    if at == before.len() { return .None }
+    let end = at + 1
+    while end < before.len() && before[end].starts_with("-") && before[end] != "--" {
+        end += if takes_value(before[end]) { 2 } else { 1 }
+    }
+    // shortcut: an unknown option with its value in the next word is only passed over when `--`
+    // follows, which Gamescope asks for; keep `VALUED` complete if people leave it out.
+    for i in at..before.len() { if before[i] == "--" { return .Some((at, i)) } }
+    .Some((at, if end < before.len() { end } else { before.len() }))
+}
+
+struct Use {
+    at: u64
+    count: u64
+    value: Option<str>
+}
+
+/// The value written in a word for a flag, or in the word after it.
+fn read(words: Vec<str>, at: u64, flag: str) -> Option<Use> {
+    let (short, long, old) = forms(flag)
+    let word = words[at].clone()
+    let valued = takes_value(flag)
+    if word == short || word == long || word == old {
+        if !valued { return .Some(Use { at: at, count: 1, value: .None }) }
+        if at + 1 < words.len() { return .Some(Use { at: at, count: 2, value: .Some(words[at + 1].clone()) }) }
+        return .Some(Use { at: at, count: 1, value: .None })
+    }
+    if !valued { return .None }
+    for key in [long.clone(), old.clone()] {
+        if !key.is_empty() && word.starts_with("${key}=") {
+            return .Some(Use { at: at, count: 1, value: .Some(word[key.len() + 1..].clone()) })
+        }
+    }
+    if !short.is_empty() && !word.starts_with("--") && word.starts_with(short) {
+        return .Some(Use { at: at, count: 1, value: .Some(word[short.len()..].clone()) })
+    }
+    .None
+}
+
+/// Each use of a flag: its place, the number of its words, and its value.
+fn uses(words: Vec<str>, flag: str) -> Vec<Use> {
+    let all: Vec<Use> = []
+    let at: u64 = 0
+    while at < words.len() {
+        if read(words, at, flag) is .Some(one) {
+            at += one.count
+            all.push(one.clone())
+        } else {
+            at += if takes_value(words[at]) { 2 } else { 1 }
+        }
+    }
+    all
+}
+
+/// `gamescope` or `scopebuddy`, when the game runs in one of them.
+pub fn scope(options: str) -> Option<str> {
+    let (before, _) = proton.core.options.split(options)
+    let (at, _) = place(before) ?? return .None
+    .Some(if is(before[at], "gamescope") { "gamescope" } else { "scopebuddy" })
+}
+
+/// Runs the game in Gamescope or ScopeBuddy, in the other one with the same options, or in none.
+pub fn set_scope(options: str, program: Option<str>) -> str {
+    if program == scope(options) { return options.clone() }
+    let hud = mangohud(options)
+    let text = options.clone()
+    if program != .Some("scopebuddy") {
+        for (_, option) in ADAPTIVE { text = proton.core.options.set_variable(text, option.split("=")[0], .None) }
+    }
+    let (before, after) = proton.core.options.split(text)
+    let out: Vec<str> = []
+    if place(before) is .Some((at, end)) {
+        let rest = at + 1
+        if program is .None { rest = if end < before.len() && before[end] == "--" { end + 1 } else { end } }
+        for i in 0..at { out.push(before[i].clone()) }
+        if program is .Some(one) { out.push(one.clone()) }
+        for i in rest..before.len() { out.push(before[i].clone()) }
+    } else {
+        // Around every other wrapper: those belong to the game, not to the compositor.
+        let at: u64 = 0
+        while at < before.len() && proton.core.options.name(before[at]) is .Some(_) { at += 1 }
+        for i in 0..at { out.push(before[i].clone()) }
+        if program is .Some(one) {
+            out.push(one.clone())
+            if one == "gamescope" { out.push("-f") }
+            out.push("--")
+        }
+        for i in at..before.len() { out.push(before[i].clone()) }
+    }
+    set_mangohud(proton.core.options.join(out, after), hud)
+}
+
+/// The words between Gamescope and the end of its options.
+fn inner(before: Vec<str>, at: u64, end: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in at + 1..end { out.push(before[i].clone()) }
+    out
+}
+
+/// The value of a flag of Gamescope. The last one counts.
+pub fn flag(options: str, flag: str) -> Option<str> {
+    let (before, _) = proton.core.options.split(options)
+    let (at, end) = place(before) ?? return .None
+    let all = uses(inner(before, at, end), flag)
+    if all.is_empty() { return .None }
+    let value = all[all.len() - 1].value.clone() ?? return .None
+    .Some(proton.core.options.unquote(value))
+}
+
+pub fn has_flag(options: str, flag: str) -> bool {
+    let (before, _) = proton.core.options.split(options)
+    let (at, end) = place(before) ?? return false
+    !uses(inner(before, at, end), flag).is_empty()
+}
+
+/// Replaces a flag of Gamescope: `Some("")` writes one that has no value, and `None` removes it.
+/// Changes nothing when the game does not run in Gamescope.
+pub fn set_flag(options: str, flag: str, value: Option<str>) -> str {
+    let (before, after) = proton.core.options.split(options)
+    let (at, end) = place(before) ?? return options.clone()
+    let (short, long, _) = forms(flag)
+    let words = inner(before, at, end)
+    let old = uses(words, flag)
+    let first = if old.is_empty() { words.len() } else { old[0].at }
+    let out: Vec<str> = []
+    for i in 0..at + 1 { out.push(before[i].clone()) }
+    for i in 0..words.len() + 1 {
+        if i == first {
+            if value is .Some(text) {
+                out.push(if short.is_empty() { long.clone() } else { short.clone() })
+                if !text.is_empty() { out.push(proton.core.options.quote(text)) }
+            }
+        }
+        if i < words.len() && !old.any(|one| i >= one.at && i < one.at + one.count) { out.push(words[i].clone()) }
+    }
+    if end >= before.len() || before[end] != "--" { out.push("--") }
+    for i in end..before.len() { out.push(before[i].clone()) }
+    proton.core.options.join(out, after)
+}
+
+/// The window (`Output`) or the picture of the game (`Nested`).
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Output
+    Nested
+}
+
+fn sides(part: Part) -> (str, str) {
+    match part {
+        .Output => ("--output-width", "--output-height")
+        .Nested => ("--nested-width", "--nested-height")
+    }
+}
+
+/// The size of the window or of the picture of the game, as `1280x720`.
+pub fn size(options: str, part: Part) -> str {
+    let (wide, high) = sides(part)
+    let width = flag(options, wide) ?? ""
+    let height = flag(options, high) ?? ""
+    if width.is_empty() && height.is_empty() { "" } else { "${width}x${height}" }
+}
+
+/// Nothing for a text that is no size. An empty text removes the size, and one side is enough.
+pub fn set_size(options: str, part: Part, text: str) -> Option<str> {
+    let wanted = text.trim().lower()
+    let width = ""
+    let height = ""
+    if !wanted.is_empty() {
+        let at = try { wanted.find("x")? } catch { _ => return .None }
+        width = wanted[..at].trim().clone()
+        height = wanted[at + 1..].trim().clone()
+        if wanted == "x" { return .None }
+    }
+    if !width.is_empty() && !number(width, 1, 16384) { return .None }
+    if !height.is_empty() && !number(height, 1, 16384) { return .None }
+    let (wide, high) = sides(part)
+    let one = set_flag(options, wide, if width.is_empty() { .None } else { .Some(width) })
+    .Some(set_flag(one, high, if height.is_empty() { .None } else { .Some(height) }))
+}
+
+/// True for a whole number in a range, without a sign.
+pub fn number(text: str, least: u64, most: u64) -> bool {
+    if text.is_empty() { return false }
+    let value: u64 = 0
+    for c in text.chars() {
+        if c < 48 || c > 57 { return false }
+        value = value * 10 + (c - 48).to_u64()
+        if value > 4294967295 { return false }
+    }
+    value >= least && value <= most
+}
+
+/// True when MangoHud shows its overlay, in the game or, with Gamescope, over it.
+pub fn mangohud(options: str) -> bool {
+    let (before, _) = proton.core.options.split(options)
+    before.any(|word| is(word, "mangohud")) || proton.core.options.variable(options, "MANGOHUD") == .Some("1") || has_flag(options, "--mangoapp")
+}
+
+/// Gamescope asks for its own option in place of `mangohud` before the game.
+pub fn set_mangohud(options: str, on: bool) -> str {
+    let scoped = if scope(options) is .Some(_) { true } else { false }
+    if on == mangohud(options) && (!on || has_flag(options, "--mangoapp") == scoped) { return options.clone() }
+    let text = set_flag_if_scope(proton.core.options.set_variable(options, "MANGOHUD", .None), "--mangoapp", .None)
+    let (before, after) = proton.core.options.split(text)
+    let kept: Vec<str> = []
+    for word in before { if !is(word, "mangohud") { kept.push(word.clone()) } }
+    if on && !scoped { kept.push("mangohud") }
+    let joined = proton.core.options.join(kept, after)
+    if on { set_flag_if_scope(joined, "--mangoapp", .Some("")) } else { proton.core.options.set_variable(joined, HUD, .None) }
+}
+
+/// Like `set_flag`, but does not touch a command that has nothing to change.
+fn set_flag_if_scope(options: str, flag: str, value: Option<str>) -> str {
+    let wanted = if value is .Some(_) { true } else { false }
+    if has_flag(options, flag) == wanted { options.clone() } else { set_flag(options, flag, value) }
+}
+
+/// The name of one entry of MangoHud's settings, and its value.
+fn entry_of(entry: str) -> (str, str) {
+    let at = try { entry.find("=")? } catch { _ => return (entry.trim().clone(), "") }
+    (entry[..at].trim().clone(), entry[at + 1..].trim().clone())
+}
+
+/// The value of a setting of MangoHud in the command; empty for one without a value.
+pub fn hud(options: str, key: str) -> Option<str> {
+    let all = proton.core.options.variable(options, HUD) ?? return .None
+    let found: Option<str> = .None
+    for entry in all.split(",") {
+        let (name, value) = entry_of(entry)
+        if name == key { found = .Some(value) }
+    }
+    found
+}
+
+pub fn set_hud(options: str, key: str, value: Option<str>) -> str {
+    let old = proton.core.options.variable(options, HUD) ?? ""
+    let entries: Vec<str> = []
+    for entry in old.split(",") {
+        let (name, _) = entry_of(entry)
+        if !entry.trim().is_empty() && name != key { entries.push(entry.clone()) }
+    }
+    if value is .Some(text) {
+        // Without `read_cfg` the variable would switch off the user's own MangoHud.conf.
+        if entries.is_empty() { entries.push("read_cfg") }
+        entries.push("${key}=${text}")
+    } else if entries.len() == 1 && entries[0] == "read_cfg" {
+        entries = []
+    }
+    proton.core.options.set_variable(options, HUD, if entries.is_empty() { .None } else { .Some(std.text.join(entries, ",")) })
+}
+
+/// The programs of this page that the command needs.
+pub fn programs(options: str) -> Vec<str> {
+    let all: Vec<str> = []
+    if scope(options) is .Some(one) {
+        if one != "gamescope" { all.push("scopebuddy") }
+        all.push("gamescope")
+    }
+    if mangohud(options) { all.push("mangohud") }
+    all
+}
+
+/// The number fields of the page for Gamescope and MangoHud, in their order.
+@derive(Copy, Eq, Show)
+pub enum Field {
+    Nested
+    Output
+    Fps
+    Sharpness
+    HudFps
+}
+
+pub const FIELDS: [Field; 5] = [.Nested, .Output, .Fps, .Sharpness, .HudFps]
+
+pub fn read_field(options: str, field: Field) -> str {
+    match field {
+        .Nested => size(options, .Nested)
+        .Output => size(options, .Output)
+        .Fps => flag(options, "--nested-refresh") ?? ""
+        .Sharpness => flag(options, "--sharpness") ?? ""
+        .HudFps => hud(options, "fps_limit") ?? ""
+    }
+}
+
+/// Nothing for a text that the field cannot take. An empty field removes the setting.
+pub fn write_field(options: str, field: Field, text: str) -> Option<str> {
+    let value = text.trim().clone()
+    let (least, most): (u64, u64) = match field {
+        .Nested => return set_size(options, .Nested, text)
+        .Output => return set_size(options, .Output, text)
+        .Fps => (1, 1000)
+        .Sharpness => (0, 20)
+        .HudFps => (0, 1000)
+    }
+    if !value.is_empty() && !number(value, least, most) { return .None }
+    let new: Option<str> = if value.is_empty() { .None } else { .Some(value) }
+    .Some(match field {
+        .Fps => set_flag(options, "--nested-refresh", new)
+        .Sharpness => set_flag(options, "--sharpness", new)
+        _ => set_hud(options, "fps_limit", new)
+    })
 }

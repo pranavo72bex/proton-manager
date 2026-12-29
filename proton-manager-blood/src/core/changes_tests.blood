@@ -90,10 +90,11 @@ test "sets the tool of a game in the other launchers" {
         let heroic = launcher(.Heroic, "heroic", "$root/heroic")
         put("$root/heroic/sideload_apps/library.json", "{\"games\": [{\"app_name\": \"abc\", \"title\": \"Game\", \"is_installed\": true, \"install\": {\"platform\": \"windows\", \"executable\": \"/g/a.exe\"}}]}")?
         put("$root/heroic/tools/proton/GE-Proton10-1/proton", "x")?
-        let games = proton.core.library.heroic_games(heroic, root.clone())
+        let unread: Vec<str> = []
+        let games = proton.core.library.heroic_games(heroic, root.clone(), mut unread)
         assert games.len() == 1
         apply([tool_edit(heroic, games[0].app_id, "GE-Proton10-1")], [], dirs)?
-        assert proton.core.library.heroic_games(heroic, root.clone())[0].runner == .Some("GE-Proton10-1")
+        assert proton.core.library.heroic_games(heroic, root.clone(), mut unread)[0].runner == .Some("GE-Proton10-1")
         assert (try apply([tool_edit(heroic, games[0].app_id, "Missing")], [], dirs)) is .Err(_)
         apply([edit(heroic, .Tool { app_id: games[0].app_id, tool: .None })], [], dirs)?
         assert !std.sys.Fs.read_text("$root/heroic/GamesConfig/abc.json")?.contains("wineVersion")

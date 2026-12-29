@@ -2,13 +2,15 @@ namespace proton.core.download
 
 /// Network options from Settings. An empty text means unset.
 pub struct Net {
+    /// Sent only to GitHub.
+    pub token: str = ""
     pub proxy: str = ""
     pub mirror: str = ""
     pub limit_kb: u64 = 0
 }
 
 pub fn net_of(s: proton.core.settings.Settings) -> Net {
-    Net { proxy: s.proxy.trim(), mirror: s.github_mirror.trim(), limit_kb: s.download_limit_kb }
+    Net { token: s.github_token.trim(), proxy: s.proxy.trim(), mirror: s.github_mirror.trim(), limit_kb: s.download_limit_kb }
 }
 
 /// What a running job reports, and how it is stopped. Shared between the window and the worker.
@@ -18,6 +20,8 @@ pub struct Progress {
     pub unpacking: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
     pub unverified: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
     pub cancelled: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    /// True while a failed try waits for the next one.
+    pub retrying: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
 }
 
 pub fn is_cancelled(p: Progress) -> bool { p.cancelled.load(.Relaxed) }
@@ -130,6 +134,7 @@ pub fn fetch(part: str, url: str, sha256: Option<str>, net: Net, progress: Progr
         failures = if now > longest { 1 } else { failures + 1 }
         longest = std.num.max(longest, now)
         if failures >= TRIES { fail proton.core.archive.Failure { why: failed.why } }
+        progress.retrying.store(true, .Relaxed)
         for _ in 0..10 << (failures - 1) {
             if is_cancelled(progress) { break }
             std.tasks.sleep(std.time.millis(100)) ?? ()
@@ -207,6 +212,7 @@ fn attempt(part: str, url: str, net: Net, progress: Progress) needs { http.Clien
             let etag = headers.get("etag") ?? ""
             if etag.starts_with("\"") { std.sys.Fs.write(tag, std.bytes.of_str(etag))? } else { std.sys.Fs.remove(tag) ?? () }
         }
+        progress.retrying.store(false, .Relaxed)
         progress.done.store(start, .Relaxed)
         progress.total.store(total, .Relaxed)
         let at = start

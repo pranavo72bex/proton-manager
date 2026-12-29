@@ -150,6 +150,7 @@ pub enum ApiKind {
     Actions
 }
 
+@derive(Eq)
 pub struct Api {
     pub kind: ApiKind
     pub url: str
@@ -160,6 +161,7 @@ pub fn api_endpoint(a: Api) -> str {
 }
 
 /// One archive of a release, for one machine.
+@derive(Eq)
 pub struct VariantSpec {
     pub name: str
     pub format: str
@@ -176,6 +178,7 @@ pub struct Asset {
 }
 
 /// One compatibility tool source.
+@derive(Eq)
 pub struct Provider {
     pub id: str
     pub title: str
@@ -232,12 +235,8 @@ pub fn providers() -> Vec<Provider> {
     // --- proton-ge ---
     {
         let vs: Vec<VariantSpec> = []
-        vs.push(variant_spec("x86_64", "$$release_name-x86_64", true, .X86_64))
-        let a64 = variant_spec("aarch64", "$$release_name-aarch64", false, .Aarch64)
-        let alt: Vec<str> = []
-        alt.push("$$release_name")
-        a64.alternate = alt
-        vs.push(a64)
+        vs.push(variant_spec_alt("x86_64", "$$release_name-x86_64", "$$release_name", true, .X86_64))
+        vs.push(variant_spec("aarch64", "$$release_name-aarch64", false, .Aarch64))
         out.push(Provider {
             id: "proton-ge"
             title: "Proton-GE"

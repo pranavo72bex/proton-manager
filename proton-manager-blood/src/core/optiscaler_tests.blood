@@ -1,0 +1,150 @@
+namespace proton.core.optiscaler
+
+fn first() -> Vec<u8> {
+    proton.core.sevenz.plain_archive([
+        ("OptiScaler.dll", "main 1"),
+        ("OptiScaler.ini", "default 1"),
+        ("libxess.dll", "xess 1"),
+        ("gone.dll", "only in 1"),
+        ("D3D12_Optiscaler/D3D12Core.dll", "core"),
+        ("Licenses/a.txt", "text"),
+    ])
+}
+
+fn listed(dir: str) -> str needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for entry in std.sys.Fs.list(dir) ?? [] { out.push(entry.name.clone()) }
+    out.sort()
+    std.text.join(out, " ")
+}
+
+fn read(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/game/$name") ?? "missing" }
+
+fn refused(dll: str, archive: Vec<u8>) -> str needs { std.sys.Fs } {
+    try { let _ = install("/game", dll, "1", archive)?; "" } catch { e => e.why }
+}
+
+test "installs, updates and puts the game back" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/game")?
+        std.sys.write_text("/game/LibXeSS.dll", "the game's")?
+        std.sys.write_text("/game/winmm.dll", "a mod")?
+
+        assert refused("winmm", first()) == "the game already has winmm.dll; choose another library"
+        assert listed("/game") == "LibXeSS.dll winmm.dll"
+
+        let _ = install("/game", "dxgi", "1", first())?
+        assert read("dxgi.dll") == "main 1"
+        assert read("libxess.dll") == "xess 1"
+        assert listed("/game") == ".proton-manager-optiscaler D3D12_Optiscaler OptiScaler.ini dxgi.dll gone.dll libxess.dll winmm.dll"
+        assert listed("/game/.proton-manager-optiscaler") == "backup receipt.json"
+        assert free_proxy("/game") == .Some("version")
+
+        std.sys.write_text("/game/OptiScaler.ini", "mine")?
+        let second = proton.core.sevenz.plain_archive([("OptiScaler.dll", "main 2"), ("OptiScaler.ini", "default 2"), ("libxess.dll", "xess 2")])
+        assert install("/game", "version", "2", second)?.dll == "dxgi"
+        assert read("dxgi.dll") == "main 2"
+        assert read("OptiScaler.ini") == "mine"
+        assert read("gone.dll") == "missing"
+        assert receipt("/game").get()?.version == "2"
+
+        let _ = remove("/game")?
+        assert listed("/game") == "LibXeSS.dll winmm.dll"
+        assert read("LibXeSS.dll") == "the game's"
+    }
+}
+
+test "a failed install leaves nothing, and changed files stay" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/game")?
+        assert refused("dxgi", proton.core.sevenz.plain_archive([("OptiScaler.dll", "x")])) == "the OptiScaler archive has an unknown layout"
+        assert listed("/game") == ""
+        assert refused("dxgi", proton.core.sevenz.plain_archive([("OptiScaler.dll", "x"), ("OptiScaler.ini", ""), ("../evil.dll", "x")])) == "unsafe name in the archive: ../evil.dll"
+        assert listed("/game") == ""
+        assert listed("/") == "game"
+        let _ = install("/game", "dxgi", "1", first())?
+        std.sys.write_text("/game/libxess.dll", "a game update")?
+        let _ = remove("/game")?
+        assert listed("/game") == "libxess.dll"
+    }
+}
+
+test "a record that something changed is not used" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/game/.proton-manager-optiscaler")?
+        for bad in ["", "{\"version\":\"1\",\"dll\":\"dxgi\",\"files\":{\"../x.dll\":[]}}", "{\"version\":\"1\",\"dll\":\"../x\",\"files\":{}}"] {
+            std.sys.write_text("/game/.proton-manager-optiscaler/receipt.json", bad)?
+            assert receipt("/game") is .None
+            assert refused("dxgi", first()).ends_with("holds an unreadable record; look at it and remove it by hand")
+        }
+        let why = try { let _ = remove("/game")?; "" } catch { e => e.why }
+        assert why == "OptiScaler was not installed here by this app"
+    }
+}
+
+test "never works on a game that runs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/game")?
+        std.sys.Fs.make_dir_all("/proc/12")?
+        std.sys.write_text("/proc/12/maps", "7f00-7f01 r--p 0 0 0 /game/bin/a.exe\n")?
+        assert refused("dxgi", first()) == "close the game first"
+        assert listed("/game") == ""
+    }
+}
+
+fn program(machine: (u8, u8), flags: u8, size: u64) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for _ in 0..std.num.max(size, 256) { bytes.push(0) }
+    bytes[0] = 77
+    bytes[1] = 90
+    bytes[60] = 128
+    bytes[128] = 80
+    bytes[129] = 69
+    bytes[132] = machine.0
+    bytes[133] = machine.1
+    bytes[151] = flags
+    bytes
+}
+
+test "finds the program" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/game/bin")?
+        std.sys.Fs.write("/game/bin/G-Win64-Shipping.exe", program((100, 134), 0, 300))?
+        std.sys.Fs.write("/game/big.exe", program((100, 134), 0, 9000))?
+        std.sys.Fs.write("/game/old.exe", program((76, 1), 0, 300))?
+        std.sys.Fs.write("/game/library.exe", program((100, 134), 32, 300))?
+        std.sys.Fs.write("/game/CrashReport.exe", program((100, 134), 0, 300))?
+        std.sys.write_text("/game/text.exe", "MZ")?
+        assert programs("/game") == ["/game/bin/G-Win64-Shipping.exe", "/game/big.exe"]
+    }
+}
+
+fn fetched(text: str, cache: str, status: u16) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+    let sum = proton.core.archive.sha256_hex(std.bytes.of_str(text))
+    let release = Release { version: "1", url: "https://github.com/a/$text.7z", sha256: sum }
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.text(.Get, .Any, status, text))) } {
+        try { std.text.from_utf8_lossy(download(release, cache, proton.core.download.Net {}, proton.core.download.Progress {})?) } catch { e => e.why }
+    }
+}
+
+test "a second game uses the kept archive" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.tasks.SimClock, std.tasks.Tasks.Deterministic } {
+        assert fetched("one", "/cache", 200) == "one"
+        assert fetched("one", "/cache", 404) == "one"
+        // A newer release, or a damaged copy, takes its place.
+        assert fetched("two", "/cache", 200) == "two"
+        assert std.sys.Fs.read_text("/cache/optiscaler.7z")? == "two"
+        assert listed("/cache") == "downloads optiscaler.7z"
+    }
+}
+
+fn release_with(digest: str) -> str {
+    "{\"tag_name\": \"v0.9.5\", \"assets\": [{\"name\": \"notes.txt\"}, {\"name\": \"Optiscaler_0.9.5.7z\", \"digest\": \"$digest\", \"browser_download_url\": \"https://github.com/a/b.7z\"}]}"
+}
+
+test "a release needs a checksum" {
+    let found = find_release(release_with("sha256:AB")).get()?
+    assert found.sha256 == "ab"
+    assert found.version == "0.9.5"
+    assert find_release(release_with("")) is .None
+}

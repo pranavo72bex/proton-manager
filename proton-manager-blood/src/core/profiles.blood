@@ -1,0 +1,237 @@
+namespace proton.core.profiles
+
+/// No name is longer, and no shared file is larger.
+const NAME: u64 = 60
+const SIZE: u64 = 1048576
+
+/// A setup of a game that the user gave a name.
+pub struct Profile {
+    pub name: str
+    pub snapshot: proton.core.history.Snapshot
+}
+
+pub enum Edit {
+    /// Adds a profile, or replaces the one with its name.
+    Save(Profile)
+    Rename { old: str, new: str }
+    Duplicate(str)
+    Remove(str)
+    /// Adds profiles, with new names for those that are taken.
+    Import(Vec<Profile>)
+}
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+/// Everything the profile sets, so that a shared one can be read before it is used.
+pub fn lines(profile: Profile) -> Vec<str> {
+    let out: Vec<str> = []
+    if profile.snapshot.tool is .Some(tool) { out.push(tool.clone()) }
+    if profile.snapshot.options is .Some(options) { out.push(options.clone()) }
+    for one in profile.snapshot.settings {
+        let value = one.value.as_str() ?? one.value.encode()
+        out.push("${one.key}: $value")
+    }
+    out
+}
+
+pub fn file(dirs: proton.core.paths.Dirs) -> str { proton.core.paths.join(dirs.config, "profiles.json") }
+
+fn text(value: Option<str>) -> std.json.Value {
+    match value {
+        .Some(found) => .Str { value: found.clone() }
+        .None => .Null
+    }
+}
+
+fn stored(profile: Profile) -> std.json.Value {
+    let out = std.json.object()
+    out.push("name", text(.Some(profile.name.clone())))
+    out.push("time", text(.Some(profile.snapshot.time.clone())))
+    out.push("tool", text(profile.snapshot.tool))
+    out.push("options", text(profile.snapshot.options))
+    let settings: buf<std.json.Value> = std.buf.new()
+    for one in profile.snapshot.settings {
+        let row: buf<std.json.Value> = std.buf.new()
+        row.push(text(.Some(one.section.clone())))
+        row.push(text(.Some(one.key.clone())))
+        row.push(one.value.clone())
+        settings.push(.List { items: row })
+    }
+    if settings.len() > 0 { out.push("settings", .List { items: settings }) }
+    out.finish()
+}
+
+fn stored_list(list: Vec<Profile>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for one in list { out.push(stored(one)) }
+    .List { items: out }
+}
+
+fn is_text(value: std.json.Value) -> bool { value is .Str { .. } }
+
+fn is_list(value: std.json.Value) -> bool { value is .List { .. } }
+
+/// The profiles of a stored list; fails when a part has another type than this app writes.
+fn read_list(value: std.json.Value) -> Vec<Profile> fails { proton.core.archive.Failure } {
+    if !is_list(value) { fail failure("not a list of profiles") }
+    let out: Vec<Profile> = []
+    for one in proton.core.history.items(value).view_of() {
+        let name = proton.core.yaml.field(one, "name")
+        if !is_text(name) { fail failure("a profile has no name") }
+        for key in ["time", "tool", "options"] {
+            let part = proton.core.yaml.field(one, key)
+            if !is_text(part) && !(part.is_null() && (key != "time" || one.get_view(key) is .None)) { fail failure("the $key of a profile is not text") }
+        }
+        let settings = proton.core.yaml.field(one, "settings")
+        if !settings.is_null() && !is_list(settings) { fail failure("the settings of a profile are not a list") }
+        for row in proton.core.history.items(settings).view_of() {
+            let parts = proton.core.history.items(row)
+            if parts.len() != 3 || !is_text(parts[0]) || !is_text(parts[1]) { fail failure("a setting of a profile is not complete") }
+        }
+        out.push(Profile { name: proton.core.yaml.scalar(name), snapshot: proton.core.history.snapshot_of(one) })
+    }
+    out
+}
+
+/// The user made these by hand, so a file that cannot be read is never replaced.
+fn load(path: str) -> std.json.Value needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let (all, problem) = proton.core.store.load(path)
+    if !problem.is_empty() { fail failure(problem) }
+    if all.is_null() && !(std.sys.Fs.exists(path.clone()) ?? true) { return std.json.object().finish() }
+    if !all.is_object() { fail failure(proton.core.store.damaged(path, "it is damaged")) }
+    all
+}
+
+fn list_of(all: std.json.Value, key: str) -> Vec<Profile> fails { proton.core.archive.Failure } {
+    let found = proton.core.yaml.field(all, key)
+    if found.is_null() { return [] }
+    read_list(found)?
+}
+
+pub fn list(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Launcher, app_id: u64) -> Vec<Profile> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    list_of(load(file(dirs))?, proton.core.history.key(launcher, app_id))?
+}
+
+/// Edits the profiles of a game and returns them.
+pub fn edit(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Launcher, app_id: u64, one: Edit) -> Vec<Profile> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    edit_in(file(dirs), proton.core.history.key(launcher, app_id), one)?
+}
+
+fn edit_in(path: str, key: str, one: Edit) -> Vec<Profile> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let all = load(path)?
+    let list = change(list_of(all, key)?, one)?
+    let new: std.json.Value = if list.is_empty() { .Null } else { stored_list(list) }
+    proton.core.store.save(path, std.json.encode_pretty(proton.core.yaml.put(all, key, new)))?
+    list
+}
+
+fn place(list: Vec<Profile>, name: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < list.len() {
+        if list[i].name == name { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn renamed(profile: Profile, name: str) -> Profile { Profile { name: name.clone(), snapshot: profile.snapshot.clone() } }
+
+fn change(old: Vec<Profile>, one: Edit) -> Vec<Profile> fails { proton.core.archive.Failure } {
+    let list = old.clone()
+    match one {
+        .Save(profile) => {
+            let new = renamed(profile, valid_name(profile.name)?)
+            if place(list, new.name) is .Some(at) { list[at] = new } else { list.push(new) }
+        }
+        .Rename { old: before, new } => {
+            let at = place(list, before) ?? fail failure("no profile $before")
+            let name = valid_name(new)?
+            if place(list, name) is .Some(other) { if other != at { fail failure("there is already a profile $name") } }
+            list[at].name = name
+        }
+        .Duplicate(name) => {
+            let at = place(list, name) ?? fail failure("no profile $name")
+            let out: Vec<Profile> = []
+            let i: u64 = 0
+            while i < list.len() {
+                out.push(list[i].clone())
+                if i == at { out.push(renamed(list[i], free_name(list, name))) }
+                i += 1
+            }
+            return out
+        }
+        .Remove(name) => {
+            let at = place(list, name) ?? fail failure("no profile $name")
+            let out: Vec<Profile> = []
+            let i: u64 = 0
+            while i < list.len() {
+                if i != at { out.push(list[i].clone()) }
+                i += 1
+            }
+            return out
+        }
+        .Import(new) => { for profile in new { list.push(renamed(profile, free_name(list, profile.name))) } }
+    }
+    list
+}
+
+/// True when a text holds a character that is not shown, such as a line break.
+fn has_control(value: str) -> bool {
+    for c in value.chars() {
+        let code: u32 = c
+        if code < 32 || (code >= 127 && code < 160) { return true }
+    }
+    false
+}
+
+fn valid_name(name: str) -> str fails { proton.core.archive.Failure } {
+    let short = name.trim()
+    let count: u64 = 0
+    for _ in short.chars() { count += 1 }
+    if count == 0 || count > NAME || has_control(short) { fail failure("a name needs 1 to $NAME characters") }
+    short
+}
+
+fn free_name(list: Vec<Profile>, name: str) -> str {
+    let found = name.clone()
+    let number: u64 = 2
+    while place(list, found) is .Some(_) {
+        found = "$name $number"
+        number += 1
+    }
+    found
+}
+
+pub fn export(path: str, profiles: Vec<Profile>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    proton.core.store.save(path, std.json.encode_pretty(stored_list(profiles)))?
+}
+
+/// Reads a file that can come from anyone: its text ends in the files of a launcher and in a command.
+pub fn import(path: str) -> Vec<Profile> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let value: std.json.Value = .Null
+    try {
+        if std.sys.Fs.stat(path.clone())?.len > SIZE { fail failure("the file is too large") }
+        let bytes = std.sys.Fs.read(path.clone())?
+        if bytes.len() > SIZE { fail failure("the file is too large") }
+        value = std.json.Value.parse(std.text.from_utf8(bytes)?)?
+    } catch {
+        std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
+        proton.core.archive.Failure { why } => fail failure(why)
+        _ => fail failure("the file is damaged")
+    }
+    let out: Vec<Profile> = []
+    for one in read_list(value)? {
+        let profile = renamed(one, valid_name(one.name)?)
+        // Only what this app would write itself, so that `lines` tells all of it.
+        let kept: Vec<proton.core.lutris_sqlite.Edit> = []
+        for setting in profile.snapshot.settings {
+            let known = false
+            for key in proton.core.lutris_sqlite.setting_keys() { if key.0 == setting.section && key.1 == setting.key { known = true } }
+            if known && (setting.key == "overrides" || !(is_list(setting.value) || setting.value.is_object())) { kept.push(setting.clone()) }
+        }
+        profile.snapshot.settings = kept
+        for line in lines(profile) { if has_control(line) { fail failure("${profile.name} has control characters") } }
+        out.push(profile)
+    }
+    out
+}

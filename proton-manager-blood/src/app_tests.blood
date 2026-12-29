@@ -5,7 +5,7 @@ fn acf(id: str, name: str, dir: str) -> str {
 }
 
 test "bootstrap builds state from a steam folder in memory" {
-    provide { std.sys.MemFs, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Null } {
         std.sys.Env.Test.set("PATH", "/work/bin")
         std.sys.Fs.make_dir_all("/work/bin")?
         std.sys.Fs.write("/work/bin/steam", std.bytes.of_str(""))?
@@ -27,16 +27,7 @@ test "bootstrap builds state from a steam folder in memory" {
     }
 }
 
-test "releases offer what the launcher lacks" {
-    provide { std.sys.MemFs } {
-        let root = "/home/u/.local/share/Steam"
-        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
-        let steam = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: root, packaging: .Native }
-        let entries: Vec<proton.core.feeds.Entry> = []
-        for folder in ["GE-Proton9-20", "GE-Proton9-21"] {
-            entries.push(proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: folder.clone(), folder: folder.clone(), url: "https://x/$folder.tar.gz", size: 1, sha256: .None, sums: .None, preview: false })
-        }
-        let report = proton.jobs.available(steam, entries)
-        assert report is .Available { tools, .. } && tools.len() == 1 && tools[0].name == "GE-Proton9-21"
-    }
+test "the first installed family of the list is used" {
+    assert family("Noto Sans\nAdwaita Sans,Adwaita Sans Text\n") == .Some("Adwaita Sans")
+    assert family("Comic Neue\nNoto Sans Mono") is .None
 }

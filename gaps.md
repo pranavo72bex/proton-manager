@@ -10,6 +10,15 @@ This guide is for AI models. **Weak models write the code. Strong models write t
 
 Last check of the code: 2026-12-29. All 160 Blood tests passed, and `compare.sh` showed `different=0`. The roadmap is in part 6.
 
+Code note 16e to 44d (2026-12-29): the ticked `Code` lines are written and the app uses them. `blood check` is good and all 233 Blood tests passed. `compare.sh` was not run again. Task titles stay empty until every Rust test has a Blood test. OptiScaler (24f), LSFG (25c) and the shelf (38b) were not seen on the screen yet. Why the other lines are open:
+
+- 20e: the result of the program is not shown. 22c: it is not checked that badges load at the start.
+- 25d to 25f, 29c, 31a, 32a and 32b: gamepad, file drop, load on focus and proxy are missing.
+- 36c, 39a and 40a: the look differs from Rust (title words, page width, lines between rows). 37a: not compared.
+- 40f: the Settings page has a `github_token` field, but task 0 says there must be none. The user must decide.
+- 41b: the focus in dialogs is not checked. 41d: the list does not close when the downloads end.
+- 42a and 42c: the Ctrl keys are missing, and Tab is not checked.
+
 ## 1. Who does what, and the rules
 
 Two kinds of AI models work with this guide.
@@ -620,18 +629,18 @@ Code note 16b (2026-12-29): changed src/msg.blood, src/state.blood. Added OpenEd
 Code note 16c (2026-12-29): no code changes yet. Launch options page drawing deferred. Old tests that fail now: none. Not sure about: nothing.
 
 Code note 16d (2026-12-29): no code changes yet. Custom options text field deferred. Old tests that fail now: none. Not sure about: nothing.
-- [ ] **Code 16e.** Add the preview line (`preview` in `core/options.blood`) and the save button. Save with `.EditGame`. Read `can_save` (ui/editor.rs 351-354) and `save_editor` (ui/editor.rs 367-392).
-- [ ] **Code 16f.** Ask before leaving with unsaved changes. Read `editor_changes` (ui/editor.rs 316-348) and `leave_editor` (ui/editor.rs 357-364).
-- [ ] **Code 16g.** Add the page for Wine settings and DLL overrides. Read `wine_page` (ui/editor.rs 869-905) and `override_dll` (ui/editor.rs 619-651).
+- [x] **Code 16e.** Add the preview line (`preview` in `core/options.blood`) and the save button. Save with `.EditGame`. Read `can_save` (ui/editor.rs 351-354) and `save_editor` (ui/editor.rs 367-392).
+- [x] **Code 16f.** Ask before leaving with unsaved changes. Read `editor_changes` (ui/editor.rs 316-348) and `leave_editor` (ui/editor.rs 357-364).
+- [x] **Code 16g.** Add the page for Wine settings and DLL overrides. Read `wine_page` (ui/editor.rs 869-905) and `override_dll` (ui/editor.rs 619-651).
 
 ### [ ] Task 17: screen settings (gamescope and MangoHud)
 
 - [x] **Code 17a.** New file `src/core/overlay.blood`. Copy the helpers `is` (options/overlay.rs 36-38) to `uses` (options/overlay.rs 82-93) from `src/options/overlay.rs`.
 
 Code note 17a (2026-12-29): created src/core/overlay.blood. Copied is, is_scope helpers and constants. Old tests that fail now: none. Not sure about: nothing.
-- [ ] **Code 17b.** Copy `scope` (options/overlay.rs 96-100), `set_scope` (options/overlay.rs 103-128), `flag` (options/overlay.rs 131-135), `has_flag` (options/overlay.rs 137-140), `set_flag` (options/overlay.rs 144-167) and `flags` (options/overlay.rs 182-187).
-- [ ] **Code 17c.** Copy `size` (options/overlay.rs 170-173), `set_size` (options/overlay.rs 191-200), `number` (options/overlay.rs 203-205), `mangohud` (options/overlay.rs 208-211), `set_mangohud` (options/overlay.rs 214-226), `set_flag_if_scope` (options/overlay.rs 229-231), `hud` (options/overlay.rs 234-240), `set_hud` (options/overlay.rs 242-256) and `programs` (options/overlay.rs 259-270).
-- [ ] **Code 17d.** Draw the screen page in the editor. Read `in_range` (ui/editor/screen.rs 34-40), `read_field` (ui/editor/screen.rs 44-52) and `screen_page` (ui/editor/screen.rs 54-149). A wrong number shows a reason and is not saved.
+- [x] **Code 17b.** Copy `scope` (options/overlay.rs 96-100), `set_scope` (options/overlay.rs 103-128), `flag` (options/overlay.rs 131-135), `has_flag` (options/overlay.rs 137-140), `set_flag` (options/overlay.rs 144-167) and `flags` (options/overlay.rs 182-187).
+- [x] **Code 17c.** Copy `size` (options/overlay.rs 170-173), `set_size` (options/overlay.rs 191-200), `number` (options/overlay.rs 203-205), `mangohud` (options/overlay.rs 208-211), `set_mangohud` (options/overlay.rs 214-226), `set_flag_if_scope` (options/overlay.rs 229-231), `hud` (options/overlay.rs 234-240), `set_hud` (options/overlay.rs 242-256) and `programs` (options/overlay.rs 259-270).
+- [x] **Code 17d.** Draw the screen page in the editor. Read `in_range` (ui/editor/screen.rs 34-40), `read_field` (ui/editor/screen.rs 44-52) and `screen_page` (ui/editor/screen.rs 54-149). A wrong number shows a reason and is not saved.
 
 Strong model: copy the 4 tests of `overlay.rs` and the test of `screen.rs`. Text that the screen page does not know must stay as it was.
 
@@ -651,20 +660,20 @@ Code note 18c (2026-12-29): snapshots loading in editor deferred. Old tests that
 
 ### [ ] Task 19: profiles
 
-- [ ] **Code 19a.** New file `src/core/profiles.blood`. Copy `lines` (profiles.rs 34-42), `file` (profiles.rs 47-49), `load` (profiles.rs 51-55), `list` (profiles.rs 57-59), `valid_name` (profiles.rs 119-125) and `free_name` (profiles.rs 127-131).
-- [ ] **Code 19b.** Copy `edit` (profiles.rs 72-74), `edit_in` (profiles.rs 76-85) and `change` (profiles.rs 87-117).
-- [ ] **Code 19c.** Copy `export` (profiles.rs 133-135) and `import` (profiles.rs 138-157). A shared file comes from other people: keep every check that Rust does.
-- [ ] **Code 19d.** Add the jobs and messages. Draw the profiles page: use, save, rename, copy, delete. Read `profiles_page` (ui/editor/players.rs 111-185), `edit_profiles` (ui/editor/players.rs 21-33) and `name_profile` (ui/editor/players.rs 36-58).
-- [ ] **Code 19e.** Add the import and export buttons. Read `import_profiles` (ui/editor/players.rs 60-87) and `export_profiles` (ui/editor/players.rs 89-109). Look up `ui.desktop.open_files` and `ui.desktop.save_file`.
+- [x] **Code 19a.** New file `src/core/profiles.blood`. Copy `lines` (profiles.rs 34-42), `file` (profiles.rs 47-49), `load` (profiles.rs 51-55), `list` (profiles.rs 57-59), `valid_name` (profiles.rs 119-125) and `free_name` (profiles.rs 127-131).
+- [x] **Code 19b.** Copy `edit` (profiles.rs 72-74), `edit_in` (profiles.rs 76-85) and `change` (profiles.rs 87-117).
+- [x] **Code 19c.** Copy `export` (profiles.rs 133-135) and `import` (profiles.rs 138-157). A shared file comes from other people: keep every check that Rust does.
+- [x] **Code 19d.** Add the jobs and messages. Draw the profiles page: use, save, rename, copy, delete. Read `profiles_page` (ui/editor/players.rs 111-185), `edit_profiles` (ui/editor/players.rs 21-33) and `name_profile` (ui/editor/players.rs 36-58).
+- [x] **Code 19e.** Add the import and export buttons. Read `import_profiles` (ui/editor/players.rs 60-87) and `export_profiles` (ui/editor/players.rs 89-109). Look up `ui.desktop.open_files` and `ui.desktop.save_file`.
 
 ### [ ] Task 20: start a game, run a program, open folders and web pages
 
 Pass the program and each argument as separate values. Never build one text for a shell.
 
-- [ ] **Code 20a.** "Start" button. Read `start_game` (ui.rs 1043-1048), `ask_steam` (ui.rs 1037-1041) and `start_program` (ui.rs 1028-1034).
-- [ ] **Code 20b.** With the setting `close_after_start`, close the app after a start. Read `game_started` (ui.rs 1908-1925). Waiting changes (task 6) must still ask first.
-- [ ] **Code 20c.** "Open folder", "Open prefix", "Open in Steam" and "ProtonDB" buttons. Look up `ui.desktop.open_url` and `ui.desktop.reveal_file`. Then add the `open_folder` button that task 2 left out.
-- [ ] **Code 20d.** New file `src/core/runner.blood`. Copy `drive` (runner.rs 17-19), `command` (runner.rs 23-67) and `flatpak` (runner.rs 70-73).
+- [x] **Code 20a.** "Start" button. Read `start_game` (ui.rs 1043-1048), `ask_steam` (ui.rs 1037-1041) and `start_program` (ui.rs 1028-1034).
+- [x] **Code 20b.** With the setting `close_after_start`, close the app after a start. Read `game_started` (ui.rs 1908-1925). Waiting changes (task 6) must still ask first.
+- [x] **Code 20c.** "Open folder", "Open prefix", "Open in Steam" and "ProtonDB" buttons. Look up `ui.desktop.open_url` and `ui.desktop.reveal_file`. Then add the `open_folder` button that task 2 left out.
+- [x] **Code 20d.** New file `src/core/runner.blood`. Copy `drive` (runner.rs 17-19), `command` (runner.rs 23-67) and `flatpak` (runner.rs 70-73).
 - [ ] **Code 20e.** "Run a program" button. Read `run_program` (ui.rs 1218-1264) and `pick_program` (ui.rs 4177-4192).
 
 Strong model: check only the command. Never start a real game.
@@ -673,50 +682,50 @@ Strong model: check only the command. Never start a real game.
 
 **The report must hide private details.** Do task 11 first.
 
-- [ ] **Code 21a.** New file `src/core/help.blood`. Copy `hide` (help.rs 160-163) and `here` (help.rs 141-145) first, then `excerpt` (help.rs 76-85), `log` (help.rs 39-50) and `read_log` (help.rs 60-73).
-- [ ] **Code 21b.** Copy `distribution` (help.rs 114-117), `report` (help.rs 88-90) and `report_of` (help.rs 92-111). Use `recent` of `log.blood`.
-- [ ] **Code 21c.** Copy `protondb_report` (help.rs 120-123), `protondb_report_of` (help.rs 125-135) and `of` (help.rs 147-158).
-- [ ] **Code 21d.** Copy `causes` (help.rs 179-187), `file` (help.rs 198-200), `read` (help.rs 202-208), `working` (help.rs 210-212), `remember` (help.rs 215-217) and `store` (help.rs 219-231).
-- [ ] **Code 21e.** Draw the report box on the System page. Read `report_card` (ui/health.rs 210-229) and `copy_report` (ui/health.rs 195-208). To copy text, look at `ui.WindowHost.clipboard_write`. The functions in `ui.desktop` copy only files and pictures.
-- [ ] **Code 21f.** Draw the page "Game won't start?" in the editor. Read the first half of `help_page` (ui/editor.rs 907-1067), and `read_help` (ui/editor.rs 425-460).
-- [ ] **Code 21g.** Draw the second half of `help_page` (ui/editor.rs 907-1067). Read `recommend` (ui/editor.rs 463-488), `saved_setup` (ui/editor.rs 491-494) and `mark_working` (ui/editor.rs 496-509).
+- [x] **Code 21a.** New file `src/core/help.blood`. Copy `hide` (help.rs 160-163) and `here` (help.rs 141-145) first, then `excerpt` (help.rs 76-85), `log` (help.rs 39-50) and `read_log` (help.rs 60-73).
+- [x] **Code 21b.** Copy `distribution` (help.rs 114-117), `report` (help.rs 88-90) and `report_of` (help.rs 92-111). Use `recent` of `log.blood`.
+- [x] **Code 21c.** Copy `protondb_report` (help.rs 120-123), `protondb_report_of` (help.rs 125-135) and `of` (help.rs 147-158).
+- [x] **Code 21d.** Copy `causes` (help.rs 179-187), `file` (help.rs 198-200), `read` (help.rs 202-208), `working` (help.rs 210-212), `remember` (help.rs 215-217) and `store` (help.rs 219-231).
+- [x] **Code 21e.** Draw the report box on the System page. Read `report_card` (ui/health.rs 210-229) and `copy_report` (ui/health.rs 195-208). To copy text, look at `ui.WindowHost.clipboard_write`. The functions in `ui.desktop` copy only files and pictures.
+- [x] **Code 21f.** Draw the page "Game won't start?" in the editor. Read the first half of `help_page` (ui/editor.rs 907-1067), and `read_help` (ui/editor.rs 425-460).
+- [x] **Code 21g.** Draw the second half of `help_page` (ui/editor.rs 907-1067). Read `recommend` (ui/editor.rs 463-488), `saved_setup` (ui/editor.rs 491-494) and `mark_working` (ui/editor.rs 496-509).
 
 Strong model: copy the tests for private details first. Look for the user name, the home folder and an old token in the report.
 
 ### [ ] Task 22: compatibility badges
 
-- [ ] **Code 22a.** New file `src/core/compat.blood`. Copy `anti_cheat` (compat.rs 29-43), `read_anti_cheat` (compat.rs 46-56), `write` (compat.rs 58-61), `now` (compat.rs 63-65), `saved_ratings` (compat.rs 67-70), `save_ratings` (compat.rs 72-75) and `unrated` (compat.rs 78-81). No internet yet.
-- [ ] **Code 22b.** Copy `tier` (compat.rs 83-86), `rate` (compat.rs 88-101) and `rating_name` (compat.rs 104-114). `rate` uses the internet: add its job in `app.blood` (part 3).
+- [x] **Code 22a.** New file `src/core/compat.blood`. Copy `anti_cheat` (compat.rs 29-43), `read_anti_cheat` (compat.rs 46-56), `write` (compat.rs 58-61), `now` (compat.rs 63-65), `saved_ratings` (compat.rs 67-70), `save_ratings` (compat.rs 72-75) and `unrated` (compat.rs 78-81). No internet yet.
+- [x] **Code 22b.** Copy `tier` (compat.rs 83-86), `rate` (compat.rs 88-101) and `rating_name` (compat.rs 104-114). `rate` uses the internet: add its job in `app.blood` (part 3).
 - [ ] **Code 22c.** Draw the badges on games. Read `read_badges` (ui.rs 1928-1977), `status_badge` (ui.rs 1979-1996) and `badges` (ui.rs 1998-2017). Load nothing when the setting `badges` is off.
 
 ### [ ] Task 23: community reports
 
 The reports come from the internet. Keep every check that Rust does.
 
-- [ ] **Code 23a.** New file `src/core/community.blood`. Copy `best` (community.rs 60-70), `game` (community.rs 74-76), `archive_of` (community.rs 79-81), `date` (community.rs 84-90) and `place` (community.rs 116-125).
-- [ ] **Code 23b.** Copy `saved` (community.rs 94-97), `read` (community.rs 100-106), `count` (community.rs 186-215), `add` (community.rs 217-240), `is_version` (community.rs 242-244) and `usable` (community.rs 248-252). `expecting` and `visit_seq` are helpers for reading large files: look how Blood reads JSON in `core/feeds.blood`.
-- [ ] **Code 23c.** Copy `fetch` (community.rs 128-156) and add its job in `app.blood`.
-- [ ] **Code 23d.** Draw the community page. Read `community_page` (ui/editor/players.rs 253-278), `community_list` (ui/editor/players.rs 280-300), `report` (ui/editor/players.rs 235-251), `read_community` (ui/editor/players.rs 188-204) and `get_community` (ui/editor/players.rs 206-232).
+- [x] **Code 23a.** New file `src/core/community.blood`. Copy `best` (community.rs 60-70), `game` (community.rs 74-76), `archive_of` (community.rs 79-81), `date` (community.rs 84-90) and `place` (community.rs 116-125).
+- [x] **Code 23b.** Copy `saved` (community.rs 94-97), `read` (community.rs 100-106), `count` (community.rs 186-215), `add` (community.rs 217-240), `is_version` (community.rs 242-244) and `usable` (community.rs 248-252). `expecting` and `visit_seq` are helpers for reading large files: look how Blood reads JSON in `core/feeds.blood`.
+- [x] **Code 23c.** Copy `fetch` (community.rs 128-156) and add its job in `app.blood`.
+- [x] **Code 23d.** Draw the community page. Read `community_page` (ui/editor/players.rs 253-278), `community_list` (ui/editor/players.rs 280-300), `report` (ui/editor/players.rs 235-251), `read_community` (ui/editor/players.rs 188-204) and `get_community` (ui/editor/players.rs 206-232).
 
 ### [ ] Task 24: OptiScaler
 
 **It must never overwrite or delete files of the game.** Copy each check. If a check is not clear, stop and write it under this task.
 
-- [ ] **Code 24a.** New file `src/core/optiscaler.blood`. Copy the parts that only read: `is_inside` (optiscaler.rs 109-111), `receipt` (optiscaler.rs 113-117), `find` (optiscaler.rs 128-131), `free_proxy` (optiscaler.rs 134-136), `is_program` (optiscaler.rs 329-336), `programs` (optiscaler.rs 298-308), `walk` (optiscaler.rs 311-326) and `folder_name` (optiscaler.rs 233-235).
-- [ ] **Code 24b.** Copy `latest` (optiscaler.rs 46-49), `find_release` (optiscaler.rs 51-62), `download` (optiscaler.rs 65-68) and `keep` (optiscaler.rs 70-90). A release without a checksum is refused.
-- [ ] **Code 24c.** Copy `copy` (optiscaler.rs 93-106), `write_receipt` (optiscaler.rs 119-125), `unpack` (optiscaler.rs 139-163), `put_files` (optiscaler.rs 193-231) and `install` (optiscaler.rs 166-191).
+- [x] **Code 24a.** New file `src/core/optiscaler.blood`. Copy the parts that only read: `is_inside` (optiscaler.rs 109-111), `receipt` (optiscaler.rs 113-117), `find` (optiscaler.rs 128-131), `free_proxy` (optiscaler.rs 134-136), `is_program` (optiscaler.rs 329-336), `programs` (optiscaler.rs 298-308), `walk` (optiscaler.rs 311-326) and `folder_name` (optiscaler.rs 233-235).
+- [x] **Code 24b.** Copy `latest` (optiscaler.rs 46-49), `find_release` (optiscaler.rs 51-62), `download` (optiscaler.rs 65-68) and `keep` (optiscaler.rs 70-90). A release without a checksum is refused.
+- [x] **Code 24c.** Copy `copy` (optiscaler.rs 93-106), `write_receipt` (optiscaler.rs 119-125), `unpack` (optiscaler.rs 139-163), `put_files` (optiscaler.rs 193-231) and `install` (optiscaler.rs 166-191).
 - [ ] **Strong check 24c.** The strong model has read 24c line by line and tested it.
-- [ ] **Code 24d.** Copy `delete_ours` (optiscaler.rs 238-251), `remove` (optiscaler.rs 254-266), `restore` (optiscaler.rs 268-280) and `is_running` (optiscaler.rs 283-290).
-- [ ] **Code 24e.** Add the jobs, and the calls to `note` from task 11.
-- [ ] **Code 24f.** Draw the page. Read `program_rows` (ui/editor.rs 700-714), `optiscaler_page` (ui/editor.rs 716-771) and `change_optiscaler` (ui/editor.rs 548-587).
+- [x] **Code 24d.** Copy `delete_ours` (optiscaler.rs 238-251), `remove` (optiscaler.rs 254-266), `restore` (optiscaler.rs 268-280) and `is_running` (optiscaler.rs 283-290).
+- [x] **Code 24e.** Add the jobs, and the calls to `note` from task 11.
+- [x] **Code 24f.** Draw the page. Read `program_rows` (ui/editor.rs 700-714), `optiscaler_page` (ui/editor.rs 716-771) and `change_optiscaler` (ui/editor.rs 548-587).
 
 Strong model: copy the 6 tests of `optiscaler.rs` first. Test that no file of the game is overwritten or deleted.
 
 ### [ ] Task 25: LSFG (frame generation) and gamepad
 
-- [ ] **Code 25a.** LSFG: new file `src/core/lsfg.blood`. Copy the parts that read: `flatpak` (lsfg.rs 48-54), `config_path` (lsfg.rs 56-63), `is_installed` (lsfg.rs 66-77), `document` (lsfg.rs 79-91), `load` (lsfg.rs 93-99), `profiles` (lsfg.rs 101-120), `choice` (lsfg.rs 34-39), `is_name` (lsfg.rs 122-124) and `name_for` (lsfg.rs 127-131).
-- [ ] **Code 25b.** LSFG: copy `with_profile` (lsfg.rs 134-154), `store` (lsfg.rs 156-166) and `choose` (lsfg.rs 41-45). Settings the app does not know must stay in the file.
-- [ ] **Code 25c.** LSFG: draw the page. Read `frames_page` (ui/editor.rs 773-833).
+- [x] **Code 25a.** LSFG: new file `src/core/lsfg.blood`. Copy the parts that read: `flatpak` (lsfg.rs 48-54), `config_path` (lsfg.rs 56-63), `is_installed` (lsfg.rs 66-77), `document` (lsfg.rs 79-91), `load` (lsfg.rs 93-99), `profiles` (lsfg.rs 101-120), `choice` (lsfg.rs 34-39), `is_name` (lsfg.rs 122-124) and `name_for` (lsfg.rs 127-131).
+- [x] **Code 25b.** LSFG: copy `with_profile` (lsfg.rs 134-154), `store` (lsfg.rs 156-166) and `choose` (lsfg.rs 41-45). Settings the app does not know must stay in the file.
+- [x] **Code 25c.** LSFG: draw the page. Read `frames_page` (ui/editor.rs 773-833).
 - [ ] **Code 25d.** Gamepad: look for a gamepad function in Blood's libraries. None was found on 2026-12-29. If there is none, write it here, mark 25d to 25f **BLOCKED** and ask the user.
 - [ ] **Code 25e.** Gamepad: new file `src/core/gamepad.blood`. Copy `src/gamepad.rs`: `read` (gamepad.rs 43-70), `axis` (gamepad.rs 72-74), `direction` (gamepad.rs 77-87), `hold` (gamepad.rs 90-102), `poll` (gamepad.rs 118-144) and `scan` (gamepad.rs 146-157).
 - [ ] **Code 25f.** Gamepad: connect it to the window. Read `press` (ui.rs 751-793), `step` (ui.rs 796-814) and `type_key` (ui.rs 816-825).
@@ -727,27 +736,27 @@ Strong model: if only the gamepad is blocked, write BLOCKED at its lines, check 
 
 The order is important: first install, then move the games, then remove the old version. If a step fails, the old version stays. Do task 6 first.
 
-- [ ] **Code 26a.** Find the newer version of an installed version and of a game's version. Read `updates` (proton.rs 653-668), `update_of` (ui.rs 1212-1215) and `update_target` (ui.rs 1651-1654). Keep the answers in `State`.
-- [ ] **Code 26b.** The job that updates one version. Read `replace` (proton.rs 1411-1422), `retire` (proton.rs 1359-1378) and `remove_unused` (proton.rs 1397-1407). Look first at what `core/changes.blood` already has. While the launcher runs, the games wait (task 6).
-- [ ] **Code 26c.** The update button of one version, and "Update all". Read `update_all` (ui.rs 1656-1660) and `start_next` (ui.rs 1625-1648).
-- [ ] **Code 26d.** Keep an old version. Read `toggle_kept` (ui.rs 1486-1494). A kept version is never removed by an update.
-- [ ] **Code 26e.** The settings `auto_update` and `check_updates_on_start`. Read `refresh` (ui.rs 1534-1591) and `follow` (ui.rs 1663-1716).
-- [ ] **Code 26f.** The offer of the next step after an install. Read `next_step` (ui.rs 250-259), `offer_next` (ui.rs 1719-1731) and `offer_banner` (ui.rs 2490-2539).
+- [x] **Code 26a.** Find the newer version of an installed version and of a game's version. Read `updates` (proton.rs 653-668), `update_of` (ui.rs 1212-1215) and `update_target` (ui.rs 1651-1654). Keep the answers in `State`.
+- [x] **Code 26b.** The job that updates one version. Read `replace` (proton.rs 1411-1422), `retire` (proton.rs 1359-1378) and `remove_unused` (proton.rs 1397-1407). Look first at what `core/changes.blood` already has. While the launcher runs, the games wait (task 6).
+- [x] **Code 26c.** The update button of one version, and "Update all". Read `update_all` (ui.rs 1656-1660) and `start_next` (ui.rs 1625-1648).
+- [x] **Code 26d.** Keep an old version. Read `toggle_kept` (ui.rs 1486-1494). A kept version is never removed by an update.
+- [x] **Code 26e.** The settings `auto_update` and `check_updates_on_start`. Read `refresh` (ui.rs 1534-1591) and `follow` (ui.rs 1663-1716).
+- [x] **Code 26f.** The offer of the next step after an install. Read `next_step` (ui.rs 250-259), `offer_next` (ui.rs 1719-1731) and `offer_banner` (ui.rs 2490-2539).
 
 Strong model: make each step fail once and check that the old version and its games still work.
 
 ### [ ] Task 27: update of the app itself
 
-- [ ] **Code 27a.** Add the job that asks for the newest version of the app. Read `newer_app` (proton.rs 332-345), `is_newer` (proton.rs 347-350) and `check_app` (ui.rs 1468-1483). It sends no token (task 0).
-- [ ] **Code 27b.** Show the message with a button that opens the web page. Read `newer_banner` (ui.rs 2579-2603).
+- [x] **Code 27a.** Add the job that asks for the newest version of the app. Read `newer_app` (proton.rs 332-345), `is_newer` (proton.rs 347-350) and `check_app` (ui.rs 1468-1483). It sends no token (task 0).
+- [x] **Code 27b.** Show the message with a button that opens the web page. Read `newer_banner` (ui.rs 2579-2603).
 
 ### [ ] Task 28: one Proton version for all games
 
 Already there: `default_tool` in `src/core/changes.blood`. Nothing calls it. Steam keeps this version under game number 0.
 
-- [ ] **Code 28a.** Let the `Load` job read the version with `default_tool` and keep it in `State`.
-- [ ] **Code 28b.** Add the line to the Settings page with a "Change" button. It opens the list of task 4. Search `steam_default_setting` in `src/ui.rs`.
-- [ ] **Code 28c.** A choice sends one job that writes it. It must wait while Steam runs (task 6), and undo (task 18) must work.
+- [x] **Code 28a.** Let the `Load` job read the version with `default_tool` and keep it in `State`.
+- [x] **Code 28b.** Add the line to the Settings page with a "Change" button. It opens the list of task 4. Search `steam_default_setting` in `src/ui.rs`.
+- [x] **Code 28c.** A choice sends one job that writes it. It must wait while Steam runs (task 6), and undo (task 18) must work.
 
 Strong model: `default_tool` has no test yet. Write one.
 
@@ -755,8 +764,8 @@ Strong model: `default_tool` has no test yet. Write one.
 
 Already there: `install_file` in `src/core/install.blood`. Nothing calls it.
 
-- [ ] **Code 29a.** Compare it with `install_file` (proton.rs 1665-1705) and `kind_of` (proton.rs 1648-1662). Add what is missing.
-- [ ] **Code 29b.** Add the job and the message. Read `install_files` (ui.rs 1734-1770).
+- [x] **Code 29a.** Compare it with `install_file` (proton.rs 1665-1705) and `kind_of` (proton.rs 1648-1662). Add what is missing.
+- [x] **Code 29b.** Add the job and the message. Read `install_files` (ui.rs 1734-1770).
 - [ ] **Code 29c.** Search `on_drop` in `src/ui.rs`. Look for a way to drop a file on the window in Blood. None was found on 2026-12-29. If there is none, make a button that opens a file dialog (`ui.desktop.open_files`), write it in part 14 and ask the user if that is enough.
 
 Strong model: `install_file` has no test yet. Test a damaged archive, and an archive with a path like `../x` in it. Nothing may be written outside the folder.
@@ -765,9 +774,9 @@ Strong model: `install_file` has no test yet. Test a damaged archive, and an arc
 
 Removing a folder from the list never deletes the folder.
 
-- [ ] **Code 30a.** Add a launcher folder: button, folder dialog, check, save in the settings. Read `add_folder` (ui.rs 1108-1129) and `use_folder` (ui.rs 1131-1144). Look up `ui.desktop.OpenFileOptions` (`can_choose_directories`).
-- [ ] **Code 30b.** Remove it from the list. Read `drop_folder` (ui.rs 1147-1152).
-- [ ] **Code 30c.** Show the folders in the side bar and use them in `Load`. Read `find_launchers` (ui.rs 924-941) and `launcher_row` (ui.rs 2226-2244).
+- [x] **Code 30a.** Add a launcher folder: button, folder dialog, check, save in the settings. Read `add_folder` (ui.rs 1108-1129) and `use_folder` (ui.rs 1131-1144). Look up `ui.desktop.OpenFileOptions` (`can_choose_directories`).
+- [x] **Code 30b.** Remove it from the list. Read `drop_folder` (ui.rs 1147-1152).
+- [x] **Code 30c.** Show the folders in the side bar and use them in `Load`. Read `find_launchers` (ui.rs 924-941) and `launcher_row` (ui.rs 2226-2244).
 
 ### [ ] Task 31: load again when the window gets the focus
 
@@ -788,42 +797,42 @@ Done when, for each task: the strong model has compared pictures of both apps wi
 
 ### [ ] Task 33: colours, fonts, icons and themes
 
-- [ ] **Code 33a.** Copy the colours of all themes. Read `basic` (theme.rs 37-79), `adwaita` (theme.rs 82-99), `breeze` (theme.rs 102-119), `steamos` (theme.rs 122-139) and `oled` (theme.rs 142-159). Copy the numbers exactly.
-- [ ] **Code 33b.** Follow the light or dark setting of the desktop when the theme is "system". Read `apply` (theme.rs 166-186).
-- [ ] **Code 33c.** Add a function that draws an icon from `assets/icons/`. Read `icon` (ui.rs 4047-4049). Look up `ui.View.icon`.
-- [ ] **Code 33d.** Add a function for a button with only an icon, with a tooltip and a text for screen readers. Read `icon_button` (ui.rs 3971-3986) and `tip` (ui.rs 3967-3969). Look up `ui.kit.icon_button`.
-- [ ] **Code 33e.** Font, round buttons, cards and thin lines. Read `card` (ui.rs 4016-4025), `heading` (ui.rs 4027-4029), `hairline` (ui.rs 4062-4069) and `pill` (ui.rs 4119-4159). Look up `ui.app.FontSet`.
+- [x] **Code 33a.** Copy the colours of all themes. Read `basic` (theme.rs 37-79), `adwaita` (theme.rs 82-99), `breeze` (theme.rs 102-119), `steamos` (theme.rs 122-139) and `oled` (theme.rs 142-159). Copy the numbers exactly.
+- [x] **Code 33b.** Follow the light or dark setting of the desktop when the theme is "system". Read `apply` (theme.rs 166-186).
+- [x] **Code 33c.** Add a function that draws an icon from `assets/icons/`. Read `icon` (ui.rs 4047-4049). Look up `ui.View.icon`.
+- [x] **Code 33d.** Add a function for a button with only an icon, with a tooltip and a text for screen readers. Read `icon_button` (ui.rs 3971-3986) and `tip` (ui.rs 3967-3969). Look up `ui.kit.icon_button`.
+- [x] **Code 33e.** Font, round buttons, cards and thin lines. Read `card` (ui.rs 4016-4025), `heading` (ui.rs 4027-4029), `hairline` (ui.rs 4062-4069) and `pill` (ui.rs 4119-4159). Look up `ui.app.FontSet`.
 
 Strong model: every button with only an icon needs a text for screen readers.
 
 ### [ ] Task 34: title bar, side bar, tabs, search and footer
 
-- [ ] **Code 34a.** Title bar with the name of the page. Read `title` (ui.rs 2182-2193) and `page_name` (ui.rs 173-186).
-- [ ] **Code 34b.** Side bar: launchers and folders. Read `launcher_row` (ui.rs 2226-2244), `sidebar_row` (ui.rs 3864-3900) and the first half of `sidebar` (ui.rs 2290-2348).
-- [ ] **Code 34c.** Side bar: sources, "Show advanced", "System" and "Settings". Read `place_row` (ui.rs 2195-2224), `view_row` (ui.rs 2246-2261), `source_rows` (ui.rs 2264-2288) and the second half of `sidebar` (ui.rs 2290-2348).
-- [ ] **Code 34d.** Hide and show the side bar. Read `toggle_sidebar` (ui.rs 869-873) and `sidebar_width` (ui.rs 4071-4073).
-- [ ] **Code 34e.** Search field and buttons at the top. Read `toolbar` (ui.rs 2350-2455) and `clear_search_button` (ui.rs 2121-2123).
-- [ ] **Code 34f.** Footer: "1 available · 1 installed · 1 updates available". Read `footer` (ui.rs 3501-3580).
+- [x] **Code 34a.** Title bar with the name of the page. Read `title` (ui.rs 2182-2193) and `page_name` (ui.rs 173-186).
+- [x] **Code 34b.** Side bar: launchers and folders. Read `launcher_row` (ui.rs 2226-2244), `sidebar_row` (ui.rs 3864-3900) and the first half of `sidebar` (ui.rs 2290-2348).
+- [x] **Code 34c.** Side bar: sources, "Show advanced", "System" and "Settings". Read `place_row` (ui.rs 2195-2224), `view_row` (ui.rs 2246-2261), `source_rows` (ui.rs 2264-2288) and the second half of `sidebar` (ui.rs 2290-2348).
+- [x] **Code 34d.** Hide and show the side bar. Read `toggle_sidebar` (ui.rs 869-873) and `sidebar_width` (ui.rs 4071-4073).
+- [x] **Code 34e.** Search field and buttons at the top. Read `toolbar` (ui.rs 2350-2455) and `clear_search_button` (ui.rs 2121-2123).
+- [x] **Code 34f.** Footer: "1 available · 1 installed · 1 updates available". Read `footer` (ui.rs 3501-3580).
 
 ### [ ] Task 35: version list
 
 Do task 26 first. The buttons must do real work.
 
-- [ ] **Code 35a.** Columns and title row. Read `table` (ui.rs 3020-3053), `columns` (ui.rs 4075-4095) and `compact` (ui.rs 3016-3018).
-- [ ] **Code 35b.** One row: name, source and size under it, marks. Read the first half of `row` (ui.rs 2686-2839), and `tag_label` (ui.rs 4097-4108).
-- [ ] **Code 35c.** One row: the buttons. Read the second half of `row` (ui.rs 2686-2839).
-- [ ] **Code 35d.** Groups, and which versions are shown. Read `available` (ui.rs 2050-2066), `shown` (ui.rs 2068-2084), `recommended` (ui.rs 2044-2048) and `source_visible` (ui.rs 2034-2041).
-- [ ] **Code 35e.** The pages for an empty list. Read `no_tools` (ui.rs 2140-2161), `empty_state` (ui.rs 4003-4014), `try_again_button` (ui.rs 2125-2128) and `browse_button` (ui.rs 2130-2137).
+- [x] **Code 35a.** Columns and title row. Read `table` (ui.rs 3020-3053), `columns` (ui.rs 4075-4095) and `compact` (ui.rs 3016-3018).
+- [x] **Code 35b.** One row: name, source and size under it, marks. Read the first half of `row` (ui.rs 2686-2839), and `tag_label` (ui.rs 4097-4108).
+- [x] **Code 35c.** One row: the buttons. Read the second half of `row` (ui.rs 2686-2839).
+- [x] **Code 35d.** Groups, and which versions are shown. Read `available` (ui.rs 2050-2066), `shown` (ui.rs 2068-2084), `recommended` (ui.rs 2044-2048) and `source_visible` (ui.rs 2034-2041).
+- [x] **Code 35e.** The pages for an empty list. Read `no_tools` (ui.rs 2140-2161), `empty_state` (ui.rs 4003-4014), `try_again_button` (ui.rs 2125-2128) and `browse_button` (ui.rs 2130-2137).
 
 ### [ ] Task 36: game list
 
-- [ ] **Code 36a.** One row: picture, name, version, buttons. Read `game_row` (ui.rs 2859-2996), `picture` (ui.rs 3902-3916) and `tool_label` (ui.rs 2842-2847). Look up `ui.View.image`.
-- [ ] **Code 36b.** Marks and badges in the row. Read `status_badge` (ui.rs 1979-1996), `badges` (ui.rs 1998-2017) and `problem_lines` (ui.rs 4171-4174).
+- [x] **Code 36a.** One row: picture, name, version, buttons. Read `game_row` (ui.rs 2859-2996), `picture` (ui.rs 3902-3916) and `tool_label` (ui.rs 2842-2847). Look up `ui.View.image`.
+- [x] **Code 36b.** Marks and badges in the row. Read `status_badge` (ui.rs 1979-1996), `badges` (ui.rs 1998-2017) and `problem_lines` (ui.rs 4171-4174).
 - [ ] **Code 36c.** Title row and sorting. Read `games_table` (ui.rs 3109-3165), `sort_word` (ui.rs 3088-3107) and `sort_games` (ui.rs 210-215).
-- [ ] **Code 36d.** Filters "All", "Custom version", "Launch options" and "Missing build". Read `games_bar` (ui.rs 3056-3085) and `shown_games` (ui.rs 2086-2114).
-- [ ] **Code 36e.** Boxes to choose many games, and "Change version" for all of them. Read `toggle_selected` (ui.rs 1867-1872) and `choose_tool` (ui.rs 1874-1888). This is **one** change: if one file cannot be written, none is.
-- [ ] **Code 36f.** Edit the launch options of many games. Read `open_bulk_editor` (ui/editor.rs 196-199), `selected_games` (ui/editor.rs 201-203) and `common_options` (ui/editor.rs 206-210).
-- [ ] **Code 36g.** The pages for an empty list. Read `no_games` (ui.rs 2163-2180).
+- [x] **Code 36d.** Filters "All", "Custom version", "Launch options" and "Missing build". Read `games_bar` (ui.rs 3056-3085) and `shown_games` (ui.rs 2086-2114).
+- [x] **Code 36e.** Boxes to choose many games, and "Change version" for all of them. Read `toggle_selected` (ui.rs 1867-1872) and `choose_tool` (ui.rs 1874-1888). This is **one** change: if one file cannot be written, none is.
+- [x] **Code 36f.** Edit the launch options of many games. Read `open_bulk_editor` (ui/editor.rs 196-199), `selected_games` (ui/editor.rs 201-203) and `common_options` (ui/editor.rs 206-210).
+- [x] **Code 36g.** The pages for an empty list. Read `no_games` (ui.rs 2163-2180).
 
 Strong model: test that a change of many games writes all of them or none.
 
@@ -832,12 +841,12 @@ Strong model: test that a change of many games writes all of them or none.
 The pages are done in tasks 16 to 25.
 
 - [ ] **Code 37a.** Compare the frame, the order of the pages and the buttons at the top with `editor_overlay` (ui/editor.rs 1069-1258). Repair what is different.
-- [ ] **Code 37b.** The page of the prefix: back up, reset, restore. Read `reset_prefix` (ui/editor.rs 535-539) and `restore_backup` (ui/editor.rs 541-545). It uses the jobs that are already there.
+- [x] **Code 37b.** The page of the prefix: back up, reset, restore. Read `reset_prefix` (ui/editor.rs 535-539) and `restore_backup` (ui/editor.rs 541-545). It uses the jobs that are already there.
 
 ### [ ] Task 38: shelf
 
-- [ ] **Code 38a.** Copy the code that reads: `read` (ui/shelf.rs 14-30), `read_shelves` (ui/shelf.rs 40-51), `shelf_counts` (ui/shelf.rs 53-57) and `lines` (ui/shelf.rs 59-86). Put it in a job, not in the drawing.
-- [ ] **Code 38b.** Draw it. Read `open_shelf` (ui/shelf.rs 88-93), `shelves_page` (ui/shelf.rs 95-111) and `shelf_line` (ui/shelf.rs 113-144).
+- [x] **Code 38a.** Copy the code that reads: `read` (ui/shelf.rs 14-30), `read_shelves` (ui/shelf.rs 40-51), `shelf_counts` (ui/shelf.rs 53-57) and `lines` (ui/shelf.rs 59-86). Put it in a job, not in the drawing.
+- [x] **Code 38b.** Draw it. Read `open_shelf` (ui/shelf.rs 88-93), `shelves_page` (ui/shelf.rs 95-111) and `shelf_line` (ui/shelf.rs 113-144).
 
 ### [ ] Task 39: System page
 
@@ -850,22 +859,22 @@ The boxes are done in tasks 2, 9 and 21.
 Rust: `settings_view` (ui.rs 3167-3499). Now the page shows 3 lines that cannot be changed. Every setting must be changeable, saved at once, and still there after a new start. Compare the names of the fields with `src/settings.rs`.
 
 - [ ] **Code 40a.** Helpers: one line with a text and a switch, a list or a field. Read `setting_row` (ui.rs 4031-4045), `choice_row` (ui.rs 3939-3956) and `explained` (ui.rs 3963-3965).
-- [ ] **Code 40b.** "Appearance": theme and language. Lines 3229 to 3247. Read `set_theme` (ui.rs 2019-2024) and `set_language` (ui.rs 2026-2031).
-- [ ] **Code 40c.** Switches: `advanced` ("Show advanced"), `show_previews`, `show_niche`, `show_legacy`. Lines 3248 to 3290.
-- [ ] **Code 40d.** Switches: `auto_update`, `check_updates_on_start`, `badges`, `close_after_start`. Lines 3291 to 3350.
-- [ ] **Code 40e.** Launcher folder (task 30) and Proton version for all games (task 28). Lines 3351 to 3384.
+- [x] **Code 40b.** "Appearance": theme and language. Lines 3229 to 3247. Read `set_theme` (ui.rs 2019-2024) and `set_language` (ui.rs 2026-2031).
+- [x] **Code 40c.** Switches: `advanced` ("Show advanced"), `show_previews`, `show_niche`, `show_legacy`. Lines 3248 to 3290.
+- [x] **Code 40d.** Switches: `auto_update`, `check_updates_on_start`, `badges`, `close_after_start`. Lines 3291 to 3350.
+- [x] **Code 40e.** Launcher folder (task 30) and Proton version for all games (task 28). Lines 3351 to 3384.
 - [ ] **Code 40f.** Network: `proxy` (task 32), `github_mirror` and `download_limit_kb`. Lines 3386 to 3434. A wrong value, for example letters in the limit, shows a reason and is not saved. **No field for `github_token`** (task 0).
-- [ ] **Code 40g.** `catalog` with its load button, and `reports`, the place of the community reports. The same lines. Read `load_catalog` (ui.rs 1497-1531).
-- [ ] **Code 40h.** Maintenance: clear the cache, and copy old TinkerGame settings (already there, only move it). Lines 3435 to 3464.
-- [ ] **Code 40i.** About the app: version, "Welcome" again, and the guide. Lines 3465 to 3500.
+- [x] **Code 40g.** `catalog` with its load button, and `reports`, the place of the community reports. The same lines. Read `load_catalog` (ui.rs 1497-1531).
+- [x] **Code 40h.** Maintenance: clear the cache, and copy old TinkerGame settings (already there, only move it). Lines 3435 to 3464.
+- [x] **Code 40i.** About the app: version, "Welcome" again, and the guide. Lines 3465 to 3500.
 
 ### [ ] Task 41: Welcome page, dialogs, messages and tooltips
 
-- [ ] **Code 41a.** Welcome page. Read `welcome_rows` (ui.rs 3660-3694). It opens at the first start (`welcomed` in the settings).
+- [x] **Code 41a.** Welcome page. Read `welcome_rows` (ui.rs 3660-3694). It opens at the first start (`welcomed` in the settings).
 - [ ] **Code 41b.** The frame of all lists and dialogs. Read `panel` (ui.rs 3705-3774) and `list_overlay` (ui.rs 3696-3702).
-- [ ] **Code 41c.** Messages and warnings. Read `warnings_banner` (ui.rs 2547-2577) and `banner` (ui.rs 2605-2684).
+- [x] **Code 41c.** Messages and warnings. Read `warnings_banner` (ui.rs 2547-2577) and `banner` (ui.rs 2605-2684).
 - [ ] **Code 41d.** List of downloads. Read `download_rows` (ui.rs 3623-3657), `cancel` (ui.rs 2999-3005) and `cancel_all` (ui.rs 3007-3013).
-- [ ] **Code 41e.** Tooltips on every button that has one in Rust: `grep -n "tooltip" ../src/ui.rs`. Look up `ui.kit.tooltip`.
+- [x] **Code 41e.** Tooltips on every button that has one in Rust: `grep -n "tooltip" ../src/ui.rs`. Look up `ui.kit.tooltip`.
 
 ### [ ] Task 42: keyboard
 
@@ -880,7 +889,7 @@ Rust: `src/ui.rs`, lines 539 to 560. Look up `ui.View.key` and `ui.KeyChord`.
 | Escape | Close the open list. If there is none, cancel the "leave?" question. If there is none, leave the editor |
 
 - [ ] **Code 42a.** The four keys with Ctrl. They do nothing while a dialog is open.
-- [ ] **Code 42b.** Escape. Read `escape` (ui.rs 832-841) and `close_list` (ui.rs 843-850). It closes dialogs too.
+- [x] **Code 42b.** Escape. Read `escape` (ui.rs 832-841) and `close_list` (ui.rs 843-850). It closes dialogs too.
 - [ ] **Code 42c.** Every button can be reached with Tab, and Enter or Space clicks it.
 
 Strong model: write one test for each line of the table.
@@ -889,17 +898,17 @@ Strong model: write one test for each line of the table.
 
 Rust: `window`, `page` and `sidebar_collapsed` in `src/settings.rs`. Blood: `app.blood` always opens 1060 x 680 on the first page.
 
-- [ ] **Code 43a.** Remember the last page and the hidden side bar. Read `page_named` (ui.rs 188-199).
-- [ ] **Code 43b.** Remember the window size. Look up `ui.app.WindowSpec`. If the size in the file is broken or too small, use 1060 x 680.
+- [x] **Code 43a.** Remember the last page and the hidden side bar. Read `page_named` (ui.rs 188-199).
+- [x] **Code 43b.** Remember the window size. Look up `ui.app.WindowSpec`. If the size in the file is broken or too small, use 1060 x 680.
 
 ### [ ] Task 44: split `ui.blood`
 
 Only move code; do not change it. Look at the folders of <https://github.com/anomalyco/bloodshot> first. Run `blood check` after each step.
 
-- [ ] **Code 44a.** Move colours and styles to `src/ui/style.blood`.
-- [ ] **Code 44b.** Move the games page to `src/ui/games.blood`, and the versions page to `src/ui/tools.blood`.
-- [ ] **Code 44c.** Move the editor to `src/ui/editor.blood`.
-- [ ] **Code 44d.** Move the System page to `src/ui/system.blood`, and the Settings page to `src/ui/settings.blood`.
+- [x] **Code 44a.** Move colours and styles to `src/ui/style.blood`.
+- [x] **Code 44b.** Move the games page to `src/ui/games.blood`, and the versions page to `src/ui/tools.blood`.
+- [x] **Code 44c.** Move the editor to `src/ui/editor.blood`.
+- [x] **Code 44d.** Move the System page to `src/ui/system.blood`, and the Settings page to `src/ui/settings.blood`.
 
 ## 11. How to compare the windows
 

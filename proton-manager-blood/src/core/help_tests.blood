@@ -1,0 +1,86 @@
+namespace proton.core.help
+
+fn portal() -> proton.core.models.Game {
+    proton.core.models.Game { app_id: 620, name: "Portal 2", launcher_id: "steam", runner: .None, folder: "", prefix: "", launch_options: .None }
+}
+
+test "a report names problems and no private details" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/fox/faugus")?
+        std.sys.Fs.write("/home/fox/faugus/games.json", std.bytes.of_str("{"))?
+        let faugus = proton.core.models.Launcher { id: "faugus", name: "Faugus", kind: .Faugus, root: "/home/fox/faugus", packaging: .Native }
+        let check = proton.core.system.Check { name: "check_vulkan", problem: "", ok: false, found: "none", fix: .None }
+        let text = report_of("/home/fox", [faugus], [check], ["2026-01-01 foxuser on foxhost failed"], private_of("/home/fox", "foxuser", "foxhost"))
+        for part in ["Faugus [faugus] ~/faugus", "!  check_vulkan none", "2026-01-01 <user> on <host> failed", "  ! "] { assert text.contains(part) }
+        assert !text.contains("/home/fox")
+    }
+}
+
+test "a protondb report has the setup and no private details" {
+    let private = private_of("/home/ann", "ann", "ann-tower")
+    let text = protondb_report_of(portal(), "GE-Proton10-34", "LOG=/home/ann/x %command%", ["Arch Linux", "Linux 7.1"], ["Card, radv"], private)
+    assert text == "Game: Portal 2 (620)\nProton version: GE-Proton10-34\nLaunch options: LOG=~/x %command%\nSystem: Arch Linux, Linux 7.1\nGPU: Card, radv"
+    assert protondb_report_of(portal(), "", "", [], [], private).contains("Proton version: none\nLaunch options: none")
+}
+
+test "a shared log has no private details" {
+    let private = private_of("/home/ann", "ann", "ann-tower")
+    for pair in [
+        ("/home/ann/.steam Z:\\home\\ann\\x Annex", "~/.steam Z:\\home\\<user>\\x Annex"),
+        ("COMPUTERNAME=ANN-TOWER", "COMPUTERNAME=<user>-TOWER"),
+        ("game.exe -AUTH_PASSWORD=ab.c1 -epicusername", "game.exe -AUTH_PASSWORD=<secret> -epicusername"),
+        ("['--token', 'abc', '-dx11'] Authorization: Bearer q1", "['--token', '<secret>', '-dx11'] Authorization: Bearer <secret>"),
+        ("76561198000000001 [U:1:42] userdata/42/x", "<steam-id> [U:1:<steam-id>] userdata/<steam-id>/x"),
+        ("a.b@mail.example.org at 192.168.1.20 aa:bb:cc:dd:ee:0f", "<email> at <address> <address>"),
+        ("0024:err:module:import_dll Library a.dll (10.0.19045.1)", "0024:err:module:import_dll Library a.dll (10.0.19045.1)"),
+    ] {
+        assert hide(private, pair.0) == pair.1
+    }
+    assert hide(private_of("/home/b", "c", "tower"), "on TOWER by c") == "on <host> by <user>"
+    assert hide(private_of("/home/josé", "josé", "t"), "/home/josé/x JOSÉ") == "~/x <user>"
+}
+
+test "keeps both ends of a long log" {
+    let text = std.bytes.of_str("")
+    for n in 0..5000 { for byte in std.bytes.of_str("$n\n") { text.push(byte) } }
+    let lines = excerpt(std.text.from_utf8_lossy(text))
+    assert lines.len() == 1001
+    assert lines[0] == "0"
+    assert lines[100] == "…"
+    assert lines[1000] == "4999"
+    assert excerpt("a\nb") == ["a", "b"]
+}
+
+test "explains a log from both ends" {
+    provide { std.sys.MemFs } {
+        let bytes = std.bytes.of_str("0024:err:module:import_dll Library MSVCP140.dll (which is needed by L\"C:\\\\a.exe\") not found\n")
+        let filler = std.bytes.of_str("fixme: x\n")
+        for _ in 0..1048576 { for byte in filler { bytes.push(byte) } }
+        for byte in std.bytes.of_str("wine: Unhandled page fault on read\n") { bytes.push(byte) }
+        std.sys.Fs.write("/steam-1.log", bytes)?
+        assert causes(ends("/steam-1.log")?) == [("log_dll", "MSVCP140.dll"), ("log_crash", "")]
+        std.sys.Fs.write("/steam-1.log", std.bytes.of_str("fixme:ntdll:all fine\n"))?
+        assert causes(ends("/steam-1.log")?).is_empty()
+    }
+}
+
+fn stored(path: str, tool: str, replace: bool) -> str needs { std.sys.Fs } {
+    try { store(path, [("steam/1", Setup { tool: .Some(tool.clone()), options: .None })], replace)? } catch { proton.core.archive.Failure { why } => return why }
+    match setup_in(read(path) ?? return "unread", "steam/1") {
+        .Some(setup) => setup.tool.clone() ?? ""
+        .None => "none"
+    }
+}
+
+test "the first setup stays until the user marks one" {
+    provide { std.sys.MemFs } {
+        let path = "/new/working.json"
+        assert stored(path, "a", false) == "a"
+        assert stored(path, "b", false) == "a"
+        assert stored(path, "c", true) == "c"
+        // A damaged file is reported, not replaced.
+        std.sys.Fs.write(path, std.bytes.of_str("{"))?
+        assert stored(path, "d", true).contains("damaged")
+        assert std.sys.Fs.read_text(path)? == "{"
+    }
+}

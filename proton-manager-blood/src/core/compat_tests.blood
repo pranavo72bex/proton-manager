@@ -1,0 +1,53 @@
+namespace proton.core.compat
+
+const LIST: str = "[{\"name\":\"A\",\"status\":\"Running\",\"storeIds\":{\"steam\":\"10\"}},{\"name\":\"B\",\"status\":\"Denied\",\"storeIds\":{\"steam\":\"20\"}},{\"name\":\"C\",\"status\":\"Broken\",\"storeIds\":{}},{\"name\":\"D\",\"status\":\"New word\",\"storeIds\":{\"steam\":\"30\"}}]"
+
+fn bad_tier(text: str) -> bool { try { let _ = tier(text)?; false } catch { _ => true } }
+fn bad_list(text: str) -> bool { try { let _ = anti_cheat(text)?; false } catch { _ => true } }
+
+test "reads both sources" {
+    let list = anti_cheat(LIST)?
+    assert list.len() == 2
+    assert list[0].0 == 10 && list[0].1 == .Works
+    assert list[1].0 == 20 && list[1].1 == .Blocked
+    assert tier("{\"tier\":\"gold\",\"total\":9}")? == .Some("gold")
+    assert tier("{\"tier\":\"pending\"}")? is .None
+    assert bad_tier("<html>")
+    assert bad_list("<html>") && bad_list("{}")
+}
+
+test "only missing and old ratings are asked for" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.seconds(700000))
+        let have: Vec<Rating> = [Rating { app_id: 1, tier: .Some("gold"), time: now() }, Rating { app_id: 2, tier: .None, time: 5 }]
+        assert unrated(have, [1, 2, 3]) == [2, 3]
+    }
+}
+
+test "ratings are kept on disk, new ones in the place of old ones" {
+    provide { std.sys.MemFs } {
+        assert saved_ratings("/c").is_empty()
+        let old: Vec<Rating> = [Rating { app_id: 1, tier: .Some("gold"), time: 4 }, Rating { app_id: 2, tier: .None, time: 5 }]
+        let new: Vec<Rating> = [Rating { app_id: 1, tier: .Some("borked"), time: 9 }]
+        save_ratings("/c", merge(old, new))?
+        assert std.sys.Fs.read_text("/c/protondb.json")? == "{\"2\":[null,5],\"1\":[\"borked\",9]}"
+        let back = saved_ratings("/c")
+        assert back.len() == 2
+        assert back[1].tier == .Some("borked") && back[1].time == 9
+    }
+}
+
+test "a game without reports has no rating, another failure is told" {
+    let good = http.StubRoute.text(.Get, .Url { url: "https://www.protondb.com/api/v1/reports/summaries/1.json" }, 200, "{\"tier\":\"gold\"}")
+    let none = http.StubRoute.text(.Get, .Url { url: "https://www.protondb.com/api/v1/reports/summaries/2.json" }, 404, "")
+    let bad = http.StubRoute.text(.Get, .Url { url: "https://www.protondb.com/api/v1/reports/summaries/3.json" }, 500, "")
+    provide { std.sys.MemFs, std.tasks.SimClock } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move good).with_route(move none).with_route(move bad)) } {
+            let found = rate([1, 2], proton.core.download.Net {})?
+            assert found.len() == 2
+            assert found[0].tier == .Some("gold") && found[1].tier is .None
+            let failed = try { let _ = rate([3], proton.core.download.Net {})?; false } catch { _ => true }
+            assert failed
+        }
+    }
+}

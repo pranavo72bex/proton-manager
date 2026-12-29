@@ -2,41 +2,122 @@ namespace proton.msg
 
 /// Every user action and background result delivered to the state reducer.
 pub enum Msg {
-    PickFilter(i64)
     PickPlace(u64)
     PickView(u64)
     Query(str)
-    AddTarget
-    CloseModal
     ClosePicker
-    TargetName(str)
-    TargetPath(str)
-    SaveTarget
     SwitchRunner(u64)
     /// The user chose a version from the "Change version" picker. `version` is `.None` for the launcher default.
     ChooseRunner { game_index: u64, version: Option<str> }
-    InstallTool(u64)
-    RemoveTool(u64)
-    VerifyTool(u64)
-    CancelDownload(u64)
-    RetryDownload(u64)
-    OpenDownloads
     DismissBanner
     CloseWindow
     Refresh
     Report(proton.jobs.Report)
     Tick
-    EditGame { game_index: u64, new_runner: Option<str>, new_launch_options: Option<str> }
+    /// The pointer is on a control that has a word to show; empty text when it left.
+    Tip { text: str, x: f32, y: f32 }
     BackupPrefix { game_index: u64 }
     ResetPrefix { game_index: u64 }
-    OpenGame(u64)
     OpenEditor(u64)
+    OpenBulkEditor
+    FilterGames(proton.state.GameFilter)
+    /// True to sort the games by their version, false by their name.
+    SortGames(bool)
+    SelectShown
+    ClearSelection
+    /// Asks for one version for all selected games.
+    ChangeSelected
+    Editor(EditorMsg)
+    /// Selects a game by position, to change several together.
+    Select(u64)
+    Play(u64)
+    /// Opens a folder, a file or a web page.
+    Open(str)
+    Copy { text: str, done: str }
+    Undo
     RestoreBackup { game_index: u64, path: str }
     DeleteBackup { path: str }
     RemoveLeftover { path: str }
     FindUnused
+    /// Makes the text for a bug report, to show it or to copy it at once.
+    MakeReport { copy: bool }
+    GetSteam
     BackUpLeftover { path: str }
-    RemoveCleanupTool { path: str }
+    RemoveCleanupTool { path: str, name: str }
     CopyOldSettings
     InstallEntry { game_index: u64, entry: proton.core.feeds.Entry }
+    ChooseLauncher(u64)
+    OpenPlace(proton.state.Place)
+    AddFolder
+    DropFolder(str)
+    /// `replace` is the folder that the version takes the place of.
+    InstallNew { entry: proton.core.feeds.Entry, replace: str }
+    InstallValve { id: u64, name: str }
+    Uninstall(proton.state.ToolRow)
+    CancelAt(u64)
+    CancelAll
+    UpdateAll
+    ToggleKept(str)
+    OpenList(proton.state.List)
+    CloseList
+    TryAgain
+    CloseSteam
+    RestartSteam
+    DropOffer
+    /// Makes the new version Steam's default.
+    OfferAll
+    /// Shows the games, to give some of them the new version.
+    OfferSome
+    HideWarnings
+    HideNewer
+    Set(proton.state.Setting)
+    LoadCatalog
+    ClearCache
+    ChangeDefault
+    FilterShelf(proton.state.View)
+    OpenShelf { launcher: str, games: bool }
+    DropFiles(Vec<str>)
+    BrowseTools
+    Escape
+    WindowChanged { active: bool, w: f32, h: f32 }
+}
+
+/// What the user does in the panel of a game.
+pub enum EditorMsg {
+    /// Closes the panel, or asks first when something is not saved.
+    Leave
+    Keep
+    Close
+    Save
+    Page(proton.editor.Page)
+    Search(str)
+    Draft(str)
+    Before(str)
+    After(str)
+    Recommend
+    Field { nth: u64, text: str }
+    Setting { section: str, key: str, value: std.json.Value }
+    Text { nth: u64, text: str }
+    ProfileName(str)
+    SaveProfile
+    RenameProfile(str)
+    DuplicateProfile(str)
+    DeleteProfile(str)
+    UseProfile(u64)
+    ImportProfiles
+    ExportProfiles
+    UseSnapshot(u64)
+    MarkWorking
+    GoBack
+    RunProgram
+    FixPrefix
+    OpenSystem
+    /// Copies the facts for a report on ProtonDB and opens its form.
+    ProtonReport
+    GetCommunity
+    Program(str)
+    Dll(str)
+    ChangeScaler { remove: bool }
+    /// Saves a profile of lsfg-vk; `choose` also makes the game use it.
+    StoreFrames { profile: proton.core.lsfg.Profile, choose: bool }
 }

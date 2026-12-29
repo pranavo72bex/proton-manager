@@ -115,29 +115,20 @@ fn tools(l: proton.core.models.Launcher, wanted: str) -> Vec<Row> needs { http.C
     rows
 }
 
-struct App { name: str, id: u64 }
-
 /// Versions that Steam installs itself.
 fn valve(l: proton.core.models.Launcher) -> Vec<Row> needs { std.sys.Fs } {
     let rows: Vec<Row> = []
     if l.kind != .Steam { return rows }
-    let apps: [App; 14] = [
-        App { name: "Proton Experimental", id: 1493710 }, App { name: "Proton Hotfix", id: 2180100 }, App { name: "Proton 11.0", id: 4628710 },
-        App { name: "Proton 10.0", id: 3658110 }, App { name: "Proton 9.0", id: 2805730 }, App { name: "Proton 8.0", id: 2348590 },
-        App { name: "Proton 7.0", id: 1887720 }, App { name: "Proton 6.3", id: 1580130 }, App { name: "Proton 5.13", id: 1420170 },
-        App { name: "Proton 5.0", id: 1245040 }, App { name: "Proton 4.11", id: 1113280 }, App { name: "Proton 4.2", id: 1054830 },
-        App { name: "Proton 3.16", id: 961940 }, App { name: "Proton 3.7", id: 858280 },
-    ]
     let libraries = proton.core.scan.steam_libraries(l.root)
-    for app in apps {
+    for (name, id) in proton.core.valve.TOOLS {
         for library in libraries {
-            let manifest = std.sys.Fs.read_text("$library/steamapps/appmanifest_${app.id}.acf") ?? continue
+            let manifest = std.sys.Fs.read_text("$library/steamapps/appmanifest_${id}.acf") ?? continue
             if !fully_installed(manifest) { continue }
             let value = std.json.object()
             value.push("tool", .Null)
-            value.push("folder", text(app.name))
+            value.push("folder", text(name))
             value.push("path", .Null)
-            rows.push(Row { line: app.name.clone(), value: value.finish() })
+            rows.push(Row { line: name.clone(), value: value.finish() })
             break
         }
     }
@@ -299,7 +290,7 @@ fn session(wanted: Option<str>) -> Session needs { std.sys.Env, std.sys.Fs, std.
     let config_root = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
     let programs = proton.core.paths.environment(if data_root.is_empty() { proton.core.paths.join(dirs.home, ".local/share") } else { data_root.clone() })
     let launchers = proton.core.scan.detect_launchers(dirs.home, customs.view_of(), data_root, config_root, programs)
-    let words = proton.i18n.load(settings.language.clone())
+    let words = proton.i18n.chosen(settings.language.clone())
     Session { dirs: dirs, net: proton.core.download.net_of(settings), settings: settings.clone(), launchers: launchers, wanted: wanted.clone(), words: words }
 }
 

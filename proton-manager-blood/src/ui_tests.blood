@@ -44,18 +44,14 @@ fn sample_state() -> proton.state.State {
         size: 130000000
         notes: ""
     })
-    s.downloads.push(proton.core.models.DownloadItem {
-        id: "dl-0"
-        runner_id: "ge2"
-        url: "https://example.test/GE-Proton9-21.tar.gz"
-        file_name: "GE-Proton9-21.tar.gz"
-        sha256: "def"
-        received: 50
-        total: 100
-        status: .Downloading
-        error: ""
-        checksum_ok: false
-    })
+    s.selected_launcher = "steam-0"
+    let entry = proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: "GE-Proton9-21", folder: "GE-Proton9-21", url: "https://example.test/releases/download/9-21/GE-Proton9-21.tar.gz", size: 100, sha256: .None, sums: .None, preview: false }
+    s.queue.push(proton.state.Download { launcher: s.launchers[0].clone(), entry: entry.clone() })
+    s.running = true
+    s.progress.received = 50
+    s.progress.total = 100
+    s.available_rows.push(proton.state.ToolRow { source: "proton-ge", name: "GE-Proton9-21", entry: .Some(entry) })
+    s.installed_rows.push(proton.state.ToolRow { source: "proton-ge", name: "GE-Proton9-20", path: "/tools/GE-Proton9-20", installed: true })
     s.diagnostics.push(proton.core.models.Diagnostic {
         launcher_id: "steam-0"
         path: "/missing"
@@ -73,7 +69,7 @@ fn frame(s: proton.state.State) -> ui.engine.FrameKind needs { std.sys.Fs } {
     kind
 }
 
-test "empty state draws every tab and both modals without panicking" {
+test "empty state draws every tab and every list without panicking" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let s = proton.state.initial()
         let _ = frame(s)
@@ -87,10 +83,10 @@ test "empty state draws every tab and both modals without panicking" {
         s.view = .System
         let _ = frame(s)
         let s = proton.state.initial()
-        s.modal = .AddTarget
+        s.list = .Welcome
         let _ = frame(s)
         let s = proton.state.initial()
-        s.modal = .DownloadDrawer
+        s.list = .Downloads
         let _ = frame(s)
     }
 }
@@ -143,7 +139,7 @@ test "modal adds extra drawn nodes over the base window" {
         let shell2 = ui.FakeShell {}
         let text2 = ui.OutlineText {}
         let s2 = sample_state()
-        s2.modal = .AddTarget
+        s2.list = .Languages
         let _ = ui.Scene.step_outline_with(mut w2, s2, mut shell2, text2, draw)
         assert ui.Scene.node_count(w2) > base_nodes
     }
@@ -155,4 +151,58 @@ test "a game with a missing version draws its install button" {
         s.games[0].runner = .Some("GE-Proton9-99")
         let _ = frame(s)
     }
+}
+
+test "every page of the game editor draws" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample_state()
+        s.view = .Games
+        s.settings.advanced = true
+        s.settings.badges = true
+        let pages: Vec<proton.editor.Page> = [.Options, .Screen, .Wine, .Profiles, .Help]
+        proton.state.apply(mut s, .OpenEditor(0))
+        assert s.editor is .Some(_)
+        for page in pages {
+            proton.state.apply(mut s, .Editor(.Page(page)))
+            let _ = frame(s)
+        }
+        proton.state.apply(mut s, .Editor(.Close))
+        proton.state.apply(mut s, .Select(0))
+        proton.state.apply(mut s, .OpenBulkEditor)
+        let _ = frame(s)
+        proton.state.apply(mut s, .Editor(.Close))
+        proton.state.apply(mut s, .Query("nothing has this name"))
+        let _ = frame(s)
+    }
+}
+
+test "every page draws in every theme, wide and narrow" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let themes: Vec<str> = ["light", "dark", "adwaita", "breeze", "steamos", "oled"]
+        for theme in themes {
+            let s = sample_state()
+            s.settings.theme = theme.clone()
+            s.settings.advanced = true
+            s.settings.sidebar_collapsed = theme == "oled"
+            s.report = "words"
+            s.old_settings = .Some(("/old", "/new"))
+            for nth in 0..5u64 {
+                s.view = proton.state.view_from_index(nth)
+                let _ = frame(s)
+            }
+            for list in [proton.state.List.Welcome, .Downloads, .Languages] {
+                s.list = list
+                let _ = frame(s)
+            }
+        }
+    }
+}
+
+test "a secret keeps its hidden letters while it is edited" {
+    assert unmask("", "a") == "a"
+    assert unmask("abc", "•••d") == "abcd"
+    assert unmask("abc", "••") == "ab"
+    assert unmask("abc", "•x••") == "axbc"
+    assert unmask("abc", "") == ""
+    assert unmask("abc", "new") == "new"
 }

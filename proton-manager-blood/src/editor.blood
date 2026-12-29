@@ -1,0 +1,228 @@
+namespace proton.editor
+
+@derive(Copy, Eq, Show)
+pub enum Page {
+    Options
+    /// Gamescope, ScopeBuddy and MangoHud.
+    Screen
+    OptiScaler
+    Frames
+    Wine
+    Profiles
+    ProtonDb
+    Help
+}
+
+/// The Lutris settings that hold a text: the word, the key and an example.
+pub const TEXTS: [(str, str, str); 4] = [
+    ("gamescope_output_resolution", "gamescope_output_res", "2560x1440"),
+    ("gamescope_game_resolution", "gamescope_game_res", "1920x1080"),
+    ("gamescope_fps_limit", "gamescope_fps_limiter", "60"),
+    ("gamescope_flags", "gamescope_flags", "--adaptive-sync"),
+]
+
+/// The panel for the options of one game, or of all selected games together.
+pub struct Editor {
+    pub launcher_id: str
+    pub app_id: u64
+    /// All selected games together; `app_id` says nothing then.
+    pub bulk: bool = false
+    pub page: Page = .Options
+    pub search: str = ""
+    pub before: str = ""
+    pub after: str = ""
+    pub draft: str = ""
+    /// The fields of the page for Gamescope and MangoHud, as `overlay.FIELDS`.
+    pub fields: Vec<str> = []
+    /// The Lutris settings that the panel shows, and their fields as `TEXTS`.
+    pub settings: std.json.Value = std.json.Value.Null
+    pub texts: Vec<str> = []
+    /// True once the setup for this computer was asked for; `tool` is its version.
+    pub recommended: bool = false
+    pub tool: Option<str> = .None
+    pub log_read: bool = false
+    pub log: Option<proton.core.help.Log> = .None
+    pub working: Option<proton.core.help.Setup> = .None
+    pub snapshots: Vec<proton.core.history.Snapshot> = []
+    pub saved: Vec<proton.core.profiles.Profile> = []
+    pub profile_name: str = ""
+    /// The profile that gets the name in the field.
+    pub renaming: Option<str> = .None
+    /// The options that the game's Proton version never reads.
+    pub unknown: Vec<str> = []
+    pub can_replace: bool = false
+    /// The user wanted to leave with unsaved changes, and is asked what to do with them.
+    pub leaving: bool = false
+    /// The game's programs; nothing while they are looked for.
+    pub programs: Option<Vec<str>> = .None
+    pub program: Option<str> = .None
+    /// What OptiScaler left in the program's folder, and the library it would stand in for.
+    pub receipt: Option<proton.core.optiscaler.Receipt> = .None
+    pub dll: str = "dxgi"
+    /// The profiles of lsfg-vk, and whether the launcher has its layer.
+    pub profiles: Vec<proton.core.lsfg.Profile> = []
+    pub has_layer: bool = true
+}
+
+pub fn open(game: proton.core.models.Game) -> Editor {
+    let system = proton.core.yaml.field(game.settings, "system")
+    let texts: Vec<str> = []
+    for one in TEXTS { texts.push(proton.core.yaml.scalar(proton.core.yaml.field(system, one.1))) }
+    let e = Editor { launcher_id: game.launcher_id.clone(), app_id: game.app_id, settings: game.settings.clone(), texts: texts }
+    set_draft(mut e, game.launch_options.clone() ?? "")
+    e
+}
+
+pub fn open_bulk(launcher_id: str, games: Vec<proton.core.models.Game>) -> Editor {
+    let e = Editor { launcher_id: launcher_id.clone(), app_id: 0, bulk: true, texts: ["", "", "", ""] }
+    set_draft(mut e, if common(games) && !games.is_empty() { games[0].launch_options.clone() ?? "" } else { "" })
+    e
+}
+
+/// True when all the games have the same launch options.
+pub fn common(games: Vec<proton.core.models.Game>) -> bool {
+    for game in games { if game.launch_options != games[0].launch_options { return false } }
+    !games.is_empty()
+}
+
+/// Puts a text in the command field and in the fields that hold a part of it.
+pub fn set_draft(mut e: Editor, text: str) {
+    e.draft = text.clone()
+    sync(mut e)
+}
+
+pub fn sync(mut e: Editor) {
+    let parts = proton.core.options.parts(e.draft)
+    e.before = parts.prefix.clone()
+    e.after = parts.args.clone()
+    let fields: Vec<str> = []
+    for field in proton.core.overlay.FIELDS { fields.push(proton.core.overlay.read_field(e.draft, field)) }
+    e.fields = fields
+}
+
+/// Puts the fields before and after the command in the draft. The fields keep what was typed.
+pub fn write_custom(mut e: Editor, before: str, after: str) {
+    e.before = before.clone()
+    e.after = after.clone()
+    if proton.core.options.with_custom(e.draft, before, after) is .Some(text) { e.draft = text.clone() }
+}
+
+/// Puts a field of the screen page in the draft, if it can take the text.
+pub fn write_field(mut e: Editor, nth: u64, text: str) {
+    if nth >= e.fields.len() { return }
+    e.fields[nth] = text.clone()
+    if proton.core.overlay.write_field(e.draft, proton.core.overlay.FIELDS[nth], text) is .Some(draft) { e.draft = draft.clone() }
+}
+
+/// True when a field holds a text that the options cannot take.
+pub fn field_unused(e: Editor, nth: u64) -> bool {
+    proton.core.overlay.write_field(e.draft, proton.core.overlay.FIELDS[nth], e.fields[nth]) is .None
+}
+
+/// Sets a key of a Lutris section; null removes it.
+pub fn put_setting(mut e: Editor, section: str, key: str, value: std.json.Value) {
+    e.settings = with_setting(e.settings, section, key, value)
+}
+
+fn with_setting(settings: std.json.Value, section: str, key: str, value: std.json.Value) -> std.json.Value {
+    let inner = proton.core.yaml.put(proton.core.yaml.field(settings, section), key, value)
+    proton.core.yaml.put(settings, section, inner)
+}
+
+/// False for a game made for Linux, as far as that can be seen.
+pub fn runs_in_proton(game: proton.core.models.Game) -> bool needs { std.sys.Fs } {
+    if game.fixed_tool { return false }
+    match game.runner {
+        .Some(tool) => !tool.starts_with("steamlinuxruntime")
+        .None => proton.core.cleanup.is_dir(game.prefix)
+    }
+}
+
+/// An untouched panel must not erase options that differ between the selected games.
+pub fn can_save(e: Editor, games: Vec<proton.core.models.Game>) -> bool {
+    !e.bulk || common(games) || !e.draft.trim().is_empty() || e.recommended
+}
+
+fn trimmed(text: Option<str>) -> Option<str> {
+    let value = (text.clone() ?? "").trim().clone()
+    if value.is_empty() { .None } else { .Some(value) }
+}
+
+/// What Save would write for the games of the panel as it is now.
+pub fn changes(e: Editor, games: Vec<proton.core.models.Game>, lutris: bool) -> Vec<proton.core.changes.Change> needs { std.sys.Fs } {
+    let out: Vec<proton.core.changes.Change> = []
+    if !can_save(e, games) { return out }
+    let options = trimmed(.Some(e.draft.clone()))
+    for game in games {
+        // Spaces around the saved text are no edit of the user.
+        if options != trimmed(game.launch_options) {
+            out.push(.LaunchOptions { app_id: game.app_id, value: options.clone() })
+        }
+        if e.tool is .Some(tool) {
+            if game.runner != e.tool && runs_in_proton(game) { out.push(.Tool { app_id: game.app_id, tool: .Some(tool.clone()) }) }
+        }
+        if e.bulk || !lutris { continue }
+        let settings = e.settings.clone()
+        let system = proton.core.yaml.field(game.settings, "system")
+        let i: u64 = 0
+        while i < TEXTS.len() {
+            let key = TEXTS[i].1
+            let text = e.texts[i].trim().clone()
+            if text != proton.core.yaml.scalar(proton.core.yaml.field(system, key)) {
+                settings = with_setting(settings, "system", key, if text.is_empty() { .Null } else { .Str { value: text } })
+            }
+            i += 1
+        }
+        for one in proton.core.lutris_sqlite.setting_keys() {
+            let new = proton.core.yaml.field(proton.core.yaml.field(settings, one.0), one.1)
+            let old = proton.core.yaml.field(proton.core.yaml.field(game.settings, one.0), one.1)
+            if !proton.core.yaml.same(new, old) {
+                out.push(.Setting { app_id: game.app_id, section: one.0.clone(), key: one.1.clone(), value: new })
+            }
+        }
+    }
+    out
+}
+
+/// Puts the setup for this computer in the panel; Save applies it. Returns the version that Save would set.
+pub fn recommend(mut e: Editor, system: proton.core.system.System, choices: Vec<str>, games: Vec<proton.core.models.Game>, steam: bool = false) -> Option<str> needs { std.sys.Fs } {
+    let text = ""
+    for option in proton.core.system.recommended(system) { text = proton.core.options.toggle(text, option) }
+    // OptiScaler in the game's folder does not load without its own option.
+    if steam { if e.receipt is .Some(old) { text = proton.core.options.override_dll(text, old.dll, true) } }
+    e.recommended = true
+    e.tool = proton.core.system.best_build(choices.view_of())
+    set_draft(mut e, text)
+    if !e.bulk && !games.any(|game| runs_in_proton(game)) { return .None }
+    e.tool.clone()
+}
+
+/// The pages that a game has.
+pub fn pages(e: Editor, kind: proton.core.models.LauncherKind, program: bool) -> Vec<Page> {
+    let out: Vec<Page> = [.Options]
+    if kind != .Lutris { out.push(.Screen) }
+    if e.bulk { return out }
+    out.push(.OptiScaler)
+    out.push(.Frames)
+    if kind == .Lutris { out.push(.Wine) }
+    out.push(.Profiles)
+    if kind == .Steam && !program { out.push(.ProtonDb) }
+    out.push(.Help)
+    out
+}
+
+/// True when an option can be turned on, or off again; else the words say what is missing.
+pub fn readiness(system: proton.core.system.System, launcher_id: str, option: str, on: bool, lang: proton.i18n.Words) -> (bool, str) {
+    if proton.core.system.fit(system, option) != .NotInstalled { return (true, "") }
+    // A sandboxed launcher brings its own programs.
+    if launcher_id.ends_with("-flatpak") || launcher_id.ends_with("-snap") { return (true, proton.i18n.t(lang, "cannot_check")) }
+    let install = proton.core.system.install_wrapper(system, option) ?? ""
+    (on, "${proton.i18n.t(lang, "not_installed")} $install".trim_end().clone())
+}
+
+/// True when every word of a search is in the option, its name or their translations.
+pub fn found(wanted: str, label: str, option: str, group: str, lang: proton.i18n.Words) -> bool {
+    let text = "$label $option ${proton.i18n.t(lang, group)} ${proton.i18n.t(lang, option)}".lower()
+    for word in wanted.trim().lower().split_whitespace() { if !text.contains(word) { return false } }
+    true
+}

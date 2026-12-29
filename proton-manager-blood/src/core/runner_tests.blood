@@ -1,0 +1,57 @@
+namespace proton.core.runner
+
+fn launcher(id: str, kind: proton.core.models.LauncherKind, root: str) -> proton.core.models.Launcher {
+    proton.core.models.Launcher { id: id.clone(), name: id.clone(), kind, root: root.clone(), packaging: .Native }
+}
+
+fn game(prefix: str, tool: str) -> proton.core.models.Game {
+    proton.core.models.Game { app_id: 1, name: "a", launcher_id: "steam", runner: .Some(tool.clone()), folder: "", prefix: prefix.clone(), launch_options: .None }
+}
+
+fn why(l: proton.core.models.Launcher, g: proton.core.models.Game, exe: str) -> str needs { std.sys.Fs } {
+    try { let _ = command(l, g, exe)? } catch { proton.core.archive.Failure { why } => return why }
+    ""
+}
+
+test "uses the version that made the prefix" {
+    provide { std.sys.MemFs } {
+        let tool = "/s/common/Proton 9.0"
+        let data = "/s/compatdata/1"
+        std.sys.Fs.make_dir_all(tool)?
+        std.sys.Fs.make_dir_all("$data/pfx/drive_c")?
+        let exe = "$data/pfx/drive_c/setup.EXE"
+        let steam = launcher("steam", .Steam, "/s")
+        let one = game(data, "other")
+        assert why(steam, one, exe) == "the version that this game uses is not known"
+        std.sys.Fs.write("$data/config_info", std.bytes.of_str("9.0-200\n$tool/files/share/fonts/\n\n"))?
+        assert why(steam, one, exe) == "the version that this game used last is not installed any more"
+        std.sys.Fs.write("$tool/proton", std.bytes.of_str(""))?
+        let native = command(steam, one, exe)?
+        assert native.program == "$tool/proton"
+        assert native.args == ["run", exe.clone()]
+        assert native.env[0] == ("STEAM_COMPAT_DATA_PATH", data.clone())
+        assert native.cwd == "$data/pfx/drive_c"
+        assert why(steam, one, "$data/notes.txt").starts_with("not a Windows program")
+        assert command(steam, game("$data/pfx", "other"), exe)?.env[0].1 == data
+        assert why(steam, game("/s/none", "other"), exe).contains("no Windows folder yet")
+
+        let boxed = command(launcher("steam-flatpak", .Steam, "/home/a/.var/app/com.valvesoftware.Steam/data/Steam"), one, exe)?
+        assert boxed.program == "flatpak"
+        assert boxed.args[0] == "run"
+        assert boxed.args[1] == "--command=$tool/proton"
+        assert boxed.args[4] == "com.valvesoftware.Steam"
+        assert boxed.args[5] == "run"
+        assert boxed.args[6] == exe
+    }
+}
+
+test "uses wine for a wine game" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/z/Runners/wine-10/bin")?
+        std.sys.Fs.write("/z/Runners/wine-10/bin/wine", std.bytes.of_str(""))?
+        std.sys.Fs.make_dir_all("/z/prefix/drive_c")?
+        let run = command(launcher("winezgui", .WineZgui, "/z"), game("/z/prefix", "wine-10"), "/z/prefix/drive_c/a.exe")?
+        assert run.program == "/z/Runners/wine-10/bin/wine"
+        assert run.env[0] == ("WINEPREFIX", "/z/prefix")
+    }
+}

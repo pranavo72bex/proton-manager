@@ -159,11 +159,13 @@ fn system_install(system: System, packages: Vec<str>) -> Option<str> {
     .Some("${start} ${std.text.join(packages, " ")}")
 }
 
+/// The programs that a launch option can put before the game.
+pub const WRAPPERS: [str; 6] = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
+
 pub fn look(root: str, available: Vec<str>, forced: Option<str>, libraries: Vec<str>) -> System needs { std.sys.Fs } {
     let cards = cards_of(root)
     let wrappers: Vec<str> = []
-    let wrapper_names: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
-    for p in wrapper_names {
+    for p in WRAPPERS {
         let found = false
         for a in available { if a == p { found = true } }
         if found { wrappers.push(p.clone()) }

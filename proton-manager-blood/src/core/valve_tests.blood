@@ -1,0 +1,15 @@
+namespace proton.core.valve
+
+test "valve tools map to steams names" {
+    let names: Vec<str> = []
+    for (name, _) in TOOLS { names.push(mapping_name(name)) }
+    for name in ["proton_experimental", "proton_9", "proton_63"] { assert names.contains(name) }
+    assert label("proton_63") == "Proton 6.3"
+    assert label("GE-Proton9-1") == "GE-Proton9-1"
+}
+
+test "a tool counts as installed once Steam has all of it" {
+    assert is_installed("\"AppState\"\n{\n\t\"StateFlags\"\t\t\"4\"\n}\n")
+    assert !is_installed("\"AppState\"\n{\n\t\"StateFlags\"\t\t\"1026\"\n}\n")
+    assert !is_installed("")
+}

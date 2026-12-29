@@ -1,0 +1,100 @@
+namespace proton.core.sevenz
+
+fn put_number(mut out: Vec<u8>, n: u64) {
+    if n < 128 { out.push(n.to_u8()) } else { out.push((128 | n >> 8).to_u8()); out.push((n & 255).to_u8()) }
+}
+
+fn put_u32(mut out: Vec<u8>, n: u32) {
+    for i in 0u32..4 { out.push((n >> (8 * i) & 255).to_u8()) }
+}
+
+/// Makes an archive that holds its files as they are; for tests with small files.
+pub fn plain_archive(files: Vec<(str, str)>) -> Vec<u8> {
+    let body: Vec<u8> = []
+    let sizes: Vec<u8> = []
+    let sums: Vec<u8> = []
+    let empty: u8 = 0
+    let words: Vec<u8> = [0]
+    let full: u64 = 0
+    for i in 0..files.len() {
+        let (name, text) = files[i]
+        for b in std.bytes.of_str(name) { words.push(b); words.push(0) }
+        words.push(0)
+        words.push(0)
+        if text.is_empty() { empty = empty | (128 >> i).to_u8(); continue }
+        full += 1
+        for b in std.bytes.of_str(text) { body.push(b) }
+        put_number(mut sizes, text.len())
+        put_u32(mut sums, std.hash.crc32(std.bytes.of_str(text)))
+    }
+    let head: Vec<u8> = [1, 4, 6, 0]
+    put_number(mut head, full)
+    head.push(9)
+    for b in sizes { head.push(b) }
+    for b in [0u8, 7, 11] { head.push(b) }
+    put_number(mut head, full)
+    head.push(0)
+    for _ in 0..full { head.push(1); head.push(0) }
+    head.push(12)
+    for b in sizes { head.push(b) }
+    for b in [0u8, 8, 10, 1] { head.push(b) }
+    for b in sums { head.push(b) }
+    for b in [0u8, 0, 5] { head.push(b) }
+    put_number(mut head, files.len())
+    if empty != 0 {
+        for b in [14u8, 1, empty, 15, 1, 255] { head.push(b) }
+    }
+    head.push(17)
+    put_number(mut head, words.len())
+    for b in words { head.push(b) }
+    head.push(0)
+    head.push(0)
+    let start: Vec<u8> = []
+    put_u32(mut start, body.len().to_u32())
+    put_u32(mut start, 0)
+    put_u32(mut start, head.len().to_u32())
+    put_u32(mut start, 0)
+    put_u32(mut start, std.hash.crc32(head))
+    let out: Vec<u8> = [55, 122, 188, 175, 39, 28, 0, 4]
+    put_u32(mut out, std.hash.crc32(start))
+    for part in [start, body, head] {
+        for b in part { out.push(b) }
+    }
+    out
+}
+
+fn listed(file: [u8]) -> Vec<(str, str)> fails { proton.core.archive.Failure } {
+    let out: Vec<(str, str)> = []
+    read<proton.core.archive.Failure>(file, { name, data => out.push((name.clone(), std.text.from_utf8_lossy(data))) })?
+    out
+}
+
+test "reads files that are not packed, and empty ones" {
+    let files: Vec<(str, str)> = [("a/one.txt", "first"), ("none.ini", ""), ("two.txt", "second")]
+    assert listed(plain_archive(files.clone()))? == files
+}
+
+// Made and packed by liblzma: 331 bytes of calls with near targets, as in a program.
+test "unpacks LZMA, LZMA2 and the filter for x86 programs" {
+    for hex in [
+        "377abcaf271c00048cc025519d0000000000000038000000000000006ce186b8004839fc00f806c0a8c7d2cd286c040b4e85c18359dd0aa53cf1768bc81f69057890dbc6716f627a92d716716ef1237ddf12360cd0063e2d178a2227ec9ddc64d95db1c73b8419930b81d554ac955639c9d7e64178b1598851d0c559e7632b7a1e9da96866151b5c8e197053481e3f84a472b03760d23102e09f280f83b7a8d4a00e4d1c9da98e05f1bbd988a9edef3c37b2a552060e53ffff7a640000010406000109809d00070b01000123030101055d000001000c814b00080a01f74c318000000501110d0061002e00620069006e0000000000",
+        "377abcaf271c0004bf79b32f9e00000000000000320000000000000081450cb8e0014a00965d004839fc00f806c0a8c7d2cd286c040b4e85c18359dd0aa53cf1768bc81f69057890dbc6716f627a92d716716ef1237ddf12360cd0063e2d178a2227ec9ddc64d95db1c73b8419930b81d554ac955639c9d7e64178b1598851d0c559e7632b7a1e9da96866151b5c8e197053481e3f84a472b03760d23102e09f280f83b7a8d4a00e4d1c9da98e05f1bbd988a9edef3c37b2a550e9600000010406000109809e00070b010001212101080c814b00080a01f74c318000000501110d0061002e00620069006e0000000000",
+        "377abcaf271c0004e66148f19d000000000000003b00000000000000ab30d58ce0014a00955d004839fcc0f806c0a8c7e25befa3437961ac288f8846df3eb5bb1ca59f8a2616bba1c23ec8e540771855ffede1c1d1ad8a031c04bab68ec697181f83dad8d86362e7fdf8ad1ae35b0f0dfe52166e853151fc2c971593b3c5ba36eafb02074dfb3451a22d714486bf2c36acd6d7798adb79059cb38074cd2c56384b95924c4aaf3f646d7877281e9cc142d8c549db8344c21fbba0000000010406000109809d00070b01000204030301032121010800010c814b814b00080a01f74c318000000501110d0061002e00620069006e0000000000",
+    ] {
+        let sum = ""
+        read<proton.core.archive.Failure>(std.enc.hex_decode_vec(hex)?, { _, data => sum = proton.core.archive.sha256_hex(data) })?
+        assert sum == "ab0d780b0f8abbb7ee6d757159072f856919385beaa0de1ce749aff344eb6821"
+    }
+}
+
+test "a damaged archive is refused" {
+    let file = plain_archive([("a", "text")])
+    for i in [0u64, 9, 13, 21, 33, file.len() - 3] {
+        let bad = file.clone()
+        bad[i] = bad[i] ^ 1
+        let why = try { let _ = listed(bad)?; "" } catch { e => e.why }
+        assert why == "the archive is damaged"
+    }
+    let why = try { let _ = listed(file[..20])?; "" } catch { e => e.why }
+    assert why == "the archive is damaged"
+}

@@ -1,5 +1,8 @@
 namespace proton.i18n
 
+/// The languages with a file of words, each in its own name, in the order shown in Settings.
+pub const LANGUAGES: [(str, str); 7] = [("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("it", "Italiano"), ("ja", "日本語"), ("ru", "Русский")]
+
 /// The words of one language and the English words kept as a fallback.
 pub struct Words {
     pub local: Map<str, str>
@@ -12,6 +15,18 @@ pub fn load(choice: Option<str>) -> Words {
         .None => "en"
     }
     Words { local: catalog(code.clone()), english: catalog("en") }
+}
+
+/// The words of the chosen language, or of the language of the system.
+pub fn chosen(choice: Option<str>) -> Words needs { std.sys.Env } {
+    if choice is .Some(_) { return load(choice) }
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        let value = std.sys.Env.var(key) ?? ""
+        if value.is_empty() { continue }
+        for (code, _) in LANGUAGES { if value.starts_with(code) { return load(.Some(code.clone())) } }
+        break
+    }
+    load(.None)
 }
 
 /// Translation function. Returns the translated string for the given key,
@@ -250,7 +265,7 @@ fn en_catalog() -> Map<str, str> {
     m.insert("game_help", "Game won't start?")
     m.insert("game_updated", "Game updated.")
     m.insert("gamemoderun", "Gives the game more CPU priority through GameMode.")
-    m.insert("games", "Games")
+    m.insert("games", "games")
     m.insert("games_lose_tool", "These games lose their version")
     m.insert("games_updated", "Games changed")
     m.insert("gamescope_flags", "Gamescope options")
@@ -259,7 +274,7 @@ fn en_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Gamescope output resolution")
     m.insert("gamescope_window", "Gamescope window")
     m.insert("get_steam", "Get Steam")
-    m.insert("github_limit", "GitHub allows no more requests for now. Wait up to an hour.")
+    m.insert("github_limit", "GitHub allows no more requests for now. Wait up to an hour, or add a GitHub token in Settings.")
     m.insert("guide", "Open the guide")
     m.insert("guide_hint", "Install, choose, play: a short guide with pictures.")
     m.insert("hide_message", "Hide this message")
@@ -548,6 +563,11 @@ fn en_catalog() -> Map<str, str> {
     m.insert("wine_hint", "Environment variables and command prefixes belong to the launch options below.")
     m.insert("wine_settings", "Wine settings")
     m.insert("write_log", "Write a Proton log: turn on, save, start the game once, then come back here")
+    m.insert("github_mirror", "GitHub mirror")
+    m.insert("github_mirror_hint", "Optional. An https address put before GitHub downloads.")
+    m.insert("github_token", "GitHub token")
+    m.insert("github_token_hint", "Optional. Raises the GitHub API limit.")
+    m.insert("go_back", "Go back")
     m
 }
 
@@ -769,7 +789,7 @@ fn de_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Gamescope-Ausgabeauflösung")
     m.insert("gamescope_window", "Gamescope-Fenster")
     m.insert("get_steam", "Steam holen")
-    m.insert("github_limit", "GitHub lässt vorerst keine weiteren Anfragen zu. Bis zu einer Stunde warten.")
+    m.insert("github_limit", "GitHub lässt vorerst keine weiteren Anfragen zu. Bis zu einer Stunde warten oder in den Einstellungen ein GitHub-Token eintragen.")
     m.insert("guide", "Anleitung öffnen")
     m.insert("guide_hint", "Installieren, auswählen, spielen: eine kurze Anleitung mit Bildern.")
     m.insert("hide_message", "Diese Meldung ausblenden")
@@ -1055,6 +1075,11 @@ fn de_catalog() -> Map<str, str> {
     m.insert("wine_hint", "Umgebungsvariablen und Befehlspräfixe gehören in die Startoptionen unten.")
     m.insert("wine_settings", "Wine-Einstellungen")
     m.insert("write_log", "Proton-Protokoll schreiben: einschalten, speichern, Spiel einmal starten, dann hierher zurückkehren")
+    m.insert("github_mirror", "GitHub-Spiegel")
+    m.insert("github_mirror_hint", "Optional. Eine https-Adresse, die GitHub-Downloads vorangestellt wird.")
+    m.insert("github_token", "GitHub-Token")
+    m.insert("github_token_hint", "Optional. Erhöht das GitHub-API-Limit.")
+    m.insert("go_back", "Zurück")
     m
 }
 
@@ -1276,7 +1301,7 @@ fn es_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Resolución de salida de Gamescope")
     m.insert("gamescope_window", "Ventana de Gamescope")
     m.insert("get_steam", "Obtener Steam")
-    m.insert("github_limit", "GitHub no permite más solicitudes por ahora. Espera hasta una hora.")
+    m.insert("github_limit", "GitHub no permite más solicitudes por ahora. Espera hasta una hora o añade un token de GitHub en Ajustes.")
     m.insert("guide", "Abrir la guía")
     m.insert("guide_hint", "Instalar, elegir, jugar: una guía breve con imágenes.")
     m.insert("hide_message", "Ocultar este mensaje")
@@ -1562,6 +1587,11 @@ fn es_catalog() -> Map<str, str> {
     m.insert("wine_hint", "Las variables de entorno y los prefijos de comando van en las opciones de lanzamiento de abajo.")
     m.insert("wine_settings", "Ajustes de Wine")
     m.insert("write_log", "Escribir un registro de Proton: active, guarde, inicie el juego una vez y vuelva aquí")
+    m.insert("github_mirror", "Espejo de GitHub")
+    m.insert("github_mirror_hint", "Opcional. Una dirección https que se antepone a las descargas de GitHub.")
+    m.insert("github_token", "Token de GitHub")
+    m.insert("github_token_hint", "Opcional. Aumenta el límite de la API de GitHub.")
+    m.insert("go_back", "Volver")
     m
 }
 
@@ -1783,7 +1813,7 @@ fn fr_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Résolution de sortie Gamescope")
     m.insert("gamescope_window", "Fenêtre Gamescope")
     m.insert("get_steam", "Obtenir Steam")
-    m.insert("github_limit", "GitHub n'accepte plus de requêtes pour le moment. Attendez jusqu'à une heure.")
+    m.insert("github_limit", "GitHub n'accepte plus de requêtes pour le moment. Attendez jusqu'à une heure ou ajoutez un jeton GitHub dans les Paramètres.")
     m.insert("guide", "Ouvrir le guide")
     m.insert("guide_hint", "Installer, choisir, jouer : un petit guide en images.")
     m.insert("hide_message", "Masquer ce message")
@@ -2069,6 +2099,11 @@ fn fr_catalog() -> Map<str, str> {
     m.insert("wine_hint", "Les variables d’environnement et préfixes de commande vont dans les options de lancement ci-dessous.")
     m.insert("wine_settings", "Réglages Wine")
     m.insert("write_log", "Écrire un journal Proton : activez, enregistrez, lancez le jeu une fois, puis revenez ici")
+    m.insert("github_mirror", "Miroir GitHub")
+    m.insert("github_mirror_hint", "Facultatif. Une adresse https placée avant les téléchargements GitHub.")
+    m.insert("github_token", "Jeton GitHub")
+    m.insert("github_token_hint", "Facultatif. Augmente la limite de l'API GitHub.")
+    m.insert("go_back", "Revenir")
     m
 }
 
@@ -2290,7 +2325,7 @@ fn it_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Risoluzione di uscita di Gamescope")
     m.insert("gamescope_window", "Finestra di Gamescope")
     m.insert("get_steam", "Ottieni Steam")
-    m.insert("github_limit", "Per ora GitHub non accetta altre richieste. Attendi fino a un'ora.")
+    m.insert("github_limit", "Per ora GitHub non accetta altre richieste. Attendi fino a un'ora o aggiungi un token di GitHub nelle Impostazioni.")
     m.insert("guide", "Apri la guida")
     m.insert("guide_hint", "Installa, scegli, gioca: una breve guida con immagini.")
     m.insert("hide_message", "Nascondi questo messaggio")
@@ -2576,6 +2611,11 @@ fn it_catalog() -> Map<str, str> {
     m.insert("wine_hint", "Le variabili d'ambiente e i prefissi di comando vanno nelle opzioni di avvio qui sotto.")
     m.insert("wine_settings", "Impostazioni Wine")
     m.insert("write_log", "Scrivi un log di Proton: attivi, salvi, avvii il gioco una volta, poi torni qui")
+    m.insert("github_mirror", "Mirror GitHub")
+    m.insert("github_mirror_hint", "Facoltativo. Un indirizzo https anteposto ai download da GitHub.")
+    m.insert("github_token", "Token di GitHub")
+    m.insert("github_token_hint", "Facoltativo. Aumenta il limite dell'API GitHub.")
+    m.insert("go_back", "Torna indietro")
     m
 }
 
@@ -2797,7 +2837,7 @@ fn ja_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Gamescope の出力解像度")
     m.insert("gamescope_window", "Gamescope のウィンドウ")
     m.insert("get_steam", "Steam を入手")
-    m.insert("github_limit", "GitHub へのリクエストが上限に達しました。最大1時間待つか。")
+    m.insert("github_limit", "GitHub へのリクエストが上限に達しました。最大1時間待つか、設定で GitHub トークンを追加してください。")
     m.insert("guide", "ガイドを開く")
     m.insert("guide_hint", "インストール、選択、プレイ: 画像つきの短いガイドです。")
     m.insert("hide_message", "このメッセージを隠す")
@@ -3083,6 +3123,11 @@ fn ja_catalog() -> Map<str, str> {
     m.insert("wine_hint", "環境変数とコマンドの接頭辞は下の起動オプションに入力します。")
     m.insert("wine_settings", "Wine の設定")
     m.insert("write_log", "Proton ログを書き出す：オンにして保存し、ゲームを一度起動してからここに戻ってください")
+    m.insert("github_mirror", "GitHub ミラー")
+    m.insert("github_mirror_hint", "任意。GitHub のダウンロード URL の前に付ける https アドレスです。")
+    m.insert("github_token", "GitHub トークン")
+    m.insert("github_token_hint", "任意。GitHub API の上限を上げます。")
+    m.insert("go_back", "戻す")
     m
 }
 
@@ -3304,7 +3349,7 @@ fn ru_catalog() -> Map<str, str> {
     m.insert("gamescope_output_resolution", "Выходное разрешение Gamescope")
     m.insert("gamescope_window", "Окно Gamescope")
     m.insert("get_steam", "Установить Steam")
-    m.insert("github_limit", "GitHub пока не принимает новые запросы. Подождите до часа.")
+    m.insert("github_limit", "GitHub пока не принимает новые запросы. Подождите до часа или добавьте токен GitHub в настройках.")
     m.insert("guide", "Открыть руководство")
     m.insert("guide_hint", "Установить, выбрать, играть: короткое руководство с картинками.")
     m.insert("hide_message", "Скрыть это сообщение")
@@ -3590,6 +3635,11 @@ fn ru_catalog() -> Map<str, str> {
     m.insert("wine_hint", "Переменные среды и префиксы команд задаются в параметрах запуска ниже.")
     m.insert("wine_settings", "Настройки Wine")
     m.insert("write_log", "Записать журнал Proton: включите, сохраните, запустите игру один раз и вернитесь сюда")
+    m.insert("github_mirror", "Зеркало GitHub")
+    m.insert("github_mirror_hint", "Необязательно. Адрес https, который ставится перед загрузками с GitHub.")
+    m.insert("github_token", "Токен GitHub")
+    m.insert("github_token_hint", "Необязательно. Повышает лимит GitHub API.")
+    m.insert("go_back", "Вернуть")
     m
 }
 

@@ -1,0 +1,68 @@
+namespace proton.core.lsfg
+
+const CONFIG: str = "version = 2\n\n[global]\nallow_fp16 = true # keep\n\n[[profile]]\nname = 'One'\nactive_in = 'one.exe'\ngpu = 'X'\nmultiplier = 3\nflow_scale = 1\npacing = 'none'\n"
+
+fn why(text: str, profile: Profile) -> str {
+    try { let _ = with_profile(text, profile)?; "" } catch { e => e.why }
+}
+
+fn two() -> Profile {
+    Profile { name: "Two \"2\"", programs: ["two.exe"], multiplier: 4, flow_scale: 0.75, performance: false }
+}
+
+test "profiles are read, changed and added" {
+    let one = profiles(CONFIG)?[0].clone()
+    assert one.programs == ["one.exe"] && one.multiplier == 3 && one.flow_scale == 1.0
+    one.multiplier = 4
+    one.flow_scale = 0.75
+    let text = with_profile(CONFIG, one)?
+    assert text.contains("# keep") && text.contains("gpu = 'X'") && text.contains("flow_scale = 0.75")
+    assert profiles(with_profile(text, two())?)? == [one.clone(), two()]
+    assert profiles(with_profile("", two())?)? == [two()]
+    assert why("version = 1\n", two()) == "only the settings of lsfg-vk 2 can be changed"
+    let named = two()
+    named.name = "a\nb"
+    assert why("", named) == "these profile settings are not valid"
+}
+
+test "a game has one choice" {
+    let named: Choice = .Profile("My game")
+    let text = choose("mangohud %command%", named)
+    assert choice(text) == named
+    let off = choose(text, .Off)
+    assert choice(off) == .Off && !off.contains(PROFILE)
+    assert choose(off, .Automatic) == "mangohud %command%"
+}
+
+test "an unknown layout is refused, and only the wanted keys change" {
+    assert why("version = 2\nprofile = [{ name = 'One' }]\n", two()) == "the lsfg-vk settings have an unknown layout"
+    assert why("version = 2\nprofile = 'x'\n", two()) == "the lsfg-vk settings have an unknown layout"
+    assert why("version = [", two()) != ""
+    let one = profiles(CONFIG)?[0].clone()
+    one.multiplier = 2
+    one.flow_scale = 0.3
+    one.performance = true
+    let text = with_profile(CONFIG, one)?
+    let kept = CONFIG.replace("multiplier = 3", "multiplier = 2").replace("flow_scale = 1", "flow_scale = 0.3")
+    assert text == "${kept}performance_mode = true\n"
+}
+
+test "a profile is stored in a new file, and the layer is found" {
+    provide { std.sys.MemFs } {
+        assert load("/home/u/.config/lsfg-vk/conf.toml")? == []
+        store("/home/u/.config/lsfg-vk/conf.toml", two())?
+        assert load("/home/u/.config/lsfg-vk/conf.toml")? == [two()]
+        assert !is_installed("steam", "/home/u") && !is_installed("steam-flatpak", "/home/u")
+        std.sys.Fs.make_dir_all("/etc/vulkan/implicit_layer.d")?
+        std.sys.write_text("/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK_x.json", "{}")?
+        assert is_installed("steam", "/home/u") && !is_installed("steam-flatpak", "/home/u")
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/runtime/org.freedesktop.Platform.VulkanLayer.lsfgvk")?
+        assert is_installed("lutris-flatpak", "/home/u")
+    }
+}
+
+test "names fit a profile" {
+    assert name_for("A\tgame\n") == "Agame"
+    assert name_for(" \n") == "Game"
+    assert name_for("é".repeat(100)).len() == 160
+}

@@ -1,0 +1,88 @@
+/// OptiScaler and lsfg-vk in the panel of a game.
+namespace proton.state
+
+fn editor_of(s: State, launcher_id: str, app_id: u64) -> Option<proton.editor.Editor> {
+    if shown(s, launcher_id, app_id) { s.editor.clone() } else { .None }
+}
+
+/// Reads again what the folder of the chosen program holds.
+fn read_program(mut s: State) {
+    if s.editor is .Some(e) && e.program is .Some(path) { s.outbox.push(.ReadProgram { program: path.clone() }) }
+}
+
+fn change_scaler(mut s: State, remove: bool) {
+    let e = (s.editor.clone()) ?? return
+    let program = e.program.clone() ?? return
+    if s.scaling is .Some(_) || (!remove && s.scaler is .None) { return }
+    let release: Option<proton.core.optiscaler.Release> = if remove { .None } else { s.scaler.clone() }
+    s.scaling = .Some((0, 0, false))
+    s.banner = ""
+    s.outbox.push(.ChangeScaler { launcher_id: e.launcher_id.clone(), app_id: e.app_id, folder: proton.core.paths.parent(program), dll: e.dll.clone(), release: release })
+}
+
+/// What Lutris holds for a DLL that the game's folder replaces.
+fn lutris_override(game: proton.core.models.Game, dll: str, on: bool) -> std.json.Value {
+    let old = proton.core.yaml.field(proton.core.yaml.field(game.settings, "wine"), "overrides")
+    let new = proton.core.yaml.put(old, dll, if on { std.json.Value.Str { value: "n,b" } } else { std.json.Value.Null })
+    if new is .Object { keys, .. } && keys.len() == 0 { .Null } else { new }
+}
+
+fn override_dll(mut s: State, launcher_id: str, app_id: u64, dll: str, on: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let launcher = owner(s, launcher_id) ?? return
+    for game in s.games.clone() {
+        if game.launcher_id != launcher_id || game.app_id != app_id { continue }
+        let changes: Vec<proton.core.changes.Change> = []
+        if launcher.kind == .Lutris {
+            // Lutris sets the variable from this, whatever the environment says.
+            changes.push(.Setting { app_id: app_id, section: "wine", key: "overrides", value: lutris_override(game, dll, on) })
+        } else {
+            if editor_of(s, launcher_id, app_id) is .Some(e) {
+                let shown_now = e.clone()
+                proton.editor.set_draft(mut shown_now, proton.core.options.override_dll(e.draft, dll, on))
+                s.editor = .Some(shown_now)
+            }
+            let options = proton.core.options.override_dll(game.launch_options.clone() ?? "", dll, on)
+            changes.push(.LaunchOptions { app_id: app_id, value: if options.is_empty() { .None } else { .Some(options) } })
+        }
+        let done = "OptiScaler: ${proton.i18n.t(s.lang, if on { "installed" } else { "uninstalled" })}"
+        change_all(mut s, edits_of(launcher, changes), done)
+        return
+    }
+}
+
+fn receive_scaler(mut s: State, report: proton.jobs.Report) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    match report {
+        .ProgramsFound { launcher_id, app_id, programs, program, receipt, dll } => {
+            let e = editor_of(s, launcher_id, app_id) ?? return
+            e.programs = .Some(programs.clone())
+            e.program = program.clone()
+            e.receipt = receipt.clone()
+            e.dll = dll.clone()
+            s.editor = .Some(e)
+        }
+        .ProgramRead { program, receipt, dll } => {
+            let e = (s.editor.clone()) ?? return
+            if e.program != Option<str>.Some(program.clone()) { return }
+            e.receipt = receipt.clone()
+            e.dll = dll.clone()
+            s.editor = .Some(e)
+        }
+        .ScalerLatest { release, why } => {
+            if !why.is_empty() { fail_with(mut s, "optiscaler_failed", why) }
+            s.scaler = release.clone()
+        }
+        .ScalerChanged { launcher_id, app_id, dll, on, why } => {
+            s.scaling = .None
+            if why.is_empty() { override_dll(mut s, launcher_id, app_id, dll, on) } else { fail_with(mut s, "optiscaler_failed", why) }
+            read_program(mut s)
+        }
+        .FramesRead { launcher_id, app_id, profiles, installed, chosen } => {
+            let e = editor_of(s, launcher_id, app_id) ?? return
+            e.profiles = profiles.clone()
+            e.has_layer = installed
+            if chosen is .Some(name) { proton.editor.set_draft(mut e, proton.core.lsfg.choose(e.draft, .Profile(name.clone()))) }
+            s.editor = .Some(e)
+        }
+        _ => {}
+    }
+}

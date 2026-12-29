@@ -72,3 +72,13 @@ pub fn in_use(prefix: str) -> bool needs { std.sys.Fs } {
     }
     false
 }
+
+priv fn is_game(command: Vec<str>) -> bool {
+    command.len() > 1 && command[0].ends_with("/reaper") && command[1] == "SteamLaunch"
+}
+
+/// True while Steam runs a game, which would close with it.
+pub fn game_running() -> bool needs { std.sys.Fs } {
+    for process in list() { if is_game(words("$process/cmdline")) { return true } }
+    false
+}

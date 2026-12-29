@@ -45,7 +45,8 @@ test "steam reads both libraries and per-game tools" {
         std.sys.Env.Test.set("PATH", "/work/bin")
         setup_steam()?
         let found = detect_launchers("/home/u", [], "", "", fake_programs())
-        let games = steam_games(found[0])
+        let unread: Vec<str> = []
+        let games = steam_games(found[0], mut unread)
         assert games.len() == 2
         assert games[0].name == "Dota 2"
         assert games[0].app_id == 570

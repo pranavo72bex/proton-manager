@@ -1,0 +1,336 @@
+/// What worked for other players: the public reports of ProtonDB, counted per game.
+/// ProtonDB has no address for the reports of one game, but it publishes all of them as one archive.
+namespace proton.core.community
+
+/// Where the archives are, unless the user states another place.
+pub const PROJECT: str = "https://github.com/bdefore/protondb-data"
+/// Older reports are about versions of Proton that nobody uses now: 3 years.
+const RECENT: u64 = 94608000
+/// How many launch options and versions of a game are kept.
+const TOP: u64 = 5
+/// One player can be wrong, or joke.
+const LEAST: u32 = 2
+/// The archive had 0.5 GB of text in 2026.
+const LARGEST: u64 = 8000000000
+
+/// The kinds of Proton that a report can name and this app can suggest.
+const KINDS: [(str, str); 3] = [("official", "Proton"), ("experimental", "Proton Experimental"), ("ge", "GE-Proton")]
+
+pub struct Reports {
+    /// For each of `KINDS`, the players for whom the game worked and all players.
+    pub kinds: Vec<(u32, u32)>
+    /// Launch options of players for whom the game worked, with their number; the most used first.
+    pub options: Vec<(str, u32)>
+    /// The same for versions of Proton from the community.
+    pub versions: Vec<(str, u32)>
+}
+
+/// The archive that was counted, with the reports of one game.
+pub struct Community {
+    /// The name of the archive, which has its date.
+    pub source: str
+    /// The place it came from; empty for the usual one.
+    pub from: str
+    pub app_id: u64
+    pub game: Option<Reports>
+}
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+/// The kind of Proton that worked most often. Valve's own wins unless another is clearly better.
+pub fn best(r: Reports) -> Option<(str, u32, u32)> {
+    let out: Option<(str, u32, u32)> = .None
+    let top: u32 = 0
+    for nth in 0..std.num.min(r.kinds.len(), 3) {
+        let (yes, all) = r.kinds[nth]
+        if all < 5 || yes * 2 <= all { continue }
+        let share = yes * 100 / all
+        if out is .None || share >= top + 10 {
+            out = .Some((KINDS[nth].1.clone(), yes, all))
+            top = share
+        }
+    }
+    out
+}
+
+/// The date in the archive's name, such as "sep 1 2026".
+pub fn date(source: str) -> str {
+    let start = source.strip_prefix("reports_") ?? source
+    let words = (start.strip_suffix(".tar.gz") ?? start).replace("_", " ")
+    let bytes = std.bytes.of_str(words)
+    for at in 0..bytes.len() {
+        if bytes[at] >= 48 && bytes[at] <= 57 { return "${words[..at]} ${words[at..]}" }
+    }
+    words
+}
+
+fn cache_file(cache: str) -> str { "$cache/community.json" }
+
+/// The counts of the last download for one game.
+pub fn saved(cache: str, app_id: u64) -> Option<Community> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(cache_file(cache)) ?? return .None
+    read(text, app_id)
+}
+
+fn pairs(value: std.json.Value, key: str) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = []
+    let list = value.get(key) ?? return out
+    if list is .List { items } {
+        for one in items.view_of() {
+            if one is .List { items: pair } && pair.len() == 2 {
+                let word = pair[0].as_str() ?? continue
+                out.push((word.clone(), (pair[1].as_u64() ?? 0).to_u32()))
+            }
+        }
+    }
+    out
+}
+
+/// An older version of the app may have saved options that are refused now.
+fn read(text: str, app_id: u64) -> Option<Community> {
+    let all = try { std.json.Value.parse(text)? } catch { _ => return .None }
+    let source = all.get("source") ?? return .None
+    let games = all.get("games") ?? return .None
+    let from = all.get("from") ?? std.json.Value.Null
+    let out = Community { source: (source.as_str() ?? return .None).clone(), from: (from.as_str() ?? "").clone(), app_id: app_id, game: .None }
+    let game = games.get("$app_id") ?? return .Some(out)
+    let kinds: Vec<(u32, u32)> = []
+    let counts = game.get("kinds") ?? std.json.Value.Null
+    for (kind, _) in KINDS {
+        let count: (u32, u32) = (0, 0)
+        let pair = counts.get(kind) ?? std.json.Value.Null
+        if pair is .List { items } && items.len() == 2 { count = ((items[0].as_u64() ?? 0).to_u32(), (items[1].as_u64() ?? 0).to_u32()) }
+        kinds.push(count)
+    }
+    let options = pairs(game, "options")
+    options.retain({ one => usable(one.0) is .Some(_) })
+    out.game = .Some(Reports { kinds: kinds, options: options, versions: pairs(game, "versions") })
+    .Some(out)
+}
+
+/// Where to look for archives.
+@derive(std.Eq)
+enum Place {
+    /// A GitHub project with a `reports` folder, as `owner/name`.
+    Project(str)
+    Archive(str)
+}
+
+fn place(from: str) -> Place fails { proton.core.archive.Failure } {
+    let at = if from.is_empty() { PROJECT.clone() } else { from.clone() }
+    while at.ends_with("/") { at = at[..at.len() - 1].clone() }
+    if at.starts_with("https://") && at.ends_with(".tar.gz") { return .Archive(at) }
+    if at.starts_with("https://github.com/") {
+        let project = at[19..].clone()
+        let parts = project.split("/")
+        if parts.len() == 2 && proton.core.paths.is_component(parts[0]) && proton.core.paths.is_component(parts[1]) { return .Project(project.clone()) }
+    }
+    fail failure("$at: not a GitHub project or an https address of a .tar.gz file")
+}
+
+/// The newest archive of a project's list of files.
+fn newest(names: Vec<str>) -> Option<str> {
+    let out: Option<str> = .None
+    let top: i64 = 0
+    for name in names {
+        if !name.ends_with(".tar.gz") { continue }
+        let key = proton.core.versions.report_date_key(name)
+        if key > top { top = key; out = .Some(name.clone()) }
+    }
+    out
+}
+
+/// Downloads the newest archive at `from`, unless `old` was made from it, and counts its reports.
+/// Gives false when there is nothing newer.
+pub fn fetch(from: str, old: str, cache: str, net: proton.core.download.Net, progress: proton.core.download.Progress) -> bool needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    let url = ""
+    let name = ""
+    match place(from)? {
+        // Its content can change under the same name, so it is always read again.
+        .Archive(found) => { url = found.clone(); name = proton.core.paths.basename(found) }
+        .Project(project) => {
+            let text = proton.core.feeds.small_file("https://api.github.com/repos/$project/contents/reports", net)?
+            let names: Vec<str> = []
+            let list = try { std.json.Value.parse(text)? } catch { _ => fail failure("the list of archives is not valid") }
+            if list is .List { items } {
+                for one in items.view_of() {
+                    let word = one.get("name") ?? continue
+                    names.push((word.as_str() ?? continue).clone())
+                }
+            }
+            name = newest(names) ?? fail failure("ProtonDB has no archive of reports")
+            if old == name { return false }
+            url = "https://github.com/$project/raw/HEAD/reports/$name"
+        }
+    }
+    let part = proton.core.download.part_path(cache, url)
+    try { std.sys.Fs.make_dir_all(proton.core.paths.parent(part))? } catch { e => fail proton.core.archive.io_failure(e) }
+    try {
+        std.sys.Fs.with_lock<()>(part, .ExclusiveNonBlocking, { =>
+            proton.core.download.fetch(part, url, .None, net, progress)?
+            let time = proton.core.compat.now()
+            let counter = Counter { since: if time > RECENT { time - RECENT } else { 0 } }
+            proton.core.archive.read_member<proton.core.archive.Failure>(part, ".json", { => !proton.core.download.is_cancelled(progress) }, { chunk => feed(mut counter, chunk)? })?
+            finish(counter)?
+            proton.core.compat.write(cache, cache_file(cache), written(counter.games, name, from))?
+            proton.core.download.forget(part)
+        })?
+    } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        std.sys.IoError { kind, path } => fail if kind == .WouldBlock { failure("this archive is already being downloaded") } else { proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
+    }
+    true
+}
+
+struct Count {
+    kinds: [(u32, u32); 3]
+    options: Map<str, u32>
+    versions: Map<str, u32>
+}
+
+/// Counts the reports one by one, because the whole text does not fit in the memory of small computers.
+struct Counter {
+    since: u64
+    games: Map<u64, Count> = Map.new()
+    /// The start of a report that goes on in the next piece of text.
+    kept: Vec<u8> = []
+    depth: u64 = 0
+    in_text: bool = false
+    escaped: bool = false
+    begun: bool = false
+    ended: bool = false
+    read: u64 = 0
+}
+
+fn broken() -> proton.core.archive.Failure { failure("the reports of ProtonDB are damaged") }
+
+/// Takes the next piece of a JSON list, cut anywhere.
+fn feed(mut c: Counter, chunk: [u8]) fails { proton.core.archive.Failure } {
+    c.read += chunk.len()
+    if c.read > LARGEST { fail failure("the reports of ProtonDB are too large") }
+    let start: u64 = 0
+    for at in 0..chunk.len() {
+        let byte = chunk[at]
+        if c.in_text {
+            if c.escaped { c.escaped = false } else if byte == 92 { c.escaped = true } else if byte == 34 { c.in_text = false }
+            continue
+        }
+        if byte == 34 {
+            if c.depth == 0 { fail broken() }
+            c.in_text = true
+        } else if byte == 91 || byte == 123 {
+            if !c.begun {
+                if byte != 91 { fail broken() }
+                c.begun = true
+                continue
+            }
+            if c.ended { fail broken() }
+            if c.depth == 0 { start = at }
+            c.depth += 1
+        } else if byte == 93 || byte == 125 {
+            if c.depth == 0 {
+                if !c.begun || c.ended || byte != 93 { fail broken() }
+                c.ended = true
+                continue
+            }
+            c.depth -= 1
+            if c.depth == 0 {
+                for one in chunk[start..at + 1] { c.kept.push(one) }
+                let report = try { std.json.Value.parse(std.text.from_utf8(c.kept)?)? } catch { _ => fail broken() }
+                c.kept.clear()
+                add(mut c.games, report, c.since)
+            }
+        }
+    }
+    if c.depth > 0 { for one in chunk[start..] { c.kept.push(one) } }
+}
+
+fn finish(c: Counter) fails { proton.core.archive.Failure } { if !c.ended { fail broken() } }
+
+fn one_more(mut counts: Map<str, u32>, move word: str) {
+    let had = counts.get_cloned(word) ?? 0
+    counts.insert(word, had + 1)
+}
+
+// Values are read loosely: one odd report must not lose all others.
+fn add(mut games: Map<u64, Count>, report: std.json.Value, since: u64) {
+    let time = report.get("timestamp") ?? return
+    if (time.as_u64() ?? return) < since { return }
+    let app = report.get("app") ?? return
+    let steam = app.get("steam") ?? return
+    let id = steam.get("appId") ?? return
+    let number: Option<u64> = try { std.num.parse_u64(id.as_str() ?? "")? }
+    let app_id = number ?? return
+    let answers = report.get("responses") ?? return
+    let said = answers.get("verdict") ?? return
+    let verdict = said.as_str() ?? return
+    if verdict != "yes" && verdict != "no" { return }
+    let worked = verdict == "yes"
+    let variant = answers.get("variant") ?? std.json.Value.Null
+    let options = answers.get("launchOptions") ?? std.json.Value.Null
+    let version = answers.get("customProtonVersion") ?? std.json.Value.Null
+    // The update runs only for a game that is there already.
+    if games.get_view(app_id) is .None { games.insert(app_id, Count { kinds: [(0, 0), (0, 0), (0, 0)], options: Map.new(), versions: Map.new() }) }
+    let _ = games.update_or_insert(app_id, { => Count { kinds: [(0, 0), (0, 0), (0, 0)], options: Map.new(), versions: Map.new() } }, { mut game =>
+        for nth in 0..3 {
+            if variant.as_str() is .Some(kind) && kind == KINDS[nth].0 {
+                let (yes, all) = game.kinds[nth]
+                game.kinds[nth] = (if worked { yes + 1 } else { yes }, all + 1)
+            }
+        }
+        if worked {
+            if options.as_str() is .Some(text) && usable(text) is .Some(clean) { one_more(mut game.options, clean.clone()) }
+            if version.as_str() is .Some(text) && is_version(text.trim()) { one_more(mut game.versions, text.trim().clone()) }
+        }
+    })
+}
+
+fn top_of(counts: Map<str, u32>) -> Vec<(str, u32)> {
+    let list: Vec<(str, u32)> = []
+    for word in counts.keys() {
+        let count = counts.get_cloned(word) ?? 0
+        if count >= LEAST { list.push((word.clone(), count)) }
+    }
+    list.sort_by_key({ one => (std.u32.MAX - one.1, one.0.clone()) })
+    list.truncate(TOP)
+    list
+}
+
+fn list_text(list: Vec<(str, u32)>) -> str {
+    let out: Vec<str> = []
+    for (word, count) in list { out.push("[${std.json.encode(word)},$count]") }
+    "[${std.text.join(out, ",")}]"
+}
+
+fn written(games: Map<u64, Count>, source: str, from: str) -> str {
+    let out: Vec<str> = []
+    for id in games.keys() {
+        let game = games.get_view(id) ?? continue
+        let kinds: Vec<str> = []
+        for nth in 0..3 {
+            let (yes, all) = game.kinds[nth]
+            if all > 0 { kinds.push("\"${KINDS[nth].0}\":[$yes,$all]") }
+        }
+        out.push("\"$id\":{\"kinds\":{${std.text.join(kinds, ",")}},\"options\":${list_text(top_of(game.options))},\"versions\":${list_text(top_of(game.versions))}}")
+    }
+    "{\"source\":${std.json.encode(source)},\"from\":${std.json.encode(from)},\"games\":{${std.text.join(out, ",")}}}"
+}
+
+fn is_version(text: str) -> bool {
+    if text.is_empty() || text.len() > 60 { return false }
+    for b in std.bytes.of_str(text) {
+        let known = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 43 || b == 32
+        if !known { return false }
+    }
+    true
+}
+
+/// The launch options of a stranger. Steam gives them to a shell, so a text that could
+/// start another command, or that runs an unknown program before the game, is left out.
+fn usable(text: str) -> Option<str> {
+    let clean = std.text.join(text.split_whitespace(), " ")
+    if clean.is_empty() || clean.len() > 200 || clean == "%command%" { return .None }
+    for b in std.bytes.of_str(clean) { if b < 32 || b > 126 { return .None } }
+    for bad in [";", "&", "|", "`", "$", "<", ">", "(", ")", "\\", "#"] { if clean.contains(bad) { return .None } }
+    if proton.core.options.is_known(clean) { .Some(clean) } else { .None }
+}

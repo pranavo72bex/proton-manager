@@ -1,0 +1,144 @@
+/// How well games run for other people: ratings of ProtonDB and the anti-cheat list
+/// of Are We Anti-Cheat Yet. Only used when the user turns it on, because the ratings
+/// are asked for one game at a time.
+namespace proton.core.compat
+
+const ANTI_CHEAT: str = "https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/master/games.json"
+const KEEP: u64 = 604800
+
+@derive(std.Eq)
+pub enum AntiCheat {
+    Works
+    Blocked
+    Planned
+}
+
+/// The rating of a game and when it was asked for; nothing when it has no reports.
+pub struct Rating { pub app_id: u64, pub tier: Option<str>, pub time: u64 }
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+pub fn anti_cheat(text: str) -> Vec<(u64, AntiCheat)> fails { proton.core.archive.Failure } {
+    let list = try { std.json.Value.parse(text)? } catch { _ => fail failure("the anti-cheat list is not valid") }
+    let .List { items } = list else { fail failure("the anti-cheat list is not valid") }
+    let out: Vec<(u64, AntiCheat)> = []
+    for game in items.view_of() {
+        let stores = game.get("storeIds") ?? continue
+        let id = stores.get("steam") ?? continue
+        let number: Option<u64> = if id.as_str() is .Some(word) { try { .Some(std.num.parse_u64(word)?) } catch { _ => .None } } else { id.as_u64() }
+        let app_id = number ?? continue
+        let status = game.get("status") ?? continue
+        match status.as_str() ?? "" {
+            "Supported" | "Running" => out.push((app_id, .Works))
+            "Broken" | "Denied" => out.push((app_id, .Blocked))
+            "Planned" => out.push((app_id, .Planned))
+            _ => ()
+        }
+    }
+    out
+}
+
+/// The whole list, so nobody learns which games are installed.
+pub fn read_anti_cheat(cache: str, net: proton.core.download.Net) -> Vec<(u64, AntiCheat)> needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
+    let path = "$cache/anti-cheat.json"
+    let stat: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(path)?) } catch { _ => .None }
+    if stat is .Some(stat) {
+        let age = std.sys.Clock.wall().ns - stat.modified.ns
+        if age >= 0 && age < KEEP.to_i64() * 1000000000 {
+            let kept: Option<Vec<(u64, AntiCheat)>> = try { .Some(anti_cheat(std.sys.Fs.read_text(path)?)?) } catch { _ => .None }
+            if kept is .Some(list) { return list.clone() }
+        }
+    }
+    let text = proton.core.feeds.small_file(ANTI_CHEAT, net)?
+    let list = anti_cheat(text)?
+    write(cache, path, text)?
+    list
+}
+
+pub fn write(cache: str, path: str, text: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    try {
+        std.sys.Fs.make_dir_all(cache)?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    } catch { e => fail failure("$path: $e") }
+}
+
+pub fn now() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1000000000).to_u64() }
+
+pub fn saved_ratings(cache: str) -> Vec<Rating> needs { std.sys.Fs } {
+    let out: Vec<Rating> = []
+    let saved = try { std.json.Value.parse(std.sys.Fs.read_text("$cache/protondb.json")?)? } catch { _ => return out }
+    if saved is .Object { keys, values } {
+        for idx in 0..keys.len() {
+            let app_id = (try { std.num.parse_u64(keys[idx])? } catch { _ => continue })
+            let .List { items } = values[idx].clone() else { continue }
+            if items.len() != 2 { continue }
+            let tier: Option<str> = if items[0].as_str() is .Some(word) { .Some(word.clone()) } else { .None }
+            out.push(Rating { app_id: app_id, tier: tier, time: items[1].as_u64() ?? 0 })
+        }
+    }
+    out
+}
+
+pub fn save_ratings(cache: str, ratings: Vec<Rating>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let rows: Vec<str> = []
+    for one in ratings {
+        let tier = if one.tier is .Some(word) { std.json.encode(word) } else { "null" }
+        rows.push("\"${one.app_id}\":[$tier,${one.time}]")
+    }
+    write(cache, "$cache/protondb.json", "{${std.text.join(rows, ",")}}")?
+}
+
+/// Puts new ratings in the place of the old ones.
+pub fn merge(old: Vec<Rating>, new: Vec<Rating>) -> Vec<Rating> {
+    let out: Vec<Rating> = []
+    for one in old { if rating_of(new, one.app_id) is .None { out.push(one.clone()) } }
+    for one in new { out.push(one.clone()) }
+    out
+}
+
+pub fn rating_of(ratings: Vec<Rating>, app_id: u64) -> Option<Rating> {
+    for one in ratings { if one.app_id == app_id { return .Some(one.clone()) } }
+    .None
+}
+
+/// The games whose rating is missing or old.
+pub fn unrated(ratings: Vec<Rating>, games: Vec<u64>) -> Vec<u64> needs { std.sys.Clock } {
+    let time = now()
+    let out: Vec<u64> = []
+    for id in games {
+        if rating_of(ratings, id) is .Some(one) { if time <= one.time || time - one.time <= KEEP { continue } }
+        out.push(id)
+    }
+    out
+}
+
+pub fn tier(text: str) -> Option<str> fails { proton.core.archive.Failure } {
+    let summary = try { std.json.Value.parse(text)? } catch { _ => fail failure("the rating is not valid") }
+    let found = summary.get("tier") ?? return .None
+    let word = found.as_str() ?? return .None
+    if rating_name(word) is .Some(_) { .Some(word.clone()) } else { .None }
+}
+
+pub fn rate(games: Vec<u64>, net: proton.core.download.Net) -> Vec<Rating> needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
+    let out: Vec<Rating> = []
+    for id in games {
+        let text = try { proton.core.feeds.small_file("https://www.protondb.com/api/v1/reports/summaries/$id.json", net)? } catch {
+            e => if e.why.ends_with("status 404") { "{}" } else { fail failure(e.why) }
+        }
+        out.push(Rating { app_id: id, tier: tier(text)?, time: now() })
+    }
+    out
+}
+
+/// The name of a rating on ProtonDB; it is the same in every language.
+pub fn rating_name(tier: str) -> Option<str> {
+    match tier {
+        "native" => .Some("Native")
+        "platinum" => .Some("Platinum")
+        "gold" => .Some("Gold")
+        "silver" => .Some("Silver")
+        "bronze" => .Some("Bronze")
+        "borked" => .Some("Borked")
+        _ => .None
+    }
+}

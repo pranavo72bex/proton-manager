@@ -1,0 +1,27 @@
+namespace proton.core.valve
+
+/// The versions that Steam installs itself, with their app ids.
+pub const TOOLS: [(str, u64); 14] = [
+    ("Proton Experimental", 1493710), ("Proton Hotfix", 2180100), ("Proton 11.0", 4628710), ("Proton 10.0", 3658110),
+    ("Proton 9.0", 2805730), ("Proton 8.0", 2348590), ("Proton 7.0", 1887720), ("Proton 6.3", 1580130), ("Proton 5.13", 1420170),
+    ("Proton 5.0", 1245040), ("Proton 4.11", 1113280), ("Proton 4.2", 1054830), ("Proton 3.16", 961940), ("Proton 3.7", 858280),
+]
+
+/// The name Steam stores for one of its tools. It drops the dot, and a zero after it: `proton_9`, `proton_63`.
+pub fn mapping_name(name: str) -> str {
+    let low = name.lower()
+    if low.ends_with(".0") { low = low[..low.len() - 2].clone() }
+    low.replace(".", "").replace(" ", "_")
+}
+
+/// What to call a tool that a game uses.
+pub fn label(tool: str) -> str {
+    for (name, _) in TOOLS { if mapping_name(name) == tool { return name.clone() } }
+    tool.clone()
+}
+
+/// Bit 4 of Steam's StateFlags: fully installed; an update may still be pending.
+pub fn is_installed(manifest: str) -> bool {
+    let flags = proton.core.vdf.values(manifest, "StateFlags")
+    !flags.is_empty() && (std.num.parse_u64(flags[0]) ?? 0) & 4 != 0
+}

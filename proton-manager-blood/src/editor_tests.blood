@@ -1,0 +1,95 @@
+namespace proton.editor
+
+fn game(id: u64, options: Option<str>) -> proton.core.models.Game {
+    proton.core.models.Game { app_id: id, name: "Game", launcher_id: "steam-0", runner: .Some("GE-Proton9-1"), folder: "/g", prefix: "/p", launch_options: options.clone() }
+}
+
+test "an untouched panel saves nothing and an edit saves the options" {
+    provide { std.sys.MemFs } {
+        let one = game(1, .Some(" mangohud %command% -novid "))
+        let e = open(one)
+        assert e.before == "mangohud"
+        assert e.after == "-novid"
+        assert changes(e, [one.clone()], false).is_empty()
+        write_custom(mut e, "mangohud", "")
+        let all = changes(e, [one.clone()], false)
+        assert all.len() == 1
+        if all[0] is .LaunchOptions { app_id, value } {
+            assert app_id == 1
+            assert value == .Some("mangohud %command%")
+        } else { assert false }
+        set_draft(mut e, "  ")
+        let gone = changes(e, [one.clone()], false)
+        if gone[0] is .LaunchOptions { value, .. } { assert value is .None } else { assert false }
+    }
+}
+
+test "an untouched panel keeps options that differ between games" {
+    provide { std.sys.MemFs } {
+        let games: Vec<proton.core.models.Game> = [game(1, .Some("A=1 %command%")), game(2, .None)]
+        let e = open_bulk("steam-0", games)
+        assert e.draft == ""
+        assert !can_save(e, games)
+        assert changes(e, games, false).is_empty()
+        set_draft(mut e, "A=1 %command%")
+        assert changes(e, games, false).len() == 1
+        let same: Vec<proton.core.models.Game> = [game(1, .Some("A=1 %command%")), game(2, .Some("A=1 %command%"))]
+        assert open_bulk("steam-0", same).draft == "A=1 %command%"
+    }
+}
+
+test "a recommended version is only for games that run in Proton" {
+    provide { std.sys.MemFs } {
+        let native = game(1, .None)
+        native.runner = .Some("steamlinuxruntime_sniper")
+        let fixed = game(2, .None)
+        fixed.fixed_tool = true
+        let games: Vec<proton.core.models.Game> = [native, fixed, game(3, .None)]
+        let e = open_bulk("steam-0", games)
+        let tool = recommend(mut e, proton.core.system.default_system(), ["GE-Proton10-1", "GE-Proton9-1"], games)
+        assert tool == .Some("GE-Proton10-1")
+        let ids: Vec<u64> = []
+        for change in changes(e, games, false) { if change is .Tool { app_id, .. } { ids.push(app_id) } }
+        assert ids.len() == 1
+        assert ids[0] == 3
+    }
+}
+
+test "Lutris settings are saved one by one and an empty field removes its key" {
+    provide { std.sys.MemFs } {
+        let one = game(1, .None)
+        one.settings = std.json.Value.parse("{\"wine\":{\"dxvk\":true},\"system\":{\"gamescope_flags\":\"-f\"}}") catch { _ => std.json.Value.Null }
+        let e = open(one)
+        assert e.texts[3] == "-f"
+        assert changes(e, [one.clone()], true).is_empty()
+        e.texts[3] = " "
+        put_setting(mut e, "wine", "dxvk", .Bool { value: false })
+        let all = changes(e, [one.clone()], true)
+        assert all.len() == 2
+        for change in all {
+            if change is .Setting { key, value, .. } {
+                assert if key == "dxvk" { value.encode() == "false" } else { key == "gamescope_flags" && value.is_null() }
+            } else { assert false }
+        }
+    }
+}
+
+test "a field that cannot be used leaves the draft" {
+    let e = open(game(1, .Some("gamescope -- %command%")))
+    write_field(mut e, 2, "60")
+    assert e.draft.contains("--nested-refresh 60") || e.draft.contains("-r 60")
+    let draft = e.draft.clone()
+    write_field(mut e, 2, "fast")
+    assert e.draft == draft
+    assert e.fields[2] == "fast"
+    assert field_unused(e, 2)
+}
+
+test "pages follow the launcher" {
+    let e = open(game(1, .None))
+    assert pages(e, .Steam, false).contains(.ProtonDb)
+    assert !pages(e, .Steam, true).contains(.ProtonDb)
+    assert !pages(e, .Lutris, false).contains(.Screen)
+    assert pages(e, .Lutris, false).contains(.Wine)
+    assert pages(open_bulk("steam-0", []), .Steam, false).len() == 2
+}

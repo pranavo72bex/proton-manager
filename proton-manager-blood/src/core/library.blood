@@ -1,5 +1,7 @@
 namespace proton.core.library
 
+const LIMIT: u64 = 16777216
+
 pub fn number(key: str) -> u64 {
     let hasher = std.crypto.Sha256.new()
     hasher.update(std.bytes.of_str(key))
@@ -76,6 +78,23 @@ priv fn parse_json(text: str) -> Option<std.json.Value> {
     .Some(value)
 }
 
+/// The text of a settings file, or `None` with a line in `problems` when it is there and cannot be used.
+priv fn text_of_file(path: str, mut problems: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    let stat = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return proton.core.scan.text_or_note(path, mut problems) }
+    if stat.kind != .File || stat.len > LIMIT {
+        proton.core.scan.note(path, "not a settings file: $path", mut problems)
+        return .None
+    }
+    proton.core.scan.text_or_note(path, mut problems)
+}
+
+priv fn json_of_file(path: str, mut problems: Vec<str>) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let text = text_of_file(path, mut problems) ?? return .None
+    let value = parse_json(text)
+    if value is .None { proton.core.scan.note(path, "not valid JSON", mut problems) }
+    value
+}
+
 priv fn jfield(v: std.json.Value, key: str) -> Option<std.json.Value> {
     let got = try { std.json.Value.get(v, key)? } catch { std.NotFound { .. } => return .None }
     .Some(got)
@@ -124,8 +143,7 @@ priv fn sort_games(move out: Vec<proton.core.models.Game>) -> Vec<proton.core.mo
 
 // --- Heroic ---
 
-priv fn heroic_items(text: str) -> Option<Vec<std.json.Value>> {
-    let value = parse_json(text) ?? return .None
+priv fn heroic_items(value: std.json.Value) -> Option<Vec<std.json.Value>> {
     let out: Vec<std.json.Value> = []
     if value.is_array() {
         for item in as_items(value) { out.push(item.clone()) }
@@ -160,10 +178,7 @@ priv fn heroic_items(text: str) -> Option<Vec<std.json.Value>> {
     .Some(out)
 }
 
-priv fn heroic_cache_title(root: str, store_name: str, id: str) -> Option<str> needs { std.sys.Fs } {
-    let path = proton.core.paths.join(root, "store_cache/${store_name}_library.json")
-    let text = read_opt(path) ?? return .None
-    let value = parse_json(text) ?? return .None
+priv fn heroic_cache_title(value: std.json.Value, id: str) -> Option<str> {
     let games = jfield(value, "games") ?? return .None
     for game in as_items(games) {
         if field_text(game, "app_name") is .Some(app_name) {
@@ -209,13 +224,10 @@ priv fn heroic_platform(entry: std.json.Value) -> str {
 }
 
 /// Installed games of Heroic, across its Legendary, GOG, Nile and sideload stores.
-pub fn heroic_games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+pub fn heroic_games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Game> = []
     let root = launcher.root.clone()
-    let config_value = match read_opt(proton.core.paths.join(root.clone(), "config.json")) {
-        .Some(text) => parse_json(text) ?? .Null
-        .None => std.json.Value.Null
-    }
+    let config_value = json_of_file(proton.core.paths.join(root.clone(), "config.json"), mut problems) ?? std.json.Value.Null
     let defaults: Option<std.json.Value> = match jfield(config_value, "defaultSettings") {
         .Some(v) => if v.is_null() { .None } else { .Some(v) }
         .None => .None
@@ -231,8 +243,9 @@ pub fn heroic_games(launcher: proton.core.models.Launcher, home: str) -> Vec<pro
         let rel_path = store.1
         let id_key = store.2
         let path = proton.core.paths.join(root.clone(), rel_path)
-        let text = read_opt(path) ?? continue
-        let entries = heroic_items(text) ?? continue
+        let list = json_of_file(path, mut problems) ?? continue
+        let cache = json_of_file(proton.core.paths.join(root.clone(), "store_cache/${store_name}_library.json"), mut problems) ?? std.json.Value.Null
+        let entries = heroic_items(list) ?? continue
         for entry in entries.view_of() {
             if field_bool(entry.clone(), "is_dlc") == .Some(true) { continue }
             if field_bool(entry.clone(), "is_installed") == .Some(false) { continue }
@@ -254,17 +267,14 @@ pub fn heroic_games(launcher: proton.core.models.Launcher, home: str) -> Vec<pro
             let place = folder_value(place_raw, home)
             let name = match field_text(entry.clone(), "title") {
                 .Some(t) => t
-                .None => match heroic_cache_title(root.clone(), store_name, id.clone()) {
+                .None => match heroic_cache_title(cache, id.clone()) {
                     .Some(t) => t
                     .None => if place.is_empty() { "" } else { proton.core.paths.basename(place.clone()) }
                 }
             }
             let settings_path = proton.core.paths.join(root.clone(), "GamesConfig/${id}.json")
-            let settings_game: Option<std.json.Value> = match read_opt(settings_path) {
-                .Some(stext) => match parse_json(stext) {
-                    .Some(root_value) => jfield(root_value, id.clone())
-                    .None => .None
-                }
+            let settings_game: Option<std.json.Value> = match json_of_file(settings_path, mut problems) {
+                .Some(root_value) => jfield(root_value, id.clone())
                 .None => .None
             }
             let platform = heroic_platform(entry.clone())
@@ -454,12 +464,9 @@ priv fn windows_path(prefix: str, raw: str) -> str {
     proton.core.paths.join(proton.core.paths.join(prefix, "drive_c"), clean)
 }
 
-pub fn bottles_games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+pub fn bottles_games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Game> = []
-    let data_text = match read_opt(proton.core.paths.join(launcher.root.clone(), "data.yml")) {
-        .Some(t) => t
-        .None => ""
-    }
+    let data_text = text_of_file(proton.core.paths.join(launcher.root.clone(), "data.yml"), mut problems) ?? ""
     let custom_raw = yaml_scalar(data_text, "custom_bottles_path")
     let dir = if !custom_raw.is_empty() {
         let candidate = folder_value(custom_raw, home)
@@ -470,7 +477,10 @@ pub fn bottles_games(launcher: proton.core.models.Launcher, home: str) -> Vec<pr
     for entry in list_opt(dir.clone()) {
         let prefix = proton.core.paths.join(dir.clone(), entry.name.clone())
         if !is_dir(prefix.clone()) { continue }
-        let yaml = read_opt(proton.core.paths.join(prefix.clone(), "bottle.yml")) ?? continue
+        let yaml = text_of_file(proton.core.paths.join(prefix.clone(), "bottle.yml"), mut problems) ?? continue
+        try { let _ = proton.core.yaml.parse(yaml)? } catch {
+            proton.core.archive.Failure { why } => { proton.core.scan.note(proton.core.paths.join(prefix, "bottle.yml"), why, mut problems); continue }
+        }
         let bottle = parse_bottle(yaml)
         let bottle_name = if bottle.name.is_empty() { proton.core.paths.basename(prefix.clone()) } else { bottle.name.clone() }
         for program in bottle.programs.view_of() {
@@ -517,10 +527,9 @@ pub fn bottles_games(launcher: proton.core.models.Launcher, home: str) -> Vec<pr
 
 // --- Faugus ---
 
-priv fn faugus_games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+priv fn faugus_games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Game> = []
-    let text = read_opt(proton.core.paths.join(launcher.root.clone(), "games.json")) ?? return out
-    let value = parse_json(text) ?? return out
+    let value = json_of_file(proton.core.paths.join(launcher.root.clone(), "games.json"), mut problems) ?? return out
     for entry in as_items(value) {
         let id = field_text(entry.clone(), "gameid") ?? continue
         let name = field_text(entry.clone(), "title") ?? continue
@@ -567,15 +576,14 @@ priv fn faugus_games(launcher: proton.core.models.Launcher, home: str) -> Vec<pr
 
 // --- Proton-Autogen ---
 
-priv fn autogen_games(launcher: proton.core.models.Launcher) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+priv fn autogen_games(launcher: proton.core.models.Launcher, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Game> = []
     let dir = proton.core.paths.join(launcher.root.clone(), "games")
     for entry in list_opt(dir.clone()) {
         if !entry.name.ends_with(".json") { continue }
         let path = proton.core.paths.join(dir.clone(), entry.name.clone())
         if !is_file(path.clone()) { continue }
-        let text = read_opt(path.clone()) ?? continue
-        let profile = parse_json(text) ?? continue
+        let profile = json_of_file(path, mut problems) ?? continue
         let program = field_text(profile.clone(), "path") ?? continue
         if !program.starts_with("/") { continue }
         let name = match field_text(profile.clone(), "name") {
@@ -628,14 +636,13 @@ priv fn unix_path(prefix: str, path: str) -> str needs { std.sys.Fs } {
     proton.core.paths.canonicalize(place)
 }
 
-priv fn epic_games(launcher: proton.core.models.Launcher) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+priv fn epic_games(launcher: proton.core.models.Launcher, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Game> = []
     let manifests = proton.core.paths.join(launcher.root.clone(), "drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests")
     for entry in list_opt(manifests.clone()) {
         if !entry.name.ends_with(".item") { continue }
         let path = proton.core.paths.join(manifests.clone(), entry.name.clone())
-        let text = read_opt(path) ?? continue
-        let value = parse_json(text) ?? continue
+        let value = json_of_file(path, mut problems) ?? continue
         let id = field_text(value.clone(), "AppName") ?? continue
         let place = field_text(value.clone(), "InstallLocation") ?? continue
         if !plain(id.clone()) { continue }
@@ -684,15 +691,20 @@ priv fn find_install_index(ids: Vec<str>, key: str) -> Option<u64> {
     .None
 }
 
-priv fn epic_linux_games(launcher: proton.core.models.Launcher, home: str) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+priv fn epic_linux_games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Game> = []
     let list_path = proton.core.paths.join(launcher.root.clone(), "installations.jsonl")
-    let text = read_opt(list_path) ?? return out
+    let text = text_of_file(list_path, mut problems) ?? return out
     let ids: Vec<str> = []
     let values: Vec<std.json.Value> = []
+    let at: u64 = 0
     for line in text.lines() {
+        at += 1
         if line.trim().is_empty() { continue }
-        let parsed = parse_json(line.clone()) ?? continue
+        let parsed = match parse_json(line.clone()) {
+            .Some(value) => value
+            .None => { problems.push("$list_path line $at: not valid JSON"); continue }
+        }
         let key = field_text(parsed.clone(), "installationId") ?? continue
         match find_install_index(ids.clone(), key.clone()) {
             .Some(idx) => { values[idx] = parsed.clone() }
@@ -762,12 +774,12 @@ priv fn epic_linux_games(launcher: proton.core.models.Launcher, home: str) -> Ve
 /// Games of any launcher that keeps them in plain files. Lutris uses a SQLite database.
 pub fn games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     let out = match launcher.kind {
-        .Heroic => heroic_games(launcher, home)
-        .Bottles => bottles_games(launcher, home)
-        .Faugus => faugus_games(launcher, home)
-        .ProtonAutogen => autogen_games(launcher)
-        .Epic => epic_games(launcher)
-        .EpicLinux => epic_linux_games(launcher, home)
+        .Heroic => heroic_games(launcher, home, mut problems)
+        .Bottles => bottles_games(launcher, home, mut problems)
+        .Faugus => faugus_games(launcher, home, mut problems)
+        .ProtonAutogen => autogen_games(launcher, mut problems)
+        .Epic => epic_games(launcher, mut problems)
+        .EpicLinux => epic_linux_games(launcher, home, mut problems)
         .Lutris => proton.core.lutris_sqlite.read_games(launcher.root.clone(), launcher.id.clone(), mut problems)
         _ => []
     }

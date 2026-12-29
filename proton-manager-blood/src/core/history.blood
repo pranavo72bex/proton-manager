@@ -16,7 +16,7 @@ pub struct Snapshot {
 
 pub fn file(dirs: proton.core.paths.Dirs) -> str { proton.core.paths.join(dirs.config, "history.json") }
 
-fn key(launcher: proton.core.models.Launcher, app_id: u64) -> str { "${launcher.id}/$app_id" }
+pub fn key(launcher: proton.core.models.Launcher, app_id: u64) -> str { "${launcher.id}/$app_id" }
 
 fn text(value: Option<str>) -> std.json.Value {
     match value {
@@ -72,6 +72,27 @@ fn load(path: str) -> (std.json.Value, str) needs { std.sys.Fs } {
     (std.json.object().finish(), proton.core.store.damaged(path, "it is damaged"))
 }
 
+/// A stored setup.
+fn snapshot_of(one: std.json.Value) -> Snapshot {
+    let settings: Vec<proton.core.lutris_sqlite.Edit> = []
+    for row in items(proton.core.yaml.field(one, "settings")).view_of() {
+        let parts = items(row)
+        if parts.len() != 3 { continue }
+        settings.push(proton.core.lutris_sqlite.Edit { section: proton.core.yaml.scalar(parts[0]), key: proton.core.yaml.scalar(parts[1]), value: parts[2].clone() })
+    }
+    Snapshot {
+        time: proton.core.yaml.scalar(proton.core.yaml.field(one, "time"))
+        tool: text_of(proton.core.yaml.field(one, "tool"))
+        options: text_of(proton.core.yaml.field(one, "options"))
+        settings: settings
+    }
+}
+
+/// The setup of a game now.
+pub fn current(launcher: proton.core.models.Launcher, game: proton.core.models.Game, time: str) -> Snapshot {
+    snapshot_of(proton.core.yaml.put(setup_of(launcher, game), "time", .Str { value: time.clone() }))
+}
+
 /// The earlier setups of a game, the newest first.
 pub fn snapshots(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Launcher, app_id: u64) -> Vec<Snapshot> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let (all, problem) = load(file(dirs))
@@ -82,18 +103,7 @@ pub fn snapshots(dirs: proton.core.paths.Dirs, launcher: proton.core.models.Laun
     while i > 0 {
         i -= 1
         let one = list[i].clone()
-        let settings: Vec<proton.core.lutris_sqlite.Edit> = []
-        for row in items(proton.core.yaml.field(one, "settings")).view_of() {
-            let parts = items(row)
-            if parts.len() != 3 { continue }
-            settings.push(proton.core.lutris_sqlite.Edit { section: proton.core.yaml.scalar(parts[0]), key: proton.core.yaml.scalar(parts[1]), value: parts[2].clone() })
-        }
-        out.push(Snapshot {
-            time: proton.core.yaml.scalar(proton.core.yaml.field(one, "time"))
-            tool: text_of(proton.core.yaml.field(one, "tool"))
-            options: text_of(proton.core.yaml.field(one, "options"))
-            settings: settings
-        })
+        out.push(snapshot_of(one))
     }
     out
 }

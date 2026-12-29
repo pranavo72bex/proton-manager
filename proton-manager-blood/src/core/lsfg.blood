@@ -1,0 +1,203 @@
+/// Profiles of lsfg-vk 2, the Vulkan layer for Lossless Scaling's frame generation.
+namespace proton.core.lsfg
+
+const PROFILE: str = "LSFGVK_PROFILE"
+const DISABLE: str = "DISABLE_LSFGVK"
+
+@derive(Eq)
+pub struct Profile {
+    pub name: str
+    /// The programs that use it without being told.
+    pub programs: Vec<str>
+    pub multiplier: i64
+    pub flow_scale: f64
+    pub performance: bool
+}
+
+/// Which profile a game uses.
+@derive(Eq)
+pub enum Choice {
+    /// The one that names the game's program.
+    Automatic
+    Profile(str)
+    Off
+}
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+pub fn choice(options: str) -> Choice {
+    let off = proton.core.options.variable(options, DISABLE) ?? ""
+    if !off.is_empty() && off != "0" { return .Off }
+    let name = proton.core.options.variable(options, PROFILE) ?? ""
+    if name.is_empty() { .Automatic } else { .Profile(name) }
+}
+
+pub fn choose(options: str, one: Choice) -> str {
+    let name: Option<str> = match one { .Profile(name) => .Some(name.clone()), _ => .None }
+    let off: Option<str> = match one { .Off => .Some("1"), _ => .None }
+    proton.core.options.set_variable(proton.core.options.set_variable(options, PROFILE, name), DISABLE, off)
+}
+
+/// The Flatpak app a launcher runs in, which has its own settings folder.
+fn flatpak(launcher_id: str) -> Option<str> {
+    if launcher_id == "steam-flatpak" { return .Some("com.valvesoftware.Steam") }
+    if launcher_id == "lutris-flatpak" { return .Some("net.lutris.Lutris") }
+    .None
+}
+
+pub fn config_path(launcher_id: str, home: str) -> str needs { std.sys.Env } {
+    let base = match flatpak(launcher_id) {
+        .Some(app) => proton.core.paths.join(home, ".var/app/$app/config")
+        .None => proton.core.paths.xdg("XDG_CONFIG_HOME", home.clone(), ".config")
+    }
+    proton.core.paths.join(base, "lsfg-vk/conf.toml")
+}
+
+/// True when games of this launcher load the layer.
+pub fn is_installed(launcher_id: str, home: str) -> bool needs { std.sys.Fs } {
+    let data = proton.core.paths.join(home, ".local/share")
+    if flatpak(launcher_id) is .Some(_) {
+        for base in ["/var/lib", data.clone()] {
+            let runtime = proton.core.paths.join(base, "flatpak/runtime/org.freedesktop.Platform.VulkanLayer.lsfgvk")
+            let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(runtime)? }
+            if stat is .Some(s) { if s.kind == .Dir { return true } }
+        }
+        return false
+    }
+    for base in ["/usr/share", "/usr/local/share", "/etc", data.clone()] {
+        for file in std.sys.Fs.list(proton.core.paths.join(base, "vulkan/implicit_layer.d")) ?? [] {
+            let name = file.name.lower()
+            if name.starts_with("vklayer_lsfgvk") && name.ends_with(".json") { return true }
+        }
+    }
+    false
+}
+
+/// The checked text, with the version that an empty file needs.
+fn document(text: str) -> str fails { proton.core.archive.Failure } {
+    let why = "the lsfg-vk settings have an unknown layout"
+    let value = parsed(text)?
+    let entries: u64 = match value { .Table { entries } => entries.len(), _ => 0 }
+    if entries == 0 { return "version = 2\n${text}" }
+    if value.get_int("version") != .Some(2) { fail failure("only the settings of lsfg-vk 2 can be changed") }
+    if value.get("profile") is .None { return text.clone() }
+    let tables = try { toml.parse_cst_bytes_with(std.bytes.of_str(text), .V1_1)? } catch { e => fail failure(e.msg) }
+    for section in tables.sections.view_of() {
+        if section.kind == .ArrayTable && section.header_keys.len() == 1 && section.header_keys[0].name == "profile" { return text.clone() }
+    }
+    fail failure(why)
+}
+
+fn parsed(text: str) -> toml.Value fails { proton.core.archive.Failure } {
+    try { toml.parse(text)? } catch { e => fail failure("line ${e.line}: ${e.msg}") }
+}
+
+pub fn load(path: str) -> Vec<Profile> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    profiles(text_of(path)?)?
+}
+
+fn text_of(path: str) -> str needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, path } => {
+            if kind != .NotFound { fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
+            ""
+        }
+        _ => fail failure("$path is not a text file")
+    }
+}
+
+fn profiles(text: str) -> Vec<Profile> fails { proton.core.archive.Failure } {
+    let found: Vec<Profile> = []
+    for table in parsed(document(text)?)?.get_array("profile") ?? [] {
+        let .Some(name) = table.get_str("name") else { continue }
+        let programs: Vec<str> = []
+        if table.get_str("active_in") is .Some(one) { programs.push(one) }
+        for one in table.get_array("active_in") ?? [] {
+            if one is .Str { v } { programs.push(v.clone()) }
+        }
+        let whole: Option<f64> = match table.get_int("flow_scale") { .Some(n) => .Some(n.to_f64()), .None => .None }
+        found.push(Profile {
+            name: name
+            programs: programs
+            multiplier: table.get_int("multiplier") ?? 2
+            flow_scale: table.get_float("flow_scale") ?? whole ?? 1.0
+            performance: table.get_bool("performance_mode") ?? false
+        })
+    }
+    found
+}
+
+/// The profile that names a program; the layer ignores the case of its name.
+pub fn matching(all: Vec<Profile>, program: str) -> Option<Profile> {
+    for profile in all {
+        if profile.programs.any(|one| one.lower() == program.lower()) { return .Some(profile.clone()) }
+    }
+    .None
+}
+
+fn is_control(c: std.text.Char) -> bool { c < 32 || (c >= 127 && c < 160) }
+
+fn is_name(name: str) -> bool {
+    for c in name.chars() { if is_control(c) { return false } }
+    !name.trim().is_empty() && name.len() <= 160
+}
+
+/// A profile name for a game.
+pub fn name_for(game: str) -> str {
+    let name = ""
+    for c in game.chars() {
+        if is_control(c) { continue }
+        let next = std.text.from_scalar(c)
+        if name.len() + next.len() > 160 { break }
+        name.push(next)
+    }
+    let name = name.trim().clone()
+    if name.is_empty() { "Game" } else { name }
+}
+
+/// With two decimals at most, and always one, so it stays a number with a point.
+fn decimals(scale: f64) -> str {
+    let n = (scale * 100.0 + 0.5).to_i64()
+    if n >= 100 { "1.0" } else if n % 10 == 0 { "0.${n / 10}" } else if n < 10 { "0.0$n" } else { "0.$n" }
+}
+
+/// Adds a profile, or changes the one with its name; other keys stay as they are.
+fn with_profile(text: str, profile: Profile) -> str fails { proton.core.archive.Failure } {
+    let is_valid = is_name(profile.name) && profile.multiplier >= 2 && profile.multiplier <= 4 && profile.flow_scale >= 0.1 && profile.flow_scale <= 1.0
+    if !is_valid { fail failure("these profile settings are not valid") }
+    let out = document(text)?
+    let known = false
+    for one in profiles(out)? { if one.name == profile.name { known = true } }
+    if !known {
+        let programs: Vec<str> = []
+        for one in profile.programs.view_of() { programs.push(toml.format_toml_string(one)) }
+        if !out.ends_with("\n") { out.push("\n") }
+        out.push("\n[[profile]]\nname = ${toml.format_toml_string(profile.name)}\nactive_in = [${std.text.join(programs, ", ")}]\n")
+    }
+    let edits: Vec<toml.EditOp> = []
+    let at: u64 = 0
+    for table in parsed(out)?.get_array("profile") ?? [] {
+        if table.get_str("name") == .Some(profile.name.clone()) {
+            edits.push(.Set { path: "profile[$at].multiplier", raw_value: "${profile.multiplier}", as_string: false })
+            edits.push(.Set { path: "profile[$at].flow_scale", raw_value: decimals(profile.flow_scale), as_string: false })
+            edits.push(.Set { path: "profile[$at].performance_mode", raw_value: "${profile.performance}", as_string: false })
+        }
+        at += 1
+    }
+    try { toml.edit(out, edits)? } catch {
+        toml.EditError.Parse { error } => fail failure(error.msg)
+        toml.EditError.NotFound { path } => fail failure("$path was not found")
+        toml.EditError.Conflict { path, msg } => fail failure("$path: $msg")
+    }
+}
+
+pub fn store(path: str, profile: Profile) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let text = with_profile(text_of(path)?, profile)?
+    try {
+        std.sys.Fs.make_dir_all(proton.core.paths.parent(path))?
+        if !std.sys.Fs.exists(path)? { std.sys.write_text(path, "")? }
+    } catch { e => fail proton.core.archive.io_failure(e) }
+    let files = proton.core.store.files()
+    proton.core.store.put_text(mut files, path, text)?
+    proton.core.store.save_all(files)?
+}

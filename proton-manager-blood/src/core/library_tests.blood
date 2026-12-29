@@ -28,7 +28,8 @@ test "heroic reads every store, defaults, per-game settings and native games" {
         write("$root/sideload_apps/library.json", r#"{"games": [{"app_name": "s1", "title": "Side", "is_installed": true, "install": {"executable": "/g/Side/a.exe", "platform": "Windows"}}, {"app_name": "s2", "title": "Gone", "is_installed": false}]}"#)?
         write("$root/config.json", r#"{"defaultSettings": {"winePrefix": "/p/all", "wineVersion": {"name": "Wine-1", "type": "wine"}}}"#)?
         write("$root/GamesConfig/Fox.json", r#"{"Fox": {"winePrefix": "/p/fox", "wineVersion": {"name": "GE-1", "type": "proton"}}}"#)?
-        let games = heroic_games(heroic_launcher(root), "/home/u")
+        let unread: Vec<str> = []
+        let games = heroic_games(heroic_launcher(root), "/home/u", mut unread)
         assert games.len() == 4
         assert games[0].name == "Bear"
         assert games[0].runner == .Some("Wine-1")
@@ -57,7 +58,8 @@ test "bottles reads bottles, skips removed programs and keeps duplicate names ap
             root: root.clone()
             packaging: .System
         }
-        let games = bottles_games(launcher, "/home/u")
+        let unread: Vec<str> = []
+        let games = bottles_games(launcher, "/home/u", mut unread)
         assert games.len() == 3
         assert games[0].name == "Fox (My Games)"
         assert games[0].runner == .Some("soda-9")
@@ -103,5 +105,29 @@ test "lutris, heroic and bottles folders join the detected list" {
         assert found[1].packaging == .Flatpak
         assert found[2].kind == .Heroic
         assert found[3].kind == .Bottles
+    }
+}
+
+fn unread_of(kind: proton.core.models.LauncherKind) -> Vec<str> needs { std.sys.Fs } {
+    let unread: Vec<str> = []
+    let _ = games(proton.core.models.Launcher { id: "x", name: "x", kind, root: "/r", packaging: .Native }, "/home/u", mut unread)
+    unread
+}
+
+test "a broken library file is named, a missing one is not" {
+    provide { std.sys.MemFs } {
+        for kind in [proton.core.models.LauncherKind.Heroic, .Bottles, .Faugus, .ProtonAutogen, .Epic, .EpicLinux] { assert unread_of(kind).is_empty() }
+        let bad = std.bytes.of_str("{")
+        for dir in ["/r/games", "/r/legendaryConfig/legendary", "/r/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests"] { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write("/r/games.json", bad)?
+        std.sys.Fs.write("/r/legendaryConfig/legendary/installed.json", bad)?
+        std.sys.Fs.write("/r/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/a.item", bad)?
+        std.sys.Fs.write("/r/games/broken.json", bad)?
+        std.sys.Fs.write("/r/installations.jsonl", std.bytes.of_str("\n{\n"))?
+        assert unread_of(.Faugus) == ["/r/games.json: not valid JSON"]
+        assert unread_of(.Heroic) == ["/r/legendaryConfig/legendary/installed.json: not valid JSON"]
+        assert unread_of(.Epic).len() == 1
+        assert unread_of(.ProtonAutogen).len() == 1 && unread_of(.ProtonAutogen)[0].contains("broken.json")
+        assert unread_of(.EpicLinux) == ["/r/installations.jsonl line 2: not valid JSON"]
     }
 }

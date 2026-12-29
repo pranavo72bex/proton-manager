@@ -1,0 +1,85 @@
+namespace proton.core.overlay
+
+test "gamescope settings keep the rest of the command" {
+    let text = set_scope("A=\"b c\" gamemoderun %command% -x", .Some("gamescope"))
+    assert text == "A=\"b c\" gamescope -f -- gamemoderun %command% -x"
+    text = set_size(text, .Nested, "1280x720") ?? "bad"
+    text = set_size(text, .Output, "2560 X 1440") ?? "bad"
+    text = set_flag(text, "--filter", .Some("fsr"))
+    text = set_flag(text, "--sharpness", .Some("5"))
+    text = set_flag(text, "--hdr-enabled", .Some(""))
+    assert text == "A=\"b c\" gamescope -f -w 1280 -h 720 -W 2560 -H 1440 -F fsr --sharpness 5 --hdr-enabled -- gamemoderun %command% -x"
+    assert size(text, .Nested) == "1280x720"
+    assert size(text, .Output) == "2560x1440"
+    text = set_flag(text, "--filter", .Some("nis"))
+    assert flag(text, "--filter") == .Some("nis")
+    text = set_size(set_size(text, .Nested, "") ?? "bad", .Output, "x1080") ?? "bad"
+    assert text == "A=\"b c\" gamescope -f -H 1080 -F nis --sharpness 5 --hdr-enabled -- gamemoderun %command% -x"
+    assert size(text, .Output) == "x1080"
+    assert set_scope(text, .None) == "A=\"b c\" gamemoderun %command% -x"
+    assert set_flag("gamemoderun %command%", "--filter", .Some("fsr")) == "gamemoderun %command%"
+    for bad in ["1280", "0x5", "axb", "1x2x3", "1280x-5", "99999x1"] { assert set_size(text, .Nested, bad) is .None }
+}
+
+test "other ways to write gamescope are understood" {
+    let text = "/usr/bin/gamescope -w1280 --nested-height=720 --fsr-sharpness 3 -O DP-1 --odd value --mangoapp -- %command%"
+    assert size(text, .Nested) == "1280x720"
+    assert flag(text, "--sharpness") == .Some("3")
+    assert mangohud(text) && !has_flag(text, "--fullscreen")
+    assert set_size(text, .Nested, "") == .Some("/usr/bin/gamescope --fsr-sharpness 3 -O DP-1 --odd value --mangoapp -- %command%")
+    // Without the dashes the end is where the options stop.
+    assert set_flag("gamescope -w 1280 -e mangohud %command%", "--nested-refresh", .Some("60")) == "gamescope -w 1280 -e -r 60 -- mangohud %command%"
+    assert set_flag("gamescope %command%", "--fullscreen", .Some("")) == "gamescope -f -- %command%"
+    assert set_scope("gamescope -w", .None) == "gamescope -w"
+    assert set_scope("gamescope -w %command%", .None) == ""
+    // A value is no flag, and an argument of the game is none either.
+    assert !has_flag("gamescope -O -f -- %command% --hdr-enabled", "--fullscreen")
+    assert !has_flag("gamescope -- %command% --hdr-enabled", "--hdr-enabled")
+}
+
+test "scopebuddy takes over and leaves its variables behind" {
+    let text = set_scope("gamescope -f -w 1280 -- %command%", .Some("scopebuddy"))
+    assert text == "scopebuddy -f -w 1280 -- %command%"
+    assert std.text.join(programs(text), " ") == "scopebuddy gamescope"
+    text = proton.core.options.toggle(text, ADAPTIVE[0].1)
+    assert text == "SCB_AUTO_RES=1 scopebuddy -f -w 1280 -- %command%"
+    assert set_scope(text, .Some("gamescope")) == "gamescope -f -w 1280 -- %command%"
+    assert set_scope("SCB_AUTO_RES=1 scb -- %command%", .None) == ""
+    assert set_scope("", .Some("scopebuddy")) == "scopebuddy -- %command%"
+}
+
+test "mangohud moves in and out of gamescope" {
+    let text = set_mangohud("gamemoderun %command%", true)
+    assert text == "gamemoderun mangohud %command%"
+    let inside = set_scope(text, .Some("gamescope"))
+    assert inside == "gamescope -f --mangoapp -- gamemoderun %command%"
+    assert set_scope(inside, .None) == text
+    assert set_mangohud(inside, false) == "gamescope -f -- gamemoderun %command%"
+    assert set_mangohud("MANGOHUD=1 %command%", false) == ""
+    // What the user wrote stays while nothing changes.
+    assert set_mangohud("gamescope %command%", false) == "gamescope %command%"
+
+    text = set_hud("mangohud %command%", "preset", .Some("3"))
+    assert text == "MANGOHUD_CONFIG=read_cfg,preset=3 mangohud %command%"
+    text = set_hud(text, "fps_limit", .Some("60"))
+    assert hud(text, "preset") == .Some("3")
+    assert hud(text, "fps_limit") == .Some("60")
+    text = set_hud(set_hud(text, "preset", .None), "fps_limit", .None)
+    assert text == "mangohud %command%"
+    let own = "MANGOHUD_CONFIG=\"cpu_temp,position=top left\" mangohud %command%"
+    assert set_hud(set_hud(own, "frame_timing", .Some("0")), "frame_timing", .None) == own
+    assert hud(own, "cpu_temp") == .Some("")
+    assert set_mangohud(text, false) == ""
+}
+
+test "a field reads what it wrote and refuses the rest" {
+    let start = set_mangohud(set_scope("-novid", .Some("gamescope")), true)
+    let cases: Vec<(Field, str, str)> = [(.Nested, "1280x720", "12a"), (.Output, "2560x1440", "x"), (.Fps, "60", "0"), (.Sharpness, "5", "21"), (.HudFps, "144", "-1")]
+    for (field, good, bad) in cases {
+        let text = write_field(start, field, good) ?? "bad"
+        assert read_field(text, field) == good
+        assert text.ends_with("%command% -novid")
+        assert write_field(text, field, bad) is .None
+        assert read_field(write_field(text, field, "") ?? "bad", field) == ""
+    }
+}

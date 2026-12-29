@@ -1,0 +1,118 @@
+namespace proton.ui
+
+fn toggle_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, on: bool, move msg: proton.state.Setting, about: str = "") needs { std.sys.Fs, Paint } {
+    let word = proton.i18n.t(s.lang, key)
+    hint_row(mut v, key, word, if about.is_empty() { "" } else { proton.i18n.t(s.lang, about) }, { mut v => switch(mut v, "switch", word, on, true, .Set(msg.clone())) })
+}
+
+fn input(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, value: str, make: |str| -> proton.msg.Msg) needs { std.sys.Fs, Paint } {
+    let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_radius(8.0).with_color(text_color()).with_font(body_text()).with_pad_xy(8.0, 0.0))
+    v.field("input", proton.i18n.t(s.lang, key), value, ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 34.0 }, style: style }, { move text => make(text) })
+}
+
+/// The field shows a dot for each letter of a secret; the text it sends back holds the dots that stayed and the new letters.
+fn unmask(old: str, typed: str) -> str {
+    let kept: Vec<str> = []
+    for c in old.chars() { kept.push(std.text.from_scalar(c)) }
+    let now: Vec<str> = []
+    for c in typed.chars() { now.push(std.text.from_scalar(c)) }
+    let front: u64 = 0
+    while front < now.len() && front < kept.len() && now[front] == "•" { front += 1 }
+    let back: u64 = 0
+    while back < now.len() - front && back < kept.len() - front && now[now.len() - 1 - back] == "•" { back += 1 }
+    let out = ""
+    for idx in 0..front { out = "$out${kept[idx]}" }
+    for idx in front..now.len() - back { if now[idx] != "•" { out = "$out${now[idx]}" } }
+    for idx in kept.len() - back..kept.len() { out = "$out${kept[idx]}" }
+    out
+}
+
+fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let set = s.settings.clone()
+    page_column(mut v, "settings", { mut v =>
+        part(mut v, "appearance", proton.i18n.t(s.lang, "settings_appearance"), "", { mut v =>
+            hint_row(mut v, "theme", proton.i18n.t(s.lang, "settings_theme"), "", { mut v => theme_pills(s, mut v) })
+            let language = proton.i18n.t(s.lang, "language_system")
+            for (code, name) in proton.i18n.LANGUAGES { if set.language == .Some(code.clone()) { language = name.clone() } }
+            hint_row(mut v, "language", proton.i18n.t(s.lang, "settings_language"), "", { mut v => pill(mut v, "choose", "$language  ▾", .Plain, true, .OpenList(.Languages)) })
+        })
+        part(mut v, "tools", proton.i18n.t(s.lang, "settings_tools"), "", { mut v =>
+            toggle_row(s, mut v, "show_advanced", set.advanced, .Advanced(!set.advanced), "show_advanced_hint")
+            if set.advanced {
+                toggle_row(s, mut v, "show_previews", set.show_previews, .Previews(!set.show_previews))
+                toggle_row(s, mut v, "show_niche", set.show_niche, .Niche(!set.show_niche))
+                toggle_row(s, mut v, "show_legacy", set.show_legacy, .Legacy(!set.show_legacy))
+            }
+            toggle_row(s, mut v, "auto_update", set.auto_update, .AutoUpdate(!set.auto_update))
+            toggle_row(s, mut v, "check_updates_on_start", set.check_updates_on_start, .CheckUpdates(!set.check_updates_on_start))
+            toggle_row(s, mut v, "badges", set.badges, .Badges(!set.badges), "badges_hint")
+            toggle_row(s, mut v, "close_after_start", set.close_after_start, .CloseAfterStart(!set.close_after_start))
+        })
+        launcher_part(s, mut v)
+        part(mut v, "network", proton.i18n.t(s.lang, "settings_network"), "", { mut v =>
+            let dots = ""
+            for _c in set.github_token.chars() { dots = "$dots•" }
+            let token = set.github_token.clone()
+            hint_row(mut v, "github_token", proton.i18n.t(s.lang, "github_token"), proton.i18n.t(s.lang, "github_token_hint"), { mut v => input(s, mut v, "github_token", dots, { text => .Set(.Token(unmask(token, text))) }) })
+            hint_row(mut v, "proxy", proton.i18n.t(s.lang, "proxy"), proton.i18n.t(s.lang, "proxy_hint"), { mut v => input(s, mut v, "proxy", set.proxy, { text => .Set(.Proxy(text.clone())) }) })
+            hint_row(mut v, "github_mirror", proton.i18n.t(s.lang, "github_mirror"), proton.i18n.t(s.lang, "github_mirror_hint"), { mut v => input(s, mut v, "github_mirror", set.github_mirror, { text => .Set(.Mirror(text.clone())) }) })
+            hint_row(mut v, "catalog", proton.i18n.t(s.lang, "catalog"), proton.i18n.t(s.lang, "catalog_hint"), { mut v =>
+                pill(mut v, "load", proton.i18n.t(s.lang, "catalog_load"), .Plain, true, .LoadCatalog)
+                input(s, mut v, "catalog", set.catalog, { text => .Set(.Catalog(text.clone())) })
+            })
+            if set.advanced { hint_row(mut v, "reports_place", proton.i18n.t(s.lang, "reports_place"), proton.i18n.t(s.lang, "reports_place_hint"), { mut v => input(s, mut v, "reports_place", set.reports, { text => .Set(.Reports(text.clone())) }) }) }
+            hint_row(mut v, "download_limit", proton.i18n.t(s.lang, "download_limit"), proton.i18n.t(s.lang, "download_limit_hint"), { mut v =>
+                input(s, mut v, "download_limit", if set.download_limit_kb == 0 { "" } else { "${set.download_limit_kb}" }, { text => .Set(.Limit(text.clone())) })
+            })
+        })
+        part(mut v, "maintenance", proton.i18n.t(s.lang, "maintenance"), "", { mut v =>
+            hint_row(mut v, "clear_cache", proton.i18n.t(s.lang, "clear_cache"), "", { mut v => pill(mut v, "clear", proton.i18n.t(s.lang, "clear_cache"), .Plain, true, .ClearCache) })
+            if s.old_settings is .Some(_) { hint_row(mut v, "old", proton.i18n.t(s.lang, "copy_old_settings"), "", { mut v => pill(mut v, "copy", proton.i18n.t(s.lang, "copy"), .Plain, true, .CopyOldSettings) }) }
+        })
+        about_part(s, mut v)
+    })
+}
+
+fn theme_pills(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let all: Vec<(str, str)> = [("system", proton.i18n.t(s.lang, "theme_system")), ("light", proton.i18n.t(s.lang, "theme_light")), ("dark", proton.i18n.t(s.lang, "theme_dark")), ("adwaita", "Adwaita"), ("breeze", "Breeze"), ("steamos", "SteamOS"), ("oled", "OLED")]
+    let chips_all: Vec<Chip> = []
+    for (id, name) in all { chips_all.push(Chip { key: "theme-$id", word: name.clone(), look: if s.settings.theme == id { .Main } else { .Plain }, ready: true, tip: "", msg: .Set(.Theme(id.clone())) }) }
+    chips(mut v, "themes", chips_all, 440.0, true)
+}
+
+fn launcher_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let launcher = proton.state.target(s)
+    part(mut v, "launcher", if launcher is .Some(l) { l.name.clone() } else { "Steam" }, "", { mut v =>
+        let root = if launcher is .Some(l) { l.root.clone() } else { proton.i18n.t(s.lang, "no_steam") }
+        hint_row(mut v, "folder", proton.i18n.t(s.lang, "launcher_folder"), "", { mut v => v.text("root", root, small_text_style(mut v, muted_color())) })
+        if proton.state.is_steam(s) {
+            let tool = if s.default_tool is .Some(name) { proton.core.valve.label(name) } else { proton.i18n.t(s.lang, "steam_default") }
+            hint_row(mut v, "default", proton.i18n.t(s.lang, "steam_default_setting"), "", { mut v =>
+                v.text_box("tool", tool, .Hug, .Hug, small_text_style(mut v, muted_color()))
+                pill(mut v, "change", proton.i18n.t(s.lang, "change"), .Plain, true, .ChangeDefault)
+            })
+        }
+    })
+}
+
+fn about_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    part(mut v, "about", proton.i18n.t(s.lang, "settings_about"), "", { mut v =>
+        v.row("app", ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+            mut v => {
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) {
+                    mut v => {
+                        v.text("name", "Proton Manager", strong_style(mut v, text_color()))
+                        v.text_box("what", proton.i18n.t(s.lang, "about_text"), .Fill, .Hug, small_text_style(mut v, muted_color()))
+                    }
+                }
+                v.text("version", "v${proton.cli.VERSION}", small_text_style(mut v, muted_color()))
+            }
+        }
+        line(mut v, "app-line")
+        hint_row(mut v, "first", proton.i18n.t(s.lang, "first_steps"), "", { mut v =>
+            pill(mut v, "welcome", proton.i18n.t(s.lang, "welcome_again"), .Plain, true, .OpenList(.Welcome))
+            pill(mut v, "guide", proton.i18n.t(s.lang, "guide"), .Plain, true, .Open(GUIDE))
+        })
+        hint_row(mut v, "credits", proton.i18n.t(s.lang, "credits_label"), "", { mut v => v.text("names", "EDM · pranavo72bex · GPL-3.0-or-later icons", small_text_style(mut v, muted_color())) })
+    })
+}

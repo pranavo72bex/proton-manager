@@ -15,3 +15,10 @@ test "finds the processes of this machine" {
         assert !in_use("/no/such/prefix")
     }
 }
+
+test "a game of Steam is recognised by its command" {
+    assert is_game(["/home/a/.local/share/Steam/ubuntu12_32/reaper", "SteamLaunch", "AppId=620", "--", ""])
+    assert !is_game(["/usr/bin/reaper", "song.rpp", ""])
+    assert !is_game(["grep", "SteamLaunch", ""])
+    assert !is_game([""])
+}

@@ -1,0 +1,230 @@
+namespace proton.ui
+
+/// A centred page of words with one button, for a table without rows.
+fn empty_state(mut v: ui.View<proton.msg.Msg>, key: str, words: str, button: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, justify: .Center }) {
+        mut v => {
+            v.text("words", words, plain_text_style(mut v, muted_color()))
+            button(mut v)
+        }
+    }
+}
+
+fn steam_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } { pill(mut v, "get-steam", proton.i18n.t(s.lang, "get_steam"), .Main, true, .GetSteam) }
+
+fn again_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } { pill(mut v, "try-again", proton.i18n.t(s.lang, "try_again"), .Main, s.loading == 0, .Refresh) }
+
+fn browse_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } { pill(mut v, "browse", proton.i18n.t(s.lang, "browse_tools"), .Main, true, .BrowseTools) }
+
+fn no_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let failed = match s.place {
+        .Installed => false
+        .Overview => !s.failed.is_empty()
+        .From(id) => if proton.state.source_of(s, id) is .Some(one) { s.failed.contains(proton.core.releases.api_endpoint(one.api)) } else { false }
+    }
+    let searching = !s.query.trim().is_empty()
+    let word = if proton.state.target(s) is .None { "no_steam" }
+        else if s.loading > 0 && s.place != .Installed { "…" }
+        else if searching { "empty_search" }
+        else if failed { "empty_failed" }
+        else if s.place == .Installed { "empty_installed" }
+        else { "empty" }
+    empty_state(mut v, "tools-empty", proton.i18n.t(s.lang, word), { mut v =>
+        match word {
+            "no_steam" => steam_button(s, mut v)
+            "empty_search" => pill(mut v, "clear-search", proton.i18n.t(s.lang, "clear_search"), .Main, true, .Query(""))
+            "empty_failed" => again_button(s, mut v)
+            "empty_installed" => browse_button(s, mut v)
+            _ => ()
+        }
+    })
+}
+
+/// The page with the notes of a version.
+fn notes_page(row: proton.state.ToolRow) -> str {
+    let entry = row.entry ?? return ""
+    proton.core.feeds.page(entry)
+}
+
+fn tool_buttons(s: proton.state.State, row: proton.state.ToolRow, waiting: Option<u64>, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    if !row.path.is_empty() {
+        if proton.state.source_of(s, row.source) is .Some(_) {
+            let kept = s.settings.kept.contains(row.path)
+            icon_button(mut v, "keep", "lock", proton.i18n.t(s.lang, if kept { "keep_stop" } else { "keep_version" }), .ToggleKept(row.path.clone()), true, kept)
+        }
+        icon_button(mut v, "open", "kind-archives", proton.i18n.t(s.lang, "open_folder"), .Open(row.path.clone()))
+    } else {
+        let page = notes_page(row)
+        if !page.is_empty() { icon_button(mut v, "notes", "details", proton.i18n.t(s.lang, "release_notes"), .Open(page)) }
+    }
+    if waiting is .Some(at) { pill(mut v, "cancel", proton.i18n.t(s.lang, "cancel"), .Plain, true, .CancelAt(at)); return }
+    if row.installed {
+        if row.fix is .Some(entry) && row.broken {
+            let launcher = proton.state.target(s)
+            let same = if launcher is .Some(l) { proton.core.paths.basename(row.path) == proton.core.install.folder_in(l, entry) } else { true }
+            pill(mut v, "reinstall", proton.i18n.t(s.lang, "reinstall"), .Main, true, .InstallNew { entry: entry.clone(), replace: if same { "" } else { row.path.clone() } })
+        } else if proton.state.update_of(s, row.path) is .Some(update) {
+            pill(mut v, "update", proton.i18n.t(s.lang, "update"), .Main, true, .InstallNew { entry: update.latest.clone(), replace: update.old.clone() })
+        }
+        let sure = !row.path.is_empty() && s.confirming == row.path
+        pill(mut v, "uninstall", proton.i18n.t(s.lang, if sure { "confirm_uninstall" } else { "uninstall" }), .Danger, s.removing.is_empty(), .Uninstall(row.clone()))
+        return
+    }
+    if row.entry is .Some(entry) { pill(mut v, "install", proton.i18n.t(s.lang, "install"), .Main, true, .InstallNew { entry: entry.clone(), replace: "" }) }
+    else { pill(mut v, "install", proton.i18n.t(s.lang, "install"), .Main, true, .InstallValve { id: row.steam_id, name: row.name.clone() }) }
+}
+
+fn tool_size(s: proton.state.State, row: proton.state.ToolRow) -> str {
+    if !row.path.is_empty() { for (path, size) in s.sizes { if path == row.path { return proton.state.size_text(size) } } }
+    if row.entry is .Some(entry) && entry.size > 0 { return proton.state.size_text(entry.size) }
+    ""
+}
+
+fn tool_status(s: proton.state.State, row: proton.state.ToolRow, waiting: Option<u64>) -> (str, ui.Color) needs { Paint } {
+    if waiting is .Some(at) {
+        if at > 0 || !s.running { return (proton.i18n.t(s.lang, "waiting"), text_color()) }
+        let rate = proton.state.rate_text(s)
+        return (if rate.is_empty() { "${proton.i18n.t(s.lang, "installing")} · ${percent(s)}" } else { rate }, text_color())
+    }
+    if !row.installed { return (proton.i18n.t(s.lang, "not_installed"), muted_color()) }
+    let used = proton.state.used_by(s, row)
+    if used > 0 { ("${proton.i18n.t(s.lang, "used_by")} $used", success_color()) } else { (proton.i18n.t(s.lang, "sidebar_installed"), success_color()) }
+}
+
+fn tool_columns(mut v: ui.View<proton.msg.Msg>, key: str, compact: bool, name: |mut ui.View<proton.msg.Msg>| -> (), source: str, size: str, status: str, color: ui.Color, small: bool, actions: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+    v.row(key, ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(12.0, 0.0)) }) {
+        mut v => {
+            v.row("name", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v => name(mut v) }
+            let words = if small { muted_text() } else { body_text() }
+            let plain = ui.Style.plain().with_font(words).with_color(if small { muted_color() } else { text_color() })
+            if !compact {
+                v.text_box("source", source, .Fixed { pt: 120.0 }, .Hug, v.style(plain))
+                v.text_box("size", size, .Fixed { pt: 72.0 }, .Hug, v.style(plain.with_font(font(if small { 12.0 } else { 13.0 }, SANS, ui.TextAlign.Right))))
+            }
+            v.text_box("status", status, .Fixed { pt: 110.0 }, .Hug, v.style(ui.Style.plain().with_font(words).with_color(color)))
+            v.row("actions", ui.Box { w: .Hug, h: .Hug, min_w: 240.0, gap: 8.0, align: .Center, justify: .End }) { mut v => actions(mut v) }
+        }
+    }
+}
+
+fn tool_row(s: proton.state.State, nth: u64, row: proton.state.ToolRow, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let waiting: Option<u64> = if row.entry is .Some(entry) { proton.state.queued(s, entry) } else { .None }
+    let running = s.running && waiting == .Some(0u64)
+    let size = tool_size(s, row)
+    let source = proton.state.source_name(s, row.source)
+    let (status, color) = tool_status(s, row, waiting)
+    v.stack("tool-$nth", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 } }) {
+        mut v => {
+            if running || nth % 2 == 1 {
+                v.col("card-place", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_pad_xy(4.0, 1.0)) }) {
+                    mut v => v.row("card", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style.plain().with_radius(8.0).with_bg(if running { chosen_bg() } else { stripe_color() })) }) {
+                        mut v => if running { v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 42.0 }, style: v.style(ui.Style.plain().with_radius(1.5).with_bg(accent_text())) }) }
+                    }
+                }
+            }
+            tool_columns(mut v, "cells", compact, { mut v =>
+                picture(mut v, "image", if row.source.is_empty() { "kind-archives" } else { source_image(row.source) }, muted_color())
+                v.col("words", ui.Box { w: .Fill, h: .Hug }) {
+                    mut v => {
+                        v.row("line", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+                            mut v => {
+                                v.text("name", row.name, plain_text_style(mut v, text_color()))
+                                if row.preview { tag_label(mut v, "preview", proton.i18n.t(s.lang, "preview"), muted_color()) }
+                                if row.external { tag_label(mut v, "external", proton.i18n.t(s.lang, "external"), muted_color()) }
+                                if !row.path.is_empty() && s.settings.kept.contains(row.path) { tag_label(mut v, "kept", proton.i18n.t(s.lang, "kept"), muted_color()) }
+                                if row.broken { tag_label(mut v, "broken", proton.i18n.t(s.lang, "incomplete"), warning_color()) }
+                                if proton.state.source_of(s, row.source) is .Some(provider) { if provider.tag is .Some(tag) { tag_label(mut v, "tag", tag, accent_text()) } }
+                            }
+                        }
+                        if compact { v.text_box("more", if size.is_empty() { source.clone() } else { "$source · $size" }, .Fill, .Hug, tiny_text_style(mut v, muted_color())) }
+                        if running { hairline(mut v, "progress", fraction(s), .Fill) }
+                    }
+                }
+            }, source, if size.is_empty() { "—" } else { size.clone() }, status, color, false, { mut v => tool_buttons(s, row, waiting, mut v) })
+        }
+    }
+}
+
+fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let compact = is_compact(s, mut v)
+    let rows = proton.state.shown_tools(s)
+    v.row("tools-head", ui.Box { w: .Fill, h: .Fixed { pt: 37.0 } }) {
+        mut v => tool_columns(mut v, "cells", compact, { mut v => v.text("version", proton.i18n.t(s.lang, "version"), small_text_style(mut v, muted_color())) }, proton.i18n.t(s.lang, "source"), proton.i18n.t(s.lang, "size"), proton.i18n.t(s.lang, "status"), muted_color(), true, { mut _v => () })
+    }
+    line(mut v, "tools-line")
+    if rows.is_empty() { no_tools(s, mut v); return }
+    v.scroll("tools-list", ui.Box { w: .Fill, h: .Fill }) {
+        mut v => for nth in 0..rows.len() { tool_row(s, nth, rows[nth], compact, mut v) }
+    }
+}
+
+enum ShelfLine {
+    Heading { launcher: proton.core.models.Launcher, counts: str }
+    Problem(str)
+    Thing { launcher: proton.core.models.Launcher, game: bool, name: str, beside: str }
+}
+
+/// The lines of the page with the games and tools of every launcher.
+fn shelf_lines(s: proton.state.State) -> Vec<ShelfLine> {
+    let wanted = s.query.trim().lower()
+    let out: Vec<ShelfLine> = []
+    for launcher in s.launchers {
+        let things: Vec<ShelfLine> = []
+        let problems: Vec<ShelfLine> = []
+        let tools: u64 = 0
+        let games: u64 = 0
+        for one in s.diagnostics { if one.launcher_id == launcher.id { problems.push(.Problem("${proton.i18n.t(s.lang, "unread_files")}: ${one.problem}")) } }
+        for tool in s.tools {
+            if tool.launcher_id != launcher.id || !tool.installed { continue }
+            tools += 1
+            if s.shelf_filter != .Some(proton.state.View.Games) && "${tool.name} ".lower().contains(wanted) { things.push(.Thing { launcher: launcher.clone(), game: false, name: tool.name.clone(), beside: proton.i18n.t(s.lang, "compat_tool") }) }
+        }
+        for game in s.games {
+            if game.launcher_id != launcher.id { continue }
+            games += 1
+            let beside = if game.runner is .Some(tool) { proton.core.valve.label(tool) } else { proton.state.no_tool_label(s, launcher) }
+            if s.shelf_filter != .Some(proton.state.View.Tools) && "${game.name} $beside".lower().contains(wanted) { things.push(.Thing { launcher: launcher.clone(), game: true, name: game.name.clone(), beside: beside }) }
+        }
+        if things.is_empty() && problems.is_empty() && (!wanted.is_empty() || s.shelf_filter is .Some(_)) { continue }
+        out.push(.Heading { launcher: launcher.clone(), counts: "$games ${proton.i18n.t(s.lang, "games")} · $tools ${proton.i18n.t(s.lang, "sidebar_installed").lower()}" })
+        for one in problems { out.push(one.clone()) }
+        for one in things { out.push(one.clone()) }
+    }
+    out
+}
+
+fn draw_shelves(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let lines = shelf_lines(s)
+    if lines.is_empty() { empty_state(mut v, "shelves-empty", proton.i18n.t(s.lang, "empty_filter"), { mut _v => () }); return }
+    v.scroll("shelves", ui.Box { w: .Fill, h: .Fill }) {
+        mut v => for nth in 0..lines.len() { shelf_line(nth, lines[nth], mut v) }
+    }
+}
+
+fn shelf_line(nth: u64, one: ShelfLine, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+    let heading = one is .Heading { .. }
+    let style = ui.Style { pad: ui.Insets { left: if one is .Thing { .. } { 40.0 } else { 16.0 }, top: 0.0, right: 16.0, bottom: 0.0 } }
+    if heading { style = style.with_bg(stripe_color()) }
+    if !(one is .Problem(_)) { style = style.with_hover_bg(hover_bg()) }
+    v.row("shelf-$nth", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, gap: 8.0, align: .Center, style: v.style(style) }) {
+        mut v => {
+            match one {
+                .Problem(why) => {
+                    v.text_box("why", why, .Fill, .Fixed { pt: 21.0 }, plain_text_style(mut v, warning_color()))
+                }
+                .Heading { launcher, counts } => {
+                    v.on_click(.OpenShelf { launcher: launcher.id.clone(), games: false })
+                    icon(mut v, "image", launcher_icon(launcher.kind), 16.0, text_color())
+                    v.text_box("name", launcher.name, .Fill, .Fixed { pt: 21.0 }, strong_style(mut v, text_color()))
+                    v.text("beside", counts, small_text_style(mut v, muted_color()))
+                }
+                .Thing { launcher, game, name, beside } => {
+                    v.on_click(.OpenShelf { launcher: launcher.id.clone(), games: game })
+                    v.text_box("name", name, .Fill, .Fixed { pt: 21.0 }, plain_text_style(mut v, text_color()))
+                    v.text("beside", beside, small_text_style(mut v, muted_color()))
+                }
+            }
+        }
+    }
+    if one is .Problem(why) { tip(mut v, why) }
+}

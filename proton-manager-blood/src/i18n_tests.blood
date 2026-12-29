@@ -25,3 +25,14 @@ test "a word missing in English shows the key" {
     let words = Words { local: local, english: english }
     assert t(words, "nonexistent_key_xyz") == "nonexistent_key_xyz"
 }
+
+test "without a choice the language of the system is used" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("LC_ALL", "")
+        std.sys.Env.TestControl.set("LANG", "de_AT.UTF-8")
+        assert t(chosen(.None), "sidebar_settings") == "Einstellungen"
+        assert t(chosen(.Some("fr")), "sidebar_settings") == "Paramètres"
+        std.sys.Env.TestControl.set("LC_MESSAGES", "pt_BR.UTF-8")
+        assert t(chosen(.None), "sidebar_settings") == "Settings"
+    }
+}

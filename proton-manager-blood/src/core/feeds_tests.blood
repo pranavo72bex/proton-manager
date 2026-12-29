@@ -62,3 +62,18 @@ test "a list is saved, kept when unchanged, and used when the host fails" {
     let (count, why, _) = load(stub(500, "", "")?, false)?
     assert (count, why) == (0, "failed: the server answered with status 500")
 }
+
+test "the page of a release is found from its download" {
+    let one = Entry { provider: "x", category: .Proton, name: "a", folder: "a", url: "https://github.com/o/r/releases/download/v1/a.tar.gz", size: 0, sha256: .None, sums: .None, preview: false }
+    assert page(one) == "https://github.com/o/r/releases/tag/v1"
+    one.url = "https://nightly.link/o/r/actions/runs/12/a.zip"
+    assert page(one) == "https://github.com/o/r/actions/runs/12"
+    one.url = "https://x/a.tar.gz"
+    assert page(one) == ""
+}
+
+test "only a higher version of the app is newer" {
+    assert is_newer("v0.10.0", "0.9.3") && is_newer("1.0.1", "1.0.0")
+    assert !is_newer("v1.0.0", "1.0.0") && !is_newer("v0.9.0", "1.0.0")
+    assert !is_newer("nightly", "1.0.0") && !is_newer("v2.0.0-rc1", "1.0.0")
+}

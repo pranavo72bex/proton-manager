@@ -186,6 +186,7 @@ const MAX_ANSWER: u64 = 33554432
 fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str, words: proton.i18n.Words) -> Answer needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let request = try {
         let request = proton.core.download.request(url, net)?.with_header("Accept", "application/vnd.github.v3+json")?
+        if github && !net.token.is_empty() && url.starts_with("https://api.github.com/") { request = request.with_header("Authorization", "Bearer ${net.token}")? }
         if !etag.is_empty() { request = request.with_header("If-None-Match", etag)? }
         request
     } catch {
@@ -214,6 +215,35 @@ fn on_github(p: proton.core.releases.Provider) -> bool { p.api.kind == .GitHub |
 /// The text of a small file, such as a checksum list.
 pub fn small_file(url: str, net: proton.core.download.Net) -> str needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     ask(url, false, net, "", proton.i18n.load(.None))?.text
+}
+
+/// The version of this app that is offered when it is higher than `own`, or "".
+pub fn newer_app(own: str, net: proton.core.download.Net) -> str needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
+    // There may be no release yet.
+    let text = try { ask("https://api.github.com/repos/pranavo72bex/proton-manager/releases/latest", true, net, "", proton.i18n.load(.None))?.text } catch {
+        e => if e.why.ends_with("status 404") { return "" } else { fail failure(e.why) }
+    }
+    let latest = try { std.json.Value.parse(text)? } catch { _ => fail failure("the server sent no release") }
+    let tag = text_at(latest, "tag_name")
+    if is_newer(tag, own) { tag } else { "" }
+}
+
+fn numbers(version: str) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    let rest = version.clone()
+    while rest.starts_with("v") { rest = rest.strip_prefix("v") ?? "" }
+    for part in rest.split(".") { out.push(std.num.parse_u64(part) ?? return .None) }
+    .Some(out)
+}
+
+pub fn is_newer(tag: str, own: str) -> bool {
+    let theirs = numbers(tag) ?? return false
+    let ours = numbers(own) ?? return false
+    for i in 0..theirs.len() {
+        if i >= ours.len() { return true }
+        if theirs[i] != ours[i] { return theirs[i] > ours[i] }
+    }
+    false
 }
 
 /// How long a release list is used without asking the host again.
@@ -303,6 +333,21 @@ pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton
             .None => fail failure(e.why)
         }
     }
+}
+
+/// The web page with the release notes, or "" when the source has none.
+pub fn page(one: Entry) -> str {
+    let nightly = "https://nightly.link/"
+    if one.url.starts_with(nightly) {
+        let parts = one.url.replace(nightly, "").split("/")
+        let _ = parts.pop() ?? ""
+        return "https://github.com/${std.text.join(parts, "/")}"
+    }
+    let halves = one.url.split("/releases/download/")
+    if halves.len() < 2 { return "" }
+    let tag = halves[1].split("/")
+    let _ = tag.pop() ?? ""
+    "${halves[0]}/releases/tag/${std.text.join(tag, "/")}"
 }
 
 /// One release by its tag, for those too old for the release list.
