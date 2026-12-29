@@ -1,16 +1,16 @@
 namespace proton.ui
 
-fn toggle_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, on: bool, move msg: proton.state.Setting, about: str = "") needs { std.sys.Fs, Paint } {
+fn toggle_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, on: bool, move msg: proton.state.Setting, about: str = "") needs { Paint } {
     let word = proton.i18n.t(s.lang, key)
     hint_row(mut v, key, word, if about.is_empty() { "" } else { proton.i18n.t(s.lang, about) }, { mut v => switch(mut v, "switch", word, on, true, .Set(msg.clone())) })
 }
 
-fn input(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, value: str, make: |str| -> proton.msg.Msg) needs { std.sys.Fs, Paint } {
+fn input(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, value: str, make: |str| -> proton.msg.Msg) needs { Paint } {
     let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_radius(8.0).with_color(text_color()).with_font(body_text()).with_pad_xy(8.0, 0.0))
     v.field("input", proton.i18n.t(s.lang, key), value, ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 34.0 }, style: style }, { move text => make(text) })
 }
 
-fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let set = s.settings.clone()
     page_column(mut v, "settings", { mut v =>
         part(mut v, "appearance", proton.i18n.t(s.lang, "settings_appearance"), "", { mut v =>
@@ -33,7 +33,7 @@ fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { 
         })
         launcher_part(s, mut v)
         part(mut v, "network", proton.i18n.t(s.lang, "settings_network"), "", { mut v =>
-            hint_row(mut v, "proxy", proton.i18n.t(s.lang, "proxy"), proton.i18n.t(s.lang, "proxy_hint"), { mut v => input(s, mut v, "proxy", set.proxy, { text => .Set(.Proxy(text.clone())) }) })
+            hint_row(mut v, "proxy", proton.i18n.t(s.lang, "proxy"), proxy_note(s), { mut v => input(s, mut v, "proxy", set.proxy, { text => .Set(.Proxy(text.clone())) }) })
             hint_row(mut v, "github_mirror", proton.i18n.t(s.lang, "github_mirror"), proton.i18n.t(s.lang, "github_mirror_hint"), { mut v => input(s, mut v, "github_mirror", set.github_mirror, { text => .Set(.Mirror(text.clone())) }) })
             hint_row(mut v, "catalog", proton.i18n.t(s.lang, "catalog"), proton.i18n.t(s.lang, "catalog_hint"), { mut v =>
                 pill(mut v, "load", proton.i18n.t(s.lang, "catalog_load"), .Plain, true, .LoadCatalog)
@@ -52,7 +52,14 @@ fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { 
     })
 }
 
-fn theme_pills(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+/// Says why downloads refuse the address, as long as it is not complete.
+fn proxy_note(s: proton.state.State) -> str {
+    let hint = proton.i18n.t(s.lang, "proxy_hint")
+    if s.settings.proxy.trim().is_empty() { return hint }
+    try { let _ = proton.core.proxy.parse(s.settings.proxy)?; hint } catch { e => "${e.why}. $hint" }
+}
+
+fn theme_pills(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let all: Vec<(str, str)> = [("system", proton.i18n.t(s.lang, "theme_system")), ("light", proton.i18n.t(s.lang, "theme_light")), ("dark", proton.i18n.t(s.lang, "theme_dark")), ("adwaita", "Adwaita"), ("breeze", "Breeze"), ("steamos", "SteamOS"), ("oled", "OLED")]
     let chips_all: Vec<Chip> = []
     for (id, name) in all { chips_all.push(Chip { key: "theme-$id", word: name.clone(), look: if s.settings.theme == id { .Main } else { .Plain }, ready: true, tip: "", msg: .Set(.Theme(id.clone())) }) }
@@ -60,7 +67,7 @@ fn theme_pills(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { st
     chips(mut v, "themes", chips_all, 381.0, true, 4.0)
 }
 
-fn launcher_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn launcher_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let launcher = proton.state.target(s)
     part(mut v, "launcher", if launcher is .Some(l) { l.name.clone() } else { "Steam" }, "", { mut v =>
         let root = if launcher is .Some(l) { l.root.clone() } else { proton.i18n.t(s.lang, "no_steam") }
@@ -75,7 +82,7 @@ fn launcher_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { 
     })
 }
 
-fn about_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn about_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     part(mut v, "about", proton.i18n.t(s.lang, "settings_about"), "", { mut v =>
         v.row("app", ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
             mut v => {

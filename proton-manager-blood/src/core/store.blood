@@ -99,25 +99,44 @@ pub fn save_all(files: Files) needs { std.sys.Fs } fails { proton.core.archive.F
         writable(file.path.clone())?
         takes_files(proton.core.paths.parent(file.path.clone()))?
     }
-    for file in files.list.view_of() {
-        if file.old == file.new { continue }
-        let mode: u32 = 0
-        try {
-            mode = (std.sys.Fs.stat(file.path.clone())?.mode & 0o777).to_u32()
-            // Edits are made to what was read, so another program's newer content must not be lost.
-            if std.sys.Fs.read(file.path.clone())? != file.old {
-                fail failure("${file.path} was changed by another program, try again")
+    for nth in 0..files.list.len() {
+        try { replace(files.list[nth])? } catch { e => {
+            let why = e.why.clone()
+            // The one that failed may have been replaced too, when only the last step failed.
+            for at in 0..nth + 1 {
+                let file = files.list[at].clone()
+                if file.old == file.new || (std.sys.Fs.read(file.path.clone()) ?? []) != file.new { continue }
+                try { swap(file.path.clone(), file.old.view_of(), mode_of(file.path.clone())?)? } catch {
+                    again => why = "$why; ${file.path} is changed and could not be put back: ${again.why}"
+                }
             }
-            let backup = "${file.path}.proton-manager.bak"
-            if !std.sys.Fs.exists(backup.clone())? {
-                let _ = std.sys.Fs.copy_file(file.path.clone(), backup)?
-            }
-        } catch {
-            std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
-            proton.core.archive.Failure { why } => fail failure(why)
-        }
-        swap(file.path.clone(), file.new.view_of(), mode)?
+            fail failure(why)
+        } }
     }
+}
+
+fn mode_of(path: str) -> u32 needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    try { (std.sys.Fs.stat(path)?.mode & 0o777).to_u32() } catch { e => fail proton.core.archive.io_failure(e) }
+}
+
+/// Writes the new content of a file.
+fn replace(file: Edited) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if file.old == file.new { return }
+    let mode = mode_of(file.path.clone())?
+    let kept = false
+    let backup = "${file.path}.proton-manager.bak"
+    try {
+        // Edits are made to what was read, so another program's newer content must not be lost.
+        if std.sys.Fs.read(file.path.clone())? != file.old {
+            fail failure("${file.path} was changed by another program, try again")
+        }
+        kept = std.sys.Fs.exists(backup.clone())?
+    } catch {
+        std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
+        proton.core.archive.Failure { why } => fail failure(why)
+    }
+    if !kept { swap(backup, file.old.view_of(), mode)? }
+    swap(file.path.clone(), file.new.view_of(), mode)?
 }
 
 /// Reads a JSON file of the app itself, and says what is wrong with it; null when there is nothing

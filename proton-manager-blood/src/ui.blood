@@ -1,10 +1,10 @@
 namespace proton.ui
 
-pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs } {
+pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     provide { Paint.Of(palette(s.settings.theme, s.dark)) } { draw_window(s, mut v) }
 }
 
-fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_bg(background())) }) {
         mut v => {
             v.key(.Escape, ui.Mods {}, .Escape)

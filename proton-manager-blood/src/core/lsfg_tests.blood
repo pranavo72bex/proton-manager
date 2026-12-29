@@ -66,3 +66,19 @@ test "names fit a profile" {
     assert name_for(" \n") == "Game"
     assert name_for("é".repeat(100)).len() == 160
 }
+
+test "a saved profile is read back the same, and unknown keys stay" (seed: u64, mut random: std.Tape) {
+    for _ in 0..proton.core.random.TRIES {
+        let one = Profile {
+            name: name_for(proton.core.random.text(mut random, ["a", "\"", "'", "\\", " ", "é", "]", "#", "=", "\n"], 12))
+            programs: [proton.core.random.text(mut random, ["a", "\"", "'", "\\", " ", ".exe", "\n"], 6)]
+            multiplier: random.pick(3).to_i64() + 2
+            flow_scale: (random.pick(91) + 10).to_f64() / 100.0
+            performance: random.pick(2) == 1
+        }
+        let text = with_profile(CONFIG, one)?
+        assert text.contains("allow_fp16 = true # keep") && text.contains("gpu = 'X'")
+        assert profiles(text)?[1] == one
+        assert with_profile(text, one)? == text
+    }
+}

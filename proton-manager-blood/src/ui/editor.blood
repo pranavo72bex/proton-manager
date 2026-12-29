@@ -27,11 +27,11 @@ fn on_editor(move msg: proton.msg.EditorMsg) -> proton.msg.Msg { proton.msg.Msg.
 
 fn draft_msg(text: str) -> proton.msg.Msg { proton.msg.Msg.Editor(.Draft(text.clone())) }
 
-fn hint(mut v: ui.View<proton.msg.Msg>, key: str, text: str) needs { std.sys.Fs, Paint } {
+fn hint(mut v: ui.View<proton.msg.Msg>, key: str, text: str) needs { Paint } {
     v.text(key, text, small_text_style(mut v, muted_color()))
 }
 
-fn pill(mut v: ui.View<proton.msg.Msg>, key: str, word: str, look: Look, ready: bool, move msg: proton.msg.Msg, high: f32 = 26.0) needs { std.sys.Fs, Paint } {
+fn pill(mut v: ui.View<proton.msg.Msg>, key: str, word: str, look: Look, ready: bool, move msg: proton.msg.Msg, high: f32 = 26.0) needs { Paint } {
     // The host wraps text from the top when its box is higher than 2.2 times its size.
     let style = ui.Style.plain().with_pad_xy(12.0, (high - 26.0) / 2.0).with_radius(high / 2.0)
     style = match look {
@@ -58,7 +58,7 @@ fn tip(mut v: ui.View<proton.msg.Msg>, text: str) {
 }
 
 /// The word of the control under the pointer, beside the pointer and inside the window.
-fn draw_tip(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_tip(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if s.tip.text.is_empty() || s.tip.ticks < proton.state.TIP_TICKS { return }
     let lines = s.tip.text.split("\n")
     let wide: f32 = 0.0
@@ -79,7 +79,7 @@ fn draw_tip(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.s
     }
 }
 
-fn chip(mut v: ui.View<proton.msg.Msg>, one: Chip) needs { std.sys.Fs, Paint } {
+fn chip(mut v: ui.View<proton.msg.Msg>, one: Chip) needs { Paint } {
     if one.tip.is_empty() { pill(mut v, one.key, one.word, one.look, one.ready, one.msg.clone()); return }
     v.stack("${one.key}-box", ui.Box { w: .Hug, h: .Hug }) {
         mut v => {
@@ -90,7 +90,7 @@ fn chip(mut v: ui.View<proton.msg.Msg>, one: Chip) needs { std.sys.Fs, Paint } {
 }
 
 /// Chips in as many rows as they need.
-fn chips(mut v: ui.View<proton.msg.Msg>, key: str, all: Vec<Chip>, width: f32, right: bool = false, gap: f32 = 8.0) needs { std.sys.Fs, Paint } {
+fn chips(mut v: ui.View<proton.msg.Msg>, key: str, all: Vec<Chip>, width: f32, right: bool = false, gap: f32 = 8.0) needs { Paint } {
     let rows: Vec<Vec<Chip>> = []
     let used: f32 = 0.0
     for one in all {
@@ -116,16 +116,16 @@ fn chips(mut v: ui.View<proton.msg.Msg>, key: str, all: Vec<Chip>, width: f32, r
     }
 }
 
-fn card_style(mut v: ui.View<proton.msg.Msg>, pad: f32 = 0.0) -> ui.StyleId needs { std.sys.Fs, Paint } {
+fn card_style(mut v: ui.View<proton.msg.Msg>, pad: f32 = 0.0) -> ui.StyleId needs { Paint } {
     v.style(ui.Style { clip_children: true, ..ui.Style.plain().with_bg(sidebar_color()).with_border(1.0, separator()).with_radius(10.0).with_pad_all(pad) })
 }
 
-fn line(mut v: ui.View<proton.msg.Msg>, key: str) needs { std.sys.Fs, Paint } {
+fn line(mut v: ui.View<proton.msg.Msg>, key: str) needs { Paint } {
     v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style.plain().with_bg(separator())) })
 }
 
 /// A row of a card: words with a note below them, and what `body` draws at the right.
-fn setting_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, body: |mut ui.View<proton.msg.Msg>| -> (), wrong: bool = false, about: str = "") needs { std.sys.Fs, Paint } {
+fn setting_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, body: |mut ui.View<proton.msg.Msg>| -> (), wrong: bool = false, about: str = "") needs { Paint } {
     let style = v.style(ui.Style.plain().with_pad_xy(16.0, 8.0))
     v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, style: style }) {
         mut v => {
@@ -142,7 +142,7 @@ fn setting_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, b
     line(mut v, "${key}-line")
 }
 
-fn switch(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, ready: bool, move msg: proton.msg.Msg) needs { std.sys.Fs, Paint } {
+fn switch(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, ready: bool, move msg: proton.msg.Msg) needs { Paint } {
     let track = v.style(ui.Style.plain().with_radius(10.0).with_bg(if on { accent_color() } else { separator() }).with_opacity(if ready { 1.0 } else { faded() }))
     v.stack(key, ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 20.0 }, style: track }) {
         mut v => {
@@ -162,11 +162,11 @@ fn switch(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, ready: 
     }
 }
 
-fn input_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { std.sys.Fs, Paint } {
+fn input_style(mut v: ui.View<proton.msg.Msg>) -> ui.StyleId needs { Paint } {
     v.style(ui.Style.plain().with_bg(field_color()).with_color(text_color()).with_border(1.0, separator()).with_radius(8.0).with_pad_xy(10.0, 0.0))
 }
 
-fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if e.search.trim().is_empty() {
         v.row("recommended-row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) {
             mut v => {
@@ -200,7 +200,7 @@ fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<p
 }
 
 /// A text field of the page for Gamescope and MangoHud.
-fn overlay_field(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, nth: u64, word: str, example: str, note: str = "") needs { std.sys.Fs, Paint } {
+fn overlay_field(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, nth: u64, word: str, example: str, note: str = "") needs { Paint } {
     let wrong = proton.editor.field_unused(e, nth)
     let below = if wrong { proton.i18n.t(s.lang, "value_unused") } else { note.clone() }
     setting_row(mut v, "field-row-${nth}", proton.i18n.t(s.lang, word), below, { mut v =>
@@ -208,7 +208,7 @@ fn overlay_field(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<
     }, wrong)
 }
 
-fn screen_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn screen_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let default_word = proton.i18n.t(s.lang, "setting_default")
     hint(mut v, "screen-hint", proton.i18n.t(s.lang, "screen_hint"))
     let scope = proton.core.overlay.scope(e.draft)
@@ -268,7 +268,7 @@ fn screen_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<pr
     }
 }
 
-fn hud_choice(e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, values: Vec<(str, Option<str>)>) needs { std.sys.Fs, Paint } {
+fn hud_choice(e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, values: Vec<(str, Option<str>)>) needs { Paint } {
     let now = proton.core.overlay.hud(e.draft, key)
     let row: Vec<Chip> = []
     for nth in 0..values.len() {
@@ -278,7 +278,7 @@ fn hud_choice(e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, key: str,
     setting_row(mut v, key, word, note, { mut v => chips(mut v, "values", row, 440.0) })
 }
 
-fn wine_choice(e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, word: str, about: str, section: str, key: str, values: Vec<(str, std.json.Value)>) needs { std.sys.Fs, Paint } {
+fn wine_choice(e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, word: str, about: str, section: str, key: str, values: Vec<(str, std.json.Value)>) needs { Paint } {
     let now = proton.core.yaml.field(proton.core.yaml.field(e.settings, section), key)
     let row: Vec<Chip> = []
     for nth in 0..values.len() {
@@ -288,7 +288,7 @@ fn wine_choice(e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>, word: st
     setting_row(mut v, "${section}-${key}", word, "", { mut v => chips(mut v, "values", row, 440.0) }, false, about)
 }
 
-fn wine_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn wine_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     hint(mut v, "wine-hint", proton.i18n.t(s.lang, "wine_hint"))
     v.col("wine-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
         mut v => {
@@ -315,7 +315,7 @@ fn wine_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<prot
     }
 }
 
-fn profiles_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn profiles_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     hint(mut v, "profiles-hint", proton.i18n.t(s.lang, "profiles_hint"))
     v.row("profile-new", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
         mut v => {
@@ -356,7 +356,7 @@ fn setup_words(s: proton.state.State, launcher: proton.core.models.Launcher, too
     "${tool.clone() ?? none} · ${options.clone() ?? proton.i18n.t(s.lang, "no_launch_options")}"
 }
 
-fn draw_log(s: proton.state.State, e: proton.editor.Editor, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_log(s: proton.state.State, e: proton.editor.Editor, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if !e.log_read { hint(mut v, "log-waiting", proton.i18n.t(s.lang, "waiting")); return }
     let log = (e.log.clone()) ?? {
         hint(mut v, "no-log", proton.i18n.t(s.lang, "no_log"))
@@ -369,7 +369,7 @@ fn draw_log(s: proton.state.State, e: proton.editor.Editor, game: proton.core.mo
             mut v => {
                 v.text_box("words", proton.i18n.t(s.lang, cause.0).replace("{}", cause.1), .Fill, .Hug, plain_text_style(mut v, text_color()))
                 if cause.0 == "log_prefix" {
-                    let ready = proton.core.cleanup.is_prefix(game.prefix) && e.can_replace && !s.tidying
+                    let ready = s.prefixes.contains(game.prefix) && e.can_replace && !s.tidying
                     pill(mut v, "fix-prefix", proton.i18n.t(s.lang, "fix_prefix"), .Main, ready, on_editor(.FixPrefix))
                 }
                 if cause.0 == "log_vulkan" { pill(mut v, "fix-vulkan", proton.i18n.t(s.lang, "system"), .Main, true, on_editor(.OpenSystem)) }
@@ -393,11 +393,11 @@ fn draw_log(s: proton.state.State, e: proton.editor.Editor, game: proton.core.mo
     }
 }
 
-fn card_heading(mut v: ui.View<proton.msg.Msg>, key: str, word: str) needs { std.sys.Fs, Paint } {
+fn card_heading(mut v: ui.View<proton.msg.Msg>, key: str, word: str) needs { Paint } {
     v.text(key, word, v.style(ui.Style.plain().with_color(text_color()).with_font(body_text()).with_pad_xy(16.0, 12.0)))
 }
 
-fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, game: proton.core.models.Game, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, game: proton.core.models.Game, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let problems: Vec<proton.core.status.Problem> = if idx < s.problems.len() { s.problems[idx].clone() } else { [] }
     if !problems.is_empty() {
         v.col("problems", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_style(mut v, 16.0) }) {
@@ -442,10 +442,10 @@ fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.co
     }
     v.col("run-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
         mut v => setting_row(mut v, "run", proton.i18n.t(s.lang, "run_program"), proton.i18n.t(s.lang, "run_hint"), { mut v =>
-            pill(mut v, "run-program", proton.i18n.t(s.lang, "run_choose"), .Plain, proton.core.runner.drive(game.prefix) is .Some(_), on_editor(.RunProgram))
+            pill(mut v, "run-program", proton.i18n.t(s.lang, "run_choose"), .Plain, s.prefixes.contains(game.prefix), on_editor(.RunProgram))
         })
     }
-    let there = proton.core.cleanup.is_prefix(game.prefix) && !s.tidying
+    let there = s.prefixes.contains(game.prefix) && !s.tidying
     let put_back = e.can_replace && !s.tidying
     v.col("prefix-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
         mut v => setting_row(mut v, "prefix", proton.i18n.t(s.lang, "prefix_label"), proton.i18n.t(s.lang, "saves_warning"), { mut v =>
@@ -485,7 +485,7 @@ fn page_word(lang: proton.i18n.Words, page: proton.editor.Page) -> str {
 }
 
 /// The panel for the options of one game, or of all selected games together.
-fn draw_editor(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_editor(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let launcher = proton.state.owner(s, e.launcher_id) ?? return
     let at: Option<u64> = .None
     if !e.bulk {
@@ -512,7 +512,7 @@ fn draw_editor(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<pr
     }
 }
 
-fn draw_editor_panel(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, at: Option<u64>, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_editor_panel(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, at: Option<u64>, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let games = proton.state.editor_games(s, e)
     let name = if e.bulk { "${games.len()} ${proton.i18n.t(s.lang, "selected")}" } else { games[0].name.clone() }
     let lutris = launcher.kind == .Lutris
@@ -523,8 +523,8 @@ fn draw_editor_panel(s: proton.state.State, e: proton.editor.Editor, launcher: p
                 let game = games[0].clone()
                 pill(mut v, "play", open_label(s, launcher), .Plain, true, .Play(idx))
                 if !lutris && game.program is .None { pill(mut v, "protondb", "ProtonDB", .Plain, true, .Open("https://www.protondb.com/app/${game.app_id}")) }
-                pill(mut v, "game-folder", proton.i18n.t(s.lang, "open_folder"), .Plain, proton.core.cleanup.is_dir(game.folder), .Open(game.folder.clone()))
-                pill(mut v, "game-prefix", proton.i18n.t(s.lang, "open_prefix"), .Plain, proton.core.cleanup.is_dir(game.prefix), .Open(game.prefix.clone()))
+                pill(mut v, "game-folder", proton.i18n.t(s.lang, "open_folder"), .Plain, s.there.contains(game.folder), .Open(game.folder.clone()))
+                pill(mut v, "game-prefix", proton.i18n.t(s.lang, "open_prefix"), .Plain, s.there.contains(game.prefix), .Open(game.prefix.clone()))
             }
         }
     }
@@ -634,7 +634,7 @@ fn counting_word(s: proton.state.State) -> str {
     }
 }
 
-fn community_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn community_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let about = match s.community {
         .Some(all) => filled(proton.i18n.t(s.lang, "community_date"), [proton.core.community.date(all.source)])
         .None => proton.i18n.t(s.lang, "community_hint")

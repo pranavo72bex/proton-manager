@@ -195,46 +195,21 @@ pub fn default_settings() -> Settings {
     }
 }
 
-/// The path of `settings.json` under an XDG config folder, or `home/.config`.
-pub fn path_in(home: str, xdg_config_home: str) -> str {
-    let base = if xdg_config_home.is_empty() {
-        proton.core.paths.join(home, ".config")
-    } else {
-        proton.core.paths.normalize(xdg_config_home)
-    }
-    proton.core.paths.join(base, "proton-manager/settings.json")
-}
-
-/// Keep a damaged settings file beside the new one and report where it went.
-fn damaged(path: str) -> (Settings, str) needs { std.sys.Fs } {
-    let copy = "${path}.damaged"
-    let _ = try { std.sys.Fs.copy_file(path, copy.clone())? } catch {
-        std.sys.IoError { .. } => 0
-    }
-    let copied = std.sys.Fs.exists(copy.clone()) ?? false
-    let detail = if copied { "a copy is in ${copy}" } else { "no copy could be made: ${path}" }
-    (default_settings(), "${path}: not valid JSON; ${detail}")
-}
-
-/// Read settings. A missing file gives the defaults. A damaged file is copied to
-/// `<path>.damaged` and the problem is returned in the second value.
+/// Read settings. A missing file gives the defaults. A file that cannot be used is copied to
+/// `<path>.damaged`, because the next save replaces it, and the second value says why.
 pub fn load(path: str) -> (Settings, str) needs { std.sys.Fs } {
-    let text = try { std.sys.Fs.read_text(path)? } catch {
-        std.sys.IoError { .. } => return (default_settings(), "")
-        std.Malformed { .. } => return (default_settings(), "${path}: not valid text")
+    let problem = ""
+    try { return (std.json.decode<Settings>(std.sys.Fs.read_text(path)?)?, "") } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind == .NotFound { return (default_settings(), "") }
+            problem = "it cannot be read"
+        }
+        _ => problem = "it is damaged"
     }
-    let decoded = try { std.json.decode<Settings>(text)? } catch {
-        std.json.Bad { .. } => return damaged(path)
-    }
-    (decoded, "")
+    (default_settings(), proton.core.store.damaged(path, problem))
 }
 
 /// Write settings in one step through the filesystem layer.
-pub fn save(path: str, s: Settings) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
-    let parent = proton.core.paths.parent(path)
-    if !parent.is_empty() && parent != "/" {
-        std.sys.Fs.make_dir_all(parent)?
-    }
-    let json = std.json.encode_pretty(s)
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(json))?
+pub fn save(path: str, s: Settings) -> () needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    proton.core.store.save(path, std.json.encode_pretty(s))?
 }

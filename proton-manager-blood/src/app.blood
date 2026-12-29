@@ -9,6 +9,7 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
     let data_root = if data.is_empty() { proton.core.paths.join(dirs.home.clone(), ".local/share") } else { data.clone() }
     let programs = proton.core.paths.environment(data_root)
     let world = proton.jobs.load(dirs, customs, data, config, programs)
+    s.catalog = proton.core.catalog.open(s.settings.catalog, dirs) ?? []
     proton.state.take(mut s, move world)
     let measure = s.outbox.clone()
     s.outbox = []
@@ -17,7 +18,7 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
     if !problem.is_empty() { proton.state.fail_with(mut s, "settings_damaged", problem) }
     if !s.settings.welcomed { s.list = .Welcome }
     proton.state.ask_lists(mut s, false)
-    if !s.settings.catalog.is_empty() { s.outbox.push(.Catalog { asked: false }) }
+    if !s.settings.catalog.is_empty() { proton.state.ask_catalog(mut s, false) }
     if s.settings.check_updates_on_start { s.outbox.push(.CheckApp) }
     for job in measure { s.outbox.push(job.clone()) }
     s.outbox.push(.FindOldSettings)
@@ -44,7 +45,7 @@ fn installed_fonts() -> str needs { std.sys.Process } {
 }
 
 /// Runs the window. Local changes run on one task, downloads on another, release lists on a few.
-pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Unix, std.sys.Poll } {
+pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Unix, std.sys.Poll, std.sys.Random } {
     let state = bootstrap(dirs, [], data, config)
     let data_root = if data.is_empty() { proton.core.paths.join(dirs.home.clone(), ".local/share") } else { data.clone() }
     let programs = proton.core.paths.environment(data_root)
@@ -85,27 +86,30 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             r.set_fonts(move fonts)
         }
         let opened = false
+        let pads = proton.core.gamepad.none()
+        let taps = proton.core.gamepad.Taps {}
+        let presses: Vec<proton.core.gamepad.Press> = []
+        let ticked: u64 = 0
+        let host: u64 = 0
         let resized = false
         let seen: (f32, f32) = (0.0, 0.0)
         let known = state.settings.window ?? []
         let width = std.f32.max(if known.len() == 2 { known[0] } else { 1060.0 }, 720.0)
         let height = std.f32.max(if known.len() == 2 { known[1] } else { 680.0 }, 480.0)
-        while r.next(mut state, { _: proton.state.State, mut sh: ui.app.Shell<ui.app.Main, proton.msg.Msg> =>
+        while r.next(mut state, { s: proton.state.State, mut sh: ui.app.Shell<ui.app.Main, proton.msg.Msg> =>
             sh.window(ui.app.MAIN, "Proton Manager", width, height)
             sh.on_change({ now => proton.msg.Msg.Active(now.focused) })
-            sh.every("jobs", std.time.millis(100), proton.msg.Msg.Tick)
+            if s.presses { sh.at("pads", 0, proton.msg.Msg.Pads) }
         }, { _: ui.app.Main, s: proton.state.State, mut v: ui.View<proton.msg.Msg> => proton.ui.draw(s, mut v) }, { mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg> =>
-            if msg is .Tick {
-                while reports.try_recv() is .Ok(report) { proton.ui.update(mut s, .Report(report), mut cmds) }
-                while dark.try_recv() is .Ok(on) { s.dark = on }
-                read_progress(mut s, progress)
-                if s.counting is .Some(_) { s.counting = .Some((counting.done.load(.Relaxed), counting.total.load(.Relaxed))) }
-                if s.scaling is .Some(_) { s.scaling = .Some((scaling.done.load(.Relaxed), scaling.total.load(.Relaxed), scaling.retrying.load(.Relaxed))) }
-            }
+            let now = std.sys.Clock.now()
+            if msg is .Pads { press_pads(mut s, mut presses, mut taps, host, seen, mut cmds) }
+            else if msg is .Escape { if proton.core.gamepad.repeats(mut taps.escapes, "keys", .Escape, now) { return } }
+            else if by_user(msg) && !proton.core.gamepad.act(mut taps, now) { return }
             proton.ui.update(mut s, move msg, mut cmds)
             if s.quit { cmds.quit() }
+            // Only this task writes it, and before the next download is sent, so no cancel is lost or hits another download.
+            progress.cancelled.store(s.stopping, .Relaxed)
             dispatch(mut s, files, net, lists, counts, runs, scalers, asks, reports)
-            if s.stopping { progress.cancelled.store(true, .Relaxed) }
         }) {
             // A window that cannot open would otherwise be asked for again and again.
             if !r.is_open(ui.app.MAIN) { break }
@@ -113,6 +117,25 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
                 let _ = ui.engine.host_clipboard_write(r.window_handle(ui.app.MAIN), state.copied)
                 state.copied = ""
             }
+            host = r.window_handle(ui.app.MAIN)
+            // Every message draws the whole window again, so what comes by itself is looked at here, without one.
+            let now = std.sys.Clock.now()
+            read_pads(mut state, mut pads, mut presses, host, now)
+            if now >= ticked + TICK_NS {
+                ticked = now
+                let changed = proton.state.moves(state)
+                while reports.try_recv() is .Ok(report) { proton.state.apply(mut state, .Report(report)); changed = true }
+                while dark.try_recv() is .Ok(on) { state.dark = on; changed = true }
+                read_progress(mut state, progress)
+                if state.counting is .Some(_) { state.counting = .Some((counting.done.load(.Relaxed), counting.total.load(.Relaxed))) }
+                if state.scaling is .Some(_) { state.scaling = .Some((scaling.done.load(.Relaxed), scaling.total.load(.Relaxed), scaling.retrying.load(.Relaxed))) }
+                proton.state.apply(mut state, .Tick)
+                if changed || !state.outbox.is_empty() { r.invalidate(ui.app.MAIN) }
+                progress.cancelled.store(state.stopping, .Relaxed)
+                dispatch(mut state, files, net, lists, counts, runs, scalers, asks, reports)
+                if state.quit { r.request_quit() }
+            }
+            r.set_idle_wait_ms(if proton.core.gamepad.connected(pads) { 16 } else { 100 })
             if !opened {
                 ui.WindowHost.set_min_size(r.window_handle(ui.app.MAIN), 720.0, 480.0)
                 ui.WindowHost.set_logical_size(r.window_handle(ui.app.MAIN), width.to_u32(), height.to_u32())
@@ -125,9 +148,10 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             }
         }
         r.close()
+        proton.core.gamepad.close(move pads)
         if !opened { code = 2 }
         if resized {
-            try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), state.settings)? } catch { e => proton.core.log.note("the size of the window was not saved: ${proton.core.archive.io_failure(e).why}") }
+            try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), state.settings)? } catch { e => proton.core.log.note("the size of the window was not saved: ${e.why}") }
         }
         progress.cancelled.store(true, .Relaxed)
         // Lists that nobody reads any more are not asked for.
@@ -164,6 +188,60 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     asks.close_drain({ move dialog => proton.jobs.drop_dialog(move dialog) })
     reports.release()
     code
+}
+
+const TICK_NS: u64 = 100000000
+
+/// Reads the controllers only while the window is active and no game was just started.
+fn read_pads(mut s: proton.state.State, mut pads: proton.core.gamepad.Pads, mut presses: Vec<proton.core.gamepad.Press>, host: u64, now: u64) needs { std.sys.Fs } {
+    if !s.active || s.game_ticks > 0 || host == 0 {
+        proton.core.gamepad.rest(mut pads)
+        presses.clear()
+    } else {
+        for press in proton.core.gamepad.poll(mut pads, "/dev/input", now) { presses.push(press) }
+    }
+    s.presses = !presses.is_empty()
+}
+
+/// Does what the presses on the controllers mean, mostly by typing the matching key.
+fn press_pads(mut s: proton.state.State, mut presses: Vec<proton.core.gamepad.Press>, mut taps: proton.core.gamepad.Taps, host: u64, size: (f32, f32), mut cmds: ui.Cmds<proton.msg.Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let over = proton.state.in_overlay(s)
+    let now = std.sys.Clock.now()
+    for press in presses {
+        match press {
+            .Enter => if proton.core.gamepad.enter(mut taps, now) { type_key(host, 13, 0) }
+            .Escape => if !proton.core.gamepad.repeats(mut taps.escapes, "pad", .Escape, now) { proton.state.apply(mut s, .Escape) }
+            .Down => type_key(host, 9, 0)
+            .Up => type_key(host, 9, SHIFT)
+            .Right => {
+                // The page follows the last row of the sidebar.
+                if !over { cmds.focus(proton.ui.sidebar_end()) }
+                type_key(host, 9, 0)
+            }
+            .Left => if over { type_key(host, 9, SHIFT) } else { cmds.focus(proton.ui.sidebar_start(s)) }
+            .PreviousView => proton.state.apply(mut s, .StepView { next: false })
+            .NextView => proton.state.apply(mut s, .StepView { next: true })
+            .Scroll { down } => {
+                // Scrolling reaches what is under the mouse: the lists are right of the middle.
+                let _ = ui.WindowHost.post_event(host, ui.engine.EV_MOVE.to_u64(), 0, (size.0 * 0.6 * 16.0).to_i64(), (size.1 * 0.5 * 16.0).to_i64())
+                let _ = ui.WindowHost.post_event(host, ui.engine.EV_SCROLL.to_u64(), 0, 0, (down * -18.0 * 16.0).to_i64())
+            }
+        }
+    }
+    presses.clear()
+    s.presses = false
+}
+
+/// A message that comes from a click or a key, not from a clock, a task, the mouse that moves or typed text.
+fn by_user(msg: proton.msg.Msg) -> bool {
+    match msg { .Tick | .Pads | .Report(_) | .Active(_) | .Tip { .. } | .Query(_) => false, _ => true }
+}
+
+const SHIFT: u64 = 2
+
+fn type_key(host: u64, code: i64, mods: u64) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.post_event(host, ui.engine.EV_KEY.to_u64(), mods, code, 0)
+    let _ = ui.WindowHost.post_event(host, ui.engine.EV_KEY_UP.to_u64(), mods, code, 0)
 }
 
 fn dispatch(mut s: proton.state.State, files: std.sync.Channel<proton.jobs.Job>, net: std.sync.Channel<proton.jobs.Job>, lists: std.sync.Channel<proton.jobs.Job>, counts: std.sync.Channel<proton.jobs.Job>, runs: std.sync.Channel<proton.jobs.Job>, scalers: std.sync.Channel<proton.jobs.Job>, asks: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>) needs { std.sys.Fs, std.sys.Env, std.sys.Unix } {
@@ -258,8 +336,6 @@ fn net_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<p
                 progress.unpacking.store(false, .Relaxed)
                 progress.retrying.store(false, .Relaxed)
                 progress.unverified.store(false, .Relaxed)
-                // shortcut: a cancel of the previous item that lands just now stops this one too; give each job its own flag if seen.
-                progress.cancelled.store(false, .Relaxed)
                 let _ = reports.send(provide { std.sys.Env.Fixed(env.clone()) } { proton.jobs.install(id, launcher, entry, dirs, progress) })
             }
             _ => ()
@@ -286,7 +362,7 @@ fn lists_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel
 }
 
 /// Runs twice, for the reports and for OptiScaler: large downloads that must not hold up a version.
-fn counts_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+fn counts_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Random } {
     loop {
         let job = jobs.recv() ?? break
         progress.done.store(0, .Relaxed)

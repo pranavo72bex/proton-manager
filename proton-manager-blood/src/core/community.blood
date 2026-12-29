@@ -142,7 +142,7 @@ fn newest(names: Vec<str>) -> Option<str> {
 
 /// Downloads the newest archive at `from`, unless `old` was made from it, and counts its reports.
 /// Gives false when there is nothing newer.
-pub fn fetch(from: str, old: str, cache: str, net: proton.core.download.Net, progress: proton.core.download.Progress) -> bool needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+pub fn fetch(from: str, old: str, cache: str, net: proton.core.download.Net, progress: proton.core.download.Progress) -> bool needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Random } fails { proton.core.archive.Failure } {
     let url = ""
     let name = ""
     match place(from)? {
@@ -169,7 +169,8 @@ pub fn fetch(from: str, old: str, cache: str, net: proton.core.download.Net, pro
         std.sys.Fs.with_lock<()>(part, .ExclusiveNonBlocking, { =>
             proton.core.download.fetch(part, url, .None, net, progress)?
             let time = proton.core.compat.now()
-            let counter = Counter { since: if time > RECENT { time - RECENT } else { 0 } }
+            let key = try { std.crypto.SipKey.random()? } catch { _ => fail failure("the computer gives no random numbers") }
+            let counter = Counter { since: if time > RECENT { time - RECENT } else { 0 }, key: key }
             proton.core.archive.read_member<proton.core.archive.Failure>(part, ".json", { => !proton.core.download.is_cancelled(progress) }, { chunk => feed(mut counter, chunk)? })?
             finish(counter)?
             proton.core.compat.write(cache, cache_file(cache), written(counter.games, name, from))?
@@ -184,13 +185,19 @@ pub fn fetch(from: str, old: str, cache: str, net: proton.core.download.Net, pro
 
 struct Count {
     kinds: [(u32, u32); 3]
-    options: Map<str, u32>
-    versions: Map<str, u32>
+    options: std.SecureMap<str, u32>
+    versions: std.SecureMap<str, u32>
+}
+
+fn no_reports(key: std.crypto.SipKey) -> Count {
+    Count { kinds: [(0, 0), (0, 0), (0, 0)], options: std.SecureMap.with_key(key), versions: std.SecureMap.with_key(key) }
 }
 
 /// Counts the reports one by one, because the whole text does not fit in the memory of small computers.
 struct Counter {
     since: u64
+    /// Random for a real download, so that no text of a stranger can make the maps slow.
+    key: std.crypto.SipKey = std.crypto.SipKey.from_bytes([0u8; 16])
     games: Map<u64, Count> = Map.new()
     /// The start of a report that goes on in the next piece of text.
     kept: Vec<u8> = []
@@ -238,7 +245,7 @@ fn feed(mut c: Counter, chunk: [u8]) fails { proton.core.archive.Failure } {
                 for one in chunk[start..at + 1] { c.kept.push(one) }
                 let report = try { std.json.Value.parse(std.text.from_utf8(c.kept)?)? } catch { _ => fail broken() }
                 c.kept.clear()
-                add(mut c.games, report, c.since)
+                add(mut c.games, report, c.since, c.key)
             }
         }
     }
@@ -247,13 +254,13 @@ fn feed(mut c: Counter, chunk: [u8]) fails { proton.core.archive.Failure } {
 
 fn finish(c: Counter) fails { proton.core.archive.Failure } { if !c.ended { fail broken() } }
 
-fn one_more(mut counts: Map<str, u32>, move word: str) {
+fn one_more(mut counts: std.SecureMap<str, u32>, move word: str) {
     let had = counts.get_cloned(word) ?? 0
     counts.insert(word, had + 1)
 }
 
 // Values are read loosely: one odd report must not lose all others.
-fn add(mut games: Map<u64, Count>, report: std.json.Value, since: u64) {
+fn add(mut games: Map<u64, Count>, report: std.json.Value, since: u64, key: std.crypto.SipKey) {
     let time = report.get("timestamp") ?? return
     if (time.as_u64() ?? return) < since { return }
     let app = report.get("app") ?? return
@@ -270,8 +277,8 @@ fn add(mut games: Map<u64, Count>, report: std.json.Value, since: u64) {
     let options = answers.get("launchOptions") ?? std.json.Value.Null
     let version = answers.get("customProtonVersion") ?? std.json.Value.Null
     // The update runs only for a game that is there already.
-    if games.get_view(app_id) is .None { games.insert(app_id, Count { kinds: [(0, 0), (0, 0), (0, 0)], options: Map.new(), versions: Map.new() }) }
-    let _ = games.update_or_insert(app_id, { => Count { kinds: [(0, 0), (0, 0), (0, 0)], options: Map.new(), versions: Map.new() } }, { mut game =>
+    if games.get_view(app_id) is .None { games.insert(app_id, no_reports(key)) }
+    let _ = games.update_or_insert(app_id, { => no_reports(key) }, { mut game =>
         for nth in 0..3 {
             if variant.as_str() is .Some(kind) && kind == KINDS[nth].0 {
                 let (yes, all) = game.kinds[nth]
@@ -285,7 +292,7 @@ fn add(mut games: Map<u64, Count>, report: std.json.Value, since: u64) {
     })
 }
 
-fn top_of(counts: Map<str, u32>) -> Vec<(str, u32)> {
+fn top_of(counts: std.SecureMap<str, u32>) -> Vec<(str, u32)> {
     let list: Vec<(str, u32)> = []
     for word in counts.keys() {
         let count = counts.get_cloned(word) ?? 0

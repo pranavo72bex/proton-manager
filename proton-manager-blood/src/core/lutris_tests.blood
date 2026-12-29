@@ -48,3 +48,34 @@ test "launch options are written to a library" {
         assert std.sys.Fs.exists("$root/games/one-1.yml.proton-manager.bak")?
     }
 }
+
+test "a new value leaves every other line of a random file as it was" (seed: u64, mut random: std.Tape) {
+    let extras = ["# note", "other: 'it''s'", "more: \"a: #b\"", "list:\n  - one\n  - two", "map:\n    deep: 1", ""]
+    for _ in 0..proton.core.random.TRIES {
+        let used: Vec<str> = []
+        for one in extras { if random.bool() { used.push("  ${one}") } }
+        let at = random.pick(used.len() + 1)
+        let before = ""
+        let after = ""
+        for i in 0..used.len() { if i < at { before.push("${used[i]}\n") } else { after.push("${used[i]}\n") } }
+        let head = "game:\n  exe: a.exe\n# mine\nwine:\n$before  version: "
+        let tail = "\n${after}system:\n  env:\n    A: '1'\n"
+        let new = proton.core.random.text(mut random, ["a", " ", "'", "\"", ":", "#", "é"], 6)
+        assert edit("${head}GE-old$tail", one("wine", "version", .Str { value: new.clone() }))? == "$head${std.json.encode(new)}$tail"
+    }
+}
+
+test "a damaged library is named and gives no trap" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/l")?
+        for size in [0u64, 1, 15, 16, 99, 100, 4096] {
+            let bytes = std.bytes.of_str("SQLite format 3\0")
+            while bytes.len() < size { bytes.push(random.pick(256).to_u8()) }
+            std.sys.Fs.write("/l/pga.db", bytes.view_of()[0..size].to_vec())?
+            let problems: Vec<str> = []
+            assert read_games("/l", "lutris", mut problems).is_empty()
+        }
+        let _ = try edit(proton.core.random.damaged_text(mut random, CONFIG), one("wine", "version", .Null))
+    }
+}

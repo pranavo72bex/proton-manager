@@ -24,10 +24,16 @@ printf '"libraryfolders"\n{\n"0"\n{\n"path" "%s"\n"apps"\n{\n"620" "1"\n}\n}\n}\
 printf '"AppState"\n{\n"appid" "620"\n"name" "Portal 2"\n"StateFlags" "4"\n"installdir" "Portal 2"\n}\n' > "$steam/steamapps/appmanifest_620.acf"
 printf '"InstallConfigStore"\n{\n"Software"\n{\n"Valve"\n{\n"Steam"\n{\n"CompatToolMapping"\n{\n"620"\n{\n"name" "GE-Proton9-1"\n"config" ""\n"priority" "250"\n}\n}\n}\n}\n}\n}\n' > "$steam/config/config.vdf"
 
+# Two tools of Lutris with one name: the first is removed.
+mkdir -p "$work/start/.local/share/lutris/runners/wine/same/bin" "$work/start/.local/share/lutris/runtime/dxvk/same/x64"
+touch "$work/start/.local/share/lutris/runners/wine/same/bin/wine" "$work/start/.local/share/lutris/runtime/dxvk/same/x64/d3d11.dll"
+
 # The Rust app shows Steam only when its program exists.
 mkdir -p "$work/bin"
-printf '#!/bin/sh\n' > "$work/bin/steam"
-chmod +x "$work/bin/steam"
+for name in steam lutris; do
+    printf '#!/bin/sh\n' > "$work/bin/$name"
+    chmod +x "$work/bin/$name"
+done
 programs=$work/bin:/usr/bin:/bin
 
 # run APP NAME ARGS...: saves output, errors, exit code and the files left behind.
@@ -66,6 +72,7 @@ same() {
 }
 
 same help
+same --version
 same launchers
 same launchers --json
 same list
@@ -84,6 +91,8 @@ same uninstall GE-Proton9-2
 same uninstall GE-Proton9-1
 same uninstall ../config
 same uninstall no-such-folder
+same --launcher lutris list --json
+same --launcher lutris uninstall same
 same no-such-command
 same --json help
 programs=$work/empty

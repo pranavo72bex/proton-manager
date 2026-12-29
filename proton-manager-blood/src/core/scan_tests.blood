@@ -95,3 +95,13 @@ test "missing launcher folder is reported as a problem" {
         assert problems.len() == 1
     }
 }
+
+test "tools are listed by folder, and then by name" {
+    provide { std.sys.MemFs } {
+        for path in ["/l/runtime/dxvk/a/x64", "/l/runners/wine/b/bin", "/l/runners/wine/a/bin"] { std.sys.Fs.make_dir_all(path)? }
+        let launcher = proton.core.models.Launcher { id: "lutris", name: "Lutris", kind: .Lutris, root: "/l", packaging: .System }
+        let found: Vec<str> = []
+        for tool in installed_tools(launcher) { found.push(tool.folder.clone()) }
+        assert found == ["/l/runners/wine/a", "/l/runners/wine/b", "/l/runtime/dxvk/a"]
+    }
+}

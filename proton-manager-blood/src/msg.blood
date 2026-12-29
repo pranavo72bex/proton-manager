@@ -14,6 +14,10 @@ pub enum Msg {
     Refresh
     Report(proton.jobs.Report)
     Tick
+    /// Time to read the controllers.
+    Pads
+    /// The next or the previous page, for a controller.
+    StepView { next: bool }
     /// The pointer is on a control that has a word to show; empty text when it left.
     Tip { text: str, x: f32, y: f32 }
     BackupPrefix { game_index: u64 }
@@ -49,6 +53,7 @@ pub enum Msg {
     ChooseLauncher(u64)
     OpenPlace(proton.state.Place)
     AddFolder
+    ChooseFile
     DropFolder(str)
     /// `replace` is the folder that the version takes the place of.
     InstallNew { entry: proton.core.feeds.Entry, replace: str }

@@ -1,0 +1,67 @@
+namespace proton.core.proxy
+
+fn read(text: str) -> Option<Proxy> { try { .Some(parse(text)?) } catch { _ => .None } }
+
+test "the address of a proxy is read" {
+    assert read("http://proxy.example:3128") == .Some(Proxy { host: "proxy.example", port: 3128 })
+    assert read(" proxy.example/ ") == .Some(Proxy { host: "proxy.example", port: 80 })
+    assert read("HTTP://[::1]:8080/x") == .Some(Proxy { host: "::1", port: 8080 })
+    assert read("http://me:p%40ss@10.0.0.1:1") == .Some(Proxy { host: "10.0.0.1", port: 1, auth: "Basic bWU6cEBzcw==" })
+    for bad in ["", "http://", "socks5://a:1", "https://a:1", "a:0", "a:70000", "a:x", "a:", "[::1", "a b:1", "a\r\nX: y:1"] { assert read(bad) is .None }
+}
+
+test "only an answer with a status from 200 to 299 opens the tunnel" {
+    assert accepted("HTTP/1.1 200 Connection established\r\n\r\n")
+    assert accepted("HTTP/1.0 200\r\n\r\n")
+    for bad in ["", "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "HTTP/1.1 302 x\r\n\r\n", "SSH-2.0 200", "HTTP/1.1 2000 x"] { assert !accepted(bad) }
+}
+
+test "a stand-in address gives its name back" {
+    let all = names()
+    defer std.sync.Shared.release_mutex(move all)
+    std.sync.Shared.with_mutex<Vec<str>, ()>(all, { mut list => list.push("a.example"); list.push("b.example") })
+    let ip = std.sys.IpAddr.parse(stand_in(1))?
+    assert target_of(all, std.sys.SocketAddr.from_ip(ip, 443))? == "b.example:443"
+    let plain = std.sys.IpAddr.parse("1.2.3.4")?
+    assert target_of(all, std.sys.SocketAddr.from_ip(plain, 443))? == "1.2.3.4:443"
+}
+
+/// Answers one connection like a proxy and gives back what it was asked.
+fn answer_one(listener: std.os.Fd, reply: str) -> str needs { std.sys.Net } {
+    let head = std.bytes.Bytes.new()
+    try {
+        let client = std.sys.Net.accept(listener)?
+        defer std.sys.Net.close_quiet(move client)
+        while !head.view_of().ends_with(std.bytes.of_str("\r\n\r\n")) { if std.sys.Net.recv_upto(client, mut head, 512)? == 0 { break } }
+        std.sys.Net.send(client, std.bytes.of_str(reply))?
+    } catch { _ => () }
+    std.text.from_utf8_lossy(head.view_of())
+}
+
+test "a download asks the proxy for the name and stops when the proxy refuses" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup } {
+        let dir = std.r#test.TempDir.with_prefix("pm-proxy")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = proton.core.paths.join(std.sys.Fs.resolve(dir.path())?, "settings.json")
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        std.sys.write_text(path, ("{\"proxy\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\"}"))?
+        let all = names()
+        defer std.sync.Shared.release_mutex(move all)
+        let asked = ""
+        let opened = true
+        provide { Tunnels(path, all) } {
+            provide { Lookup(path, all) } {
+                provide { http.Client.Reactor(http.ClientReactorConfig.default()) } {
+                    scope {
+                        let seen = fork { answer_one(listener, "HTTP/1.1 403 Forbidden\r\n\r\n") }
+                        opened = try { let (_status, _headers, body) = http.OpenedResponse.into_parts(http.Client.open(http.ClientRequest.get("https://files.example.invalid/a"))?); http.Client.close_body_quiet(move body); true } catch { _ => false }
+                        asked = match std.tasks.Task.join(move seen) { .Ok(text) => text, .Err(_) => "" }
+                    }
+                }
+            }
+        }
+        assert !opened
+        assert asked == "CONNECT files.example.invalid:443 HTTP/1.1\r\nHost: files.example.invalid:443\r\n\r\n"
+    }
+}

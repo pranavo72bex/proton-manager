@@ -19,3 +19,13 @@ test "sets, removes and compares fields" {
     assert same(value, other)
     assert !same(value, put(other, "a", .Null))
 }
+
+test "a damaged file is read or refused without a trap" (seed: u64, mut random: std.Tape) {
+    let good = "# mine\ngame:\n  exe: 'a b.exe' # note\n  args: \"o\\tne\"\nsystem:\n  env: {\"A\": \"x\"}\nlist:\n- a: 1\n- two\nx: |\n  wine:\n    b\n"
+    for _ in 0..proton.core.random.TRIES { let _ = try parse(proton.core.random.damaged_text(mut random, good)) }
+}
+
+test "a very deep file gives no trap" {
+    assert (try parse(std.text.repeat("- ", 20000))) is .Err(_)
+    assert (try parse("a: ${std.text.repeat("[", 20000)}")) is .Err(_)
+}

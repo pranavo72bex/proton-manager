@@ -1,0 +1,27 @@
+namespace proton.core.status
+
+fn keys(packaging: proton.core.models.Packaging, tool: Option<str>, set: str) -> Vec<(bool, str)> needs { std.sys.Fs } {
+    let steam = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: packaging }
+    let out: Vec<(bool, str)> = []
+    for one in problems(steam, set, tool, ["/s/compatibilitytools.d/Broken"], [("/s/compatibilitytools.d/Broken", "Broken")], proton.core.system.default_system()) { out.push((one.missing, one.key.clone())) }
+    out
+}
+
+test "finds what is missing and what conflicts" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/compatibilitytools.d/Broken")?
+        std.sys.write_text("/s/compatibilitytools.d/Broken/proton", "")?
+        let gone: Vec<(bool, str)> = [(true, "status_not_installed"), (true, "status_not_installed")]
+        assert keys(.Native, .None, "-novid") == []
+        assert keys(.Native, .Some("proton_9"), "") == []
+        assert keys(.Native, .Some("Broken"), "") == [(true, "status_broken")]
+        assert keys(.Native, .Some("GE-Proton1-1"), "gamemoderun %command%") == gone
+        assert keys(.Native, .None, "mangohud gamescope -f -- %command%") == gone
+        std.sys.write_text("/s/compatibilitytools.d/Broken/proton", "PROTON_ENABLE_HDR")?
+        assert keys(.Native, .Some("Broken"), "PROTON_ENABLE_HDR=1 PROTON_ENABLE_WAYLAND=1 %command%") == [(true, "status_broken"), (false, "status_unknown_option")]
+        assert keys(.Flatpak, .None, "gamemoderun %command%") == []
+        assert keys(.Native, .None, "PROTON_ENABLE_HDR=1 DXVK_NO_HDR=1 %command%") == [(false, "status_against")]
+        // An option inside another word is not that option.
+        assert keys(.Native, .None, "PROTON_ENABLE_HDR=10 DXVK_NO_HDR=1 %command%") == []
+    }
+}

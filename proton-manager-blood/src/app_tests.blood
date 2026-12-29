@@ -31,3 +31,114 @@ test "the first installed family of the list is used" {
     assert family("Noto Sans\nAdwaita Sans,Adwaita Sans Text\n") == .Some("Adwaita Sans")
     assert family("Comic Neue\nNoto Sans Mono") is .None
 }
+
+fn tool_job(name: str) -> proton.jobs.Job {
+    .Install {
+        id: name.clone()
+        launcher: proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: .Native }
+        entry: proton.core.feeds.Entry { provider: "steamtinkerlaunch", category: .Proton, name: name.clone(), folder: name.clone(), url: "https://example.org/$name.zip", size: 0, sha256: .None, sums: .Some(("https://example.org/sums", "$name.zip")), preview: false }
+    }
+}
+
+const TEST_DIRS: proton.core.paths.Dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+
+/// Runs two download tasks at once. Returns what each said, and what is in the folder afterwards.
+fn two_downloads(cancel_second: bool) -> (Vec<str>, Vec<str>) needs { std.tasks.Tasks } fails { std.sys.IoError } {
+    let archive = proton.core.zip.bytes(proton.core.zip.SCRIPT)
+    let sum = proton.core.archive.sha256_hex(archive)
+    let first = http.StubRoute.ok(.Get, .Url { url: "https://example.org/a.zip" }, 200, http.ClientHeaders.new(), archive.clone())
+    let second = http.StubRoute.ok(.Get, .Url { url: "https://example.org/b.zip" }, 200, http.ClientHeaders.new(), archive)
+    let sums = http.StubRoute.text(.Get, .Url { url: "https://example.org/sums" }, 200, "$sum  a.zip\n$sum  b.zip\n")
+    let said: Vec<str> = []
+    let there: Vec<str> = []
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move first).with_route(move second).with_route(move sums)) } {
+            std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+            let one: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
+            let two: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
+            let reports: std.sync.Channel<proton.jobs.Report> = std.sync.Channel.unbounded()
+            let going = proton.core.download.Progress {}
+            let stopped = proton.core.download.Progress {}
+            stopped.cancelled.store(cancel_second, .Relaxed)
+            let _ = one.send(tool_job("a"))
+            let _ = two.send(tool_job("b"))
+            one.close()
+            two.close()
+            scope {
+                let a = fork { net_task(one, reports, TEST_DIRS, going, std.sys.EnvMap.empty()) }
+                let b = fork { net_task(two, reports, TEST_DIRS, stopped, std.sys.EnvMap.empty()) }
+                std.tasks.Task.join(move a)
+                std.tasks.Task.join(move b)
+            }
+            while reports.try_recv() is .Ok(report) { if report is .Finished { id, why, .. } { said.push(if why.is_empty() { "$id ok" } else { "$id stopped" }) } }
+            std.sync.Channel.release(move one)
+            std.sync.Channel.release(move two)
+            std.sync.Channel.release(move reports)
+            for entry in std.sys.Fs.list("/s/compatibilitytools.d")? { there.push(entry.name.clone()) }
+        }
+    }
+    said.sort()
+    there.sort()
+    (said, there)
+}
+
+test "two downloads that run at once both arrive" {
+    let (said, there) = provide { std.tasks.PoolTasks } { two_downloads(false)? }
+    assert said == ["a ok", "b ok"]
+    assert there == ["a", "b"]
+}
+
+test "a stopped download leaves nothing while the other goes on" {
+    let (said, there) = provide { std.tasks.PoolTasks } { two_downloads(true)? }
+    assert said == ["a ok", "b stopped"]
+    assert there == ["a"]
+}
+
+test "the window closes while a download waits for a busy server" {
+    let busy = http.StubRoute.text(.Get, .Url { url: "https://example.org/a.zip" }, 503, "busy")
+    let sums = http.StubRoute.text(.Get, .Url { url: "https://example.org/sums" }, 200, "${std.text.repeat("0", 64)}  a.zip\n")
+    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Process.Test, std.sys.Env.Test, std.tasks.PoolTasks } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move busy).with_route(move sums)) } {
+            std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+            let jobs: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
+            let reports: std.sync.Channel<proton.jobs.Report> = std.sync.Channel.unbounded()
+            let progress = proton.core.download.Progress {}
+            let _ = jobs.send(tool_job("a"))
+            scope {
+                let task = fork { net_task(jobs, reports, TEST_DIRS, progress, std.sys.EnvMap.empty()) }
+                try { std.tasks.sleep(std.time.millis(50))? } catch { _ => {} }
+                progress.cancelled.store(true, .Relaxed)
+                jobs.close()
+                std.tasks.Task.join(move task)
+            }
+            let ended = if reports.try_recv() is .Ok(.Finished { why, .. }) { why.clone() } else { "nothing" }
+            std.sync.Channel.release(move jobs)
+            std.sync.Channel.release(move reports)
+            assert ended == "cancelled"
+            assert std.sys.Fs.list("/s/compatibilitytools.d")?.is_empty()
+        }
+    }
+}
+
+test "settings that are saved while a task reads them are never half read" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let path = proton.core.paths.join(TEST_DIRS.config, "settings.json")
+        std.sys.Fs.make_dir_all(TEST_DIRS.config)?
+        proton.core.settings.save(path, proton.core.settings.Settings { language: .Some("de") })?
+        let bad = std.sync.Atomic.new(0u64)
+        scope {
+            let reader = fork {
+                for _ in 0..200 {
+                    let (found, problem) = proton.jobs.settings(TEST_DIRS)
+                    if !problem.is_empty() || (found.language != .Some("de") && found.language != .Some("fr")) { let _ = bad.fetch_add(1, .Relaxed) }
+                }
+            }
+            for i in 0..200 {
+                let next = proton.core.settings.Settings { language: .Some(if i % 2 == 0 { "fr" } else { "de" }) }
+                try { proton.core.settings.save(path, next)? } catch { _ => { let _ = bad.fetch_add(1, .Relaxed) } }
+            }
+            std.tasks.Task.join(move reader)
+        }
+        assert bad.load(.Relaxed) == 0
+    }
+}

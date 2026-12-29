@@ -81,8 +81,8 @@ priv fn place(path: str) -> Option<str> needs { std.sys.Fs } {
     .Some(proton.core.paths.join(dir, proton.core.paths.basename(path)))
 }
 
-priv fn name_of(launcher: proton.core.models.Launcher, path: str) -> str needs { std.sys.Fs } {
-    if launcher.kind == .Steam { proton.core.scan.tool_name(path) } else { proton.core.paths.basename(path) }
+priv fn name_of(launcher: proton.core.models.Launcher, path: str) -> str needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if launcher.kind == .Steam { proton.core.scan.read_name(path)? } else { proton.core.paths.basename(path) }
 }
 
 /// What a launcher calls this tool folder; nothing when it cannot run games with it.
@@ -106,7 +106,7 @@ pub fn names_for(launcher: proton.core.models.Launcher, tool: str) -> Vec<str> n
             let path = proton.core.paths.join(dir.clone(), entry.name.clone())
             let real: Option<str> = try { .Some(std.sys.Fs.resolve(path.clone())?) } catch { _ => .None }
             if (own is .Some(_) && place(path.clone()) == own) || (target is .Some(_) && real == target) {
-                names.push(name_of(launcher, path))
+                names.push(name_of(launcher, path)?)
             } else if entry.name == proton.core.paths.basename(tool) {
                 own_copy = true
             }
@@ -114,7 +114,7 @@ pub fn names_for(launcher: proton.core.models.Launcher, tool: str) -> Vec<str> n
     }
     // Lutris and Heroic also run the tools in Steam's folder, by name.
     if names.is_empty() && !own_copy && (listed || (launcher.kind != .Steam && launcher.kind != .Bottles)) {
-        names.push(name_of(launcher, tool))
+        names.push(name_of(launcher, tool)?)
     }
     names
 }
@@ -293,7 +293,7 @@ priv fn remove_unused(launcher: proton.core.models.Launcher, path: str, launcher
 pub fn replace(launchers: Vec<proton.core.models.Launcher>, launcher: proton.core.models.Launcher, home: str, old: str, new: str) -> Vec<Edit> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let out: Vec<Edit> = []
     if launcher.kind != .Steam { return out }
-    let name = proton.core.scan.tool_name(new)
+    let name = proton.core.scan.read_name(new)?
     let others = false
     for user in users(launchers, home, old)? {
         if user.launcher.id == launcher.id {

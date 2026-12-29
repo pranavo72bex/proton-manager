@@ -1,7 +1,7 @@
 namespace proton.ui
 
 /// A centred page of words with one button, for a table without rows.
-fn empty_state(mut v: ui.View<proton.msg.Msg>, key: str, words: str, button: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn empty_state(mut v: ui.View<proton.msg.Msg>, key: str, words: str, button: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.col(key, ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, justify: .Center }) {
         mut v => {
             v.text("words", words, plain_text_style(mut v, muted_color()))
@@ -10,13 +10,13 @@ fn empty_state(mut v: ui.View<proton.msg.Msg>, key: str, words: str, button: |mu
     }
 }
 
-fn steam_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } { pill(mut v, "get-steam", proton.i18n.t(s.lang, "get_steam"), .Main, true, .GetSteam) }
+fn steam_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } { pill(mut v, "get-steam", proton.i18n.t(s.lang, "get_steam"), .Main, true, .GetSteam) }
 
-fn again_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } { pill(mut v, "try-again", proton.i18n.t(s.lang, "try_again"), .Main, s.loading == 0, .Refresh) }
+fn again_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } { pill(mut v, "try-again", proton.i18n.t(s.lang, "try_again"), .Main, s.loading == 0, .Refresh) }
 
-fn browse_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } { pill(mut v, "browse", proton.i18n.t(s.lang, "browse_tools"), .Main, true, .BrowseTools) }
+fn browse_button(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } { pill(mut v, "browse", proton.i18n.t(s.lang, "browse_tools"), .Main, true, .BrowseTools) }
 
-fn no_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn no_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let failed = match s.place {
         .Installed => false
         .Overview => !s.failed.is_empty()
@@ -46,7 +46,7 @@ fn notes_page(row: proton.state.ToolRow) -> str {
     proton.core.feeds.page(entry)
 }
 
-fn tool_buttons(s: proton.state.State, row: proton.state.ToolRow, waiting: Option<u64>, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn tool_buttons(s: proton.state.State, row: proton.state.ToolRow, waiting: Option<u64>, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if !row.path.is_empty() {
         if proton.state.source_of(s, row.source) is .Some(_) {
             let kept = s.settings.kept.contains(row.path)
@@ -91,7 +91,7 @@ fn tool_status(s: proton.state.State, row: proton.state.ToolRow, waiting: Option
     if used > 0 { ("${proton.i18n.t(s.lang, "used_by")} $used", success_color()) } else { (proton.i18n.t(s.lang, "sidebar_installed"), success_color()) }
 }
 
-fn tool_columns(mut v: ui.View<proton.msg.Msg>, key: str, compact: bool, name: |mut ui.View<proton.msg.Msg>| -> (), source: str, size: str, status: str, color: ui.Color, small: bool, actions: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn tool_columns(mut v: ui.View<proton.msg.Msg>, key: str, compact: bool, name: |mut ui.View<proton.msg.Msg>| -> (), source: str, size: str, status: str, color: ui.Color, small: bool, actions: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.row(key, ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(12.0, 0.0)) }) {
         mut v => {
             v.row("name", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v => name(mut v) }
@@ -107,7 +107,7 @@ fn tool_columns(mut v: ui.View<proton.msg.Msg>, key: str, compact: bool, name: |
     }
 }
 
-fn tool_row(s: proton.state.State, nth: u64, row: proton.state.ToolRow, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn tool_row(s: proton.state.State, nth: u64, row: proton.state.ToolRow, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let waiting: Option<u64> = if row.entry is .Some(entry) { proton.state.queued(s, entry) } else { .None }
     let running = s.running && waiting == .Some(0u64)
     let size = tool_size(s, row)
@@ -145,7 +145,7 @@ fn tool_row(s: proton.state.State, nth: u64, row: proton.state.ToolRow, compact:
     }
 }
 
-fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_tools(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let compact = is_compact(s, mut v)
     let rows = proton.state.shown_tools(s)
     v.row("tools-head", ui.Box { w: .Fill, h: .Fixed { pt: 37.0 } }) {
@@ -193,7 +193,7 @@ fn shelf_lines(s: proton.state.State) -> Vec<ShelfLine> {
     out
 }
 
-fn draw_shelves(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_shelves(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let lines = shelf_lines(s)
     if lines.is_empty() { empty_state(mut v, "shelves-empty", proton.i18n.t(s.lang, "empty_filter"), { mut _v => () }); return }
     v.scroll("shelves", ui.Box { w: .Fill, h: .Fill }) {
@@ -201,7 +201,7 @@ fn draw_shelves(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
     }
 }
 
-fn shelf_line(nth: u64, one: ShelfLine, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn shelf_line(nth: u64, one: ShelfLine, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let heading = one is .Heading { .. }
     let style = ui.Style { pad: ui.Insets { left: if one is .Thing { .. } { 40.0 } else { 16.0 }, top: 0.0, right: 16.0, bottom: 0.0 } }
     if heading { style = style.with_bg(stripe_color()) }

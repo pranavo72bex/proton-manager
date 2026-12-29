@@ -1,5 +1,11 @@
 namespace proton.core.paths
 
+/// The standard launcher folders under one home folder, in the order the app lists them.
+/// A launcher is present when its program is installed and one of its known data folders exists.
+fn candidates(home: str, programs: Programs) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+    candidates_xdg(home, join(home, ".local/share"), join(home, ".config"), programs)
+}
+
 test "normalize folds dots and slashes" {
     assert normalize("/home/u//.steam/./steam/") == "/home/u/.steam/steam"
     assert normalize("/home/u/../v/steam") == "/home/v/steam"
@@ -130,4 +136,9 @@ test "normalize is idempotent" (seed: u64, mut random: std.Tape) {
         i += 1
     }
     assert normalize(normalize(raw)) == normalize(raw)
+}
+
+test "spaces are part of a name" {
+    assert join("/a", " ") == "/a/ "
+    assert join("/a ", "b ") == "/a /b "
 }

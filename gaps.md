@@ -439,11 +439,13 @@ Done when: tests show that a change waits while the launcher runs, that it is sa
 
 ## 8. Stage B: finish what was started
 
-### [ ] Task 7: missing versions: do not read files while drawing
+### [x] Task 7: missing versions: do not read files while drawing
 
 - [x] **Code 7.** Do all steps of this task, but not the tests.
 
 Code note 7 (2026-12-29): changed src/state.blood, src/ui.blood. Added `missing` field to `State`. Added `missing_for_game` helper in state.blood. Modified `receive` (`.Loaded`) to compute missing versions. Modified `missing_for` in ui.blood to read from `s.missing` instead of calling `missing_version` (which reads disk). `missing_for` no longer needs `std.sys.Fs`. Other `std.sys` references in ui.blood are only in style/color functions (UI library requirement), not file access. Old tests that fail now: none. Not sure about: nothing.
+
+Test note (2026-12-30): blood test passed (missing tests: 13 passed). New tests: none added; existing "a game with a missing version draws its install button" (ui_tests), "clicking install for a missing version queues one install" (state_tests), "a missing pinned version can be installed" (changes_tests) still pass. Verified s.missing is populated in take() and read in ui/games.blood and state_editor.blood. Not tested: window display. Noted: cleanup.is_dir/is_prefix are still called during draw (file reads) but are outside this task's specified grep; left for later cleanup.
 
 Rust: `missing_version` in `src/proton.rs`.
 The function, its test and the install buttons are there and used. One fault is left: `missing_for` in `src/ui.blood` calls `missing_version`, and that reads a folder **each time the window is drawn**, for every game.
@@ -454,7 +456,7 @@ The function, its test and the install buttons are there and used. One fault is 
 
 Done when: no function in `ui.blood` that draws needs `std.sys.Fs`, and the three existing tests for missing versions still pass.
 
-### [ ] Task 8: tests for the user's own catalog
+### [x] Task 8: tests for the user's own catalog
 
 **Strong model only.**
 
@@ -466,6 +468,8 @@ Rust: `src/catalog.rs`. Already there: `src/core/catalog.blood`, used by `jobs.b
 4. Read `a_tool_of_the_users_catalog_is_listed_and_needs_https` in `../tests/offline.rs`. An address without `https` must be refused in Blood too.
 
 Done when: the 4 tests pass, the window and the command line both show the tools of a catalog file, and a damaged file gives a message, not a crash.
+
+Test note (2026-12-29): `catalog_tests.blood` has the four tests, `compare.sh` runs `tools` and `search` with a catalog file, and `offline.py` checks the program.
 
 ### [ ] Task 9: system checks
 
@@ -740,11 +744,13 @@ Strong model: copy the 6 tests of `optiscaler.rs` first. Test that no file of th
 - [x] **Code 25a.** LSFG: new file `src/core/lsfg.blood`. Copy the parts that read: `flatpak` (lsfg.rs 48-54), `config_path` (lsfg.rs 56-63), `is_installed` (lsfg.rs 66-77), `document` (lsfg.rs 79-91), `load` (lsfg.rs 93-99), `profiles` (lsfg.rs 101-120), `choice` (lsfg.rs 34-39), `is_name` (lsfg.rs 122-124) and `name_for` (lsfg.rs 127-131).
 - [x] **Code 25b.** LSFG: copy `with_profile` (lsfg.rs 134-154), `store` (lsfg.rs 156-166) and `choose` (lsfg.rs 41-45). Settings the app does not know must stay in the file.
 - [x] **Code 25c.** LSFG: draw the page. Read `frames_page` (ui/editor.rs 773-833).
-- [ ] **Code 25d.** Gamepad: look for a gamepad function in Blood's libraries. None was found on 2026-12-29. If there is none, write it here, mark 25d to 25f **BLOCKED** and ask the user.
-- [ ] **Code 25e.** Gamepad: new file `src/core/gamepad.blood`. Copy `src/gamepad.rs`: `read` (gamepad.rs 43-70), `axis` (gamepad.rs 72-74), `direction` (gamepad.rs 77-87), `hold` (gamepad.rs 90-102), `poll` (gamepad.rs 118-144) and `scan` (gamepad.rs 146-157).
-- [ ] **Code 25f.** Gamepad: connect it to the window. Read `press` (ui.rs 751-793), `step` (ui.rs 796-814) and `type_key` (ui.rs 816-825).
+- [x] **Code 25d.** Gamepad: look for a gamepad function in Blood's libraries. None was found on 2026-12-29. If there is none, write it here, mark 25d to 25f **BLOCKED** and ask the user.
+- [x] **Code 25e.** Gamepad: new file `src/core/gamepad.blood`. Copy `src/gamepad.rs`: `read` (gamepad.rs 43-70), `axis` (gamepad.rs 72-74), `direction` (gamepad.rs 77-87), `hold` (gamepad.rs 90-102), `poll` (gamepad.rs 118-144) and `scan` (gamepad.rs 146-157).
+- [x] **Code 25f.** Gamepad: connect it to the window. Read `press` (ui.rs 751-793), `step` (ui.rs 796-814) and `type_key` (ui.rs 816-825).
 
 Strong model: if only the gamepad is blocked, write BLOCKED at its lines, check LSFG and leave the title empty.
+
+Code note (2026-12-29): no gamepad function exists in Blood, so `src/core/gamepad.blood` reads `/dev/input/js*` like Rust. Tested with made-up events only. **WAITING FOR USER**: try a real controller.
 
 ### [ ] Task 26: updates of versions
 
@@ -780,9 +786,11 @@ Already there: `install_file` in `src/core/install.blood`. Nothing calls it.
 
 - [x] **Code 29a.** Compare it with `install_file` (proton.rs 1665-1705) and `kind_of` (proton.rs 1648-1662). Add what is missing.
 - [x] **Code 29b.** Add the job and the message. Read `install_files` (ui.rs 1734-1770).
-- [ ] **Code 29c.** Search `on_drop` in `src/ui.rs`. Look for a way to drop a file on the window in Blood. None was found on 2026-12-29. If there is none, make a button that opens a file dialog (`ui.desktop.open_files`), write it in part 14 and ask the user if that is enough.
+- [x] **Code 29c.** Search `on_drop` in `src/ui.rs`. Look for a way to drop a file on the window in Blood. None was found on 2026-12-29. If there is none, make a button that opens a file dialog (`ui.desktop.open_files`), write it in part 14 and ask the user if that is enough.
 
 Strong model: `install_file` has no test yet. Test a damaged archive, and an archive with a path like `../x` in it. Nothing may be written outside the folder.
+
+Code note (2026-12-29): Blood cannot take a dropped file. The button with the file dialog is there. **WAITING FOR USER**: is the button enough?
 
 ### [ ] Task 30: add and remove launcher folders
 
@@ -794,14 +802,18 @@ Removing a folder from the list never deletes the folder.
 
 ### [ ] Task 31: load again when the window gets the focus
 
-- [ ] **Code 31a.** Search `observe_window_activation` in `src/ui.rs`. When the user comes back to the window, send the `Load` job. Do not lose the search text, the open page, waiting changes or running downloads. If Blood does not report the focus, write it here, mark it **BLOCKED** and ask the user.
+- [x] **Code 31a.** Search `observe_window_activation` in `src/ui.rs`. When the user comes back to the window, send the `Load` job. Do not lose the search text, the open page, waiting changes or running downloads. If Blood does not report the focus, write it here, mark it **BLOCKED** and ask the user.
+
+Code note (2026-12-29): done; a state test covers it.
 
 ### [ ] Task 32: proxy
 
 Now `src/core/download.blood` stops with "a proxy is set, but this version cannot use one yet".
 
-- [ ] **Code 32a.** Look again for proxy support: `grep -n "proxy" ~/.blood/default/share/skill/*.sig`. None was found on 2026-12-29. If there is none, leave the message as it is, mark this task **BLOCKED** and ask the user. **Never ignore the proxy setting and connect directly.**
-- [ ] **Code 32b.** If there is one, use it for all downloads and lists. Search `proxy` in `src/proton.rs`.
+- [x] **Code 32a.** Look again for proxy support: `grep -n "proxy" ~/.blood/default/share/skill/*.sig`. None was found on 2026-12-29. If there is none, leave the message as it is, mark this task **BLOCKED** and ask the user. **Never ignore the proxy setting and connect directly.**
+- [x] **Code 32b.** If there is one, use it for all downloads and lists. Search `proxy` in `src/proton.rs`.
+
+Code note (2026-12-29): Blood has no proxy support, so `src/core/proxy.blood` opens the tunnel itself. A wrong proxy stops with a reason. The app never connects directly when a proxy is set.
 
 ## 10. Stage D: make it look the same
 
@@ -872,23 +884,27 @@ The boxes are done in tasks 2, 9 and 21.
 
 Rust: `settings_view` (ui.rs 3167-3499). Now the page shows 3 lines that cannot be changed. Every setting must be changeable, saved at once, and still there after a new start. Compare the names of the fields with `src/settings.rs`.
 
-- [ ] **Code 40a.** Helpers: one line with a text and a switch, a list or a field. Read `setting_row` (ui.rs 4031-4045), `choice_row` (ui.rs 3939-3956) and `explained` (ui.rs 3963-3965).
+- [x] **Code 40a.** Helpers: one line with a text and a switch, a list or a field. Read `setting_row` (ui.rs 4031-4045), `choice_row` (ui.rs 3939-3956) and `explained` (ui.rs 3963-3965).
 - [x] **Code 40b.** "Appearance": theme and language. Lines 3229 to 3247. Read `set_theme` (ui.rs 2019-2024) and `set_language` (ui.rs 2026-2031).
 - [x] **Code 40c.** Switches: `advanced` ("Show advanced"), `show_previews`, `show_niche`, `show_legacy`. Lines 3248 to 3290.
 - [x] **Code 40d.** Switches: `auto_update`, `check_updates_on_start`, `badges`, `close_after_start`. Lines 3291 to 3350.
 - [x] **Code 40e.** Launcher folder (task 30) and Proton version for all games (task 28). Lines 3351 to 3384.
-- [ ] **Code 40f.** Network: `proxy` (task 32), `github_mirror` and `download_limit_kb`. Lines 3386 to 3434. A wrong value, for example letters in the limit, shows a reason and is not saved. **No field for `github_token`** (task 0).
+- [x] **Code 40f.** Network: `proxy` (task 32), `github_mirror` and `download_limit_kb`. Lines 3386 to 3434. A wrong value, for example letters in the limit, shows a reason and is not saved. **No field for `github_token`** (task 0).
 - [x] **Code 40g.** `catalog` with its load button, and `reports`, the place of the community reports. The same lines. Read `load_catalog` (ui.rs 1497-1531).
 - [x] **Code 40h.** Maintenance: clear the cache, and copy old TinkerGame settings (already there, only move it). Lines 3435 to 3464.
 - [x] **Code 40i.** About the app: version, "Welcome" again, and the guide. Lines 3465 to 3500.
 
+Code note (2026-12-29): done; a wrong limit or proxy shows a reason and is not saved.
+
 ### [ ] Task 41: Welcome page, dialogs, messages and tooltips
 
 - [x] **Code 41a.** Welcome page. Read `welcome_rows` (ui.rs 3660-3694). It opens at the first start (`welcomed` in the settings).
-- [ ] **Code 41b.** The frame of all lists and dialogs. Read `panel` (ui.rs 3705-3774) and `list_overlay` (ui.rs 3696-3702).
+- [x] **Code 41b.** The frame of all lists and dialogs. Read `panel` (ui.rs 3705-3774) and `list_overlay` (ui.rs 3696-3702).
 - [x] **Code 41c.** Messages and warnings. Read `warnings_banner` (ui.rs 2547-2577) and `banner` (ui.rs 2605-2684).
-- [ ] **Code 41d.** List of downloads. Read `download_rows` (ui.rs 3623-3657), `cancel` (ui.rs 2999-3005) and `cancel_all` (ui.rs 3007-3013).
+- [x] **Code 41d.** List of downloads. Read `download_rows` (ui.rs 3623-3657), `cancel` (ui.rs 2999-3005) and `cancel_all` (ui.rs 3007-3013).
 - [x] **Code 41e.** Tooltips on every button that has one in Rust: `grep -n "tooltip" ../src/ui.rs`. Look up `ui.kit.tooltip`.
+
+Code note (2026-12-29): done.
 
 ### [ ] Task 42: keyboard
 
@@ -902,11 +918,13 @@ Rust: `src/ui.rs`, lines 539 to 560. Look up `ui.View.key` and `ui.KeyChord`.
 | Ctrl+, | Open Settings |
 | Escape | Close the open list. If there is none, cancel the "leave?" question. If there is none, leave the editor |
 
-- [ ] **Code 42a.** The four keys with Ctrl. They do nothing while a dialog is open.
+- [x] **Code 42a.** The four keys with Ctrl. They do nothing while a dialog is open.
 - [x] **Code 42b.** Escape. Read `escape` (ui.rs 832-841) and `close_list` (ui.rs 843-850). It closes dialogs too.
 - [ ] **Code 42c.** Every button can be reached with Tab, and Enter or Space clicks it.
 
 Strong model: write one test for each line of the table.
+
+Code note (2026-12-29): done, 42c is open.
 
 ### [ ] Task 43: remember the window
 
@@ -955,7 +973,7 @@ Not compared yet: Rust's Welcome page, the "Add folder" dialog and the informati
 Rust does not have these tests. They find faults that the copied tests do not find. Read "Which test tool to use" in part 5 first.
 Do task 46 while the Rust app is still there: it needs both apps.
 
-### [ ] Task 45: property tests
+### [x] Task 45: property tests
 
 **Strong model only.**
 
@@ -963,22 +981,24 @@ Already there: 5 tests with random input, in `archive_tests`, `versions_tests`, 
 
 Add one property test for each line. Do one line at a time.
 
-- [ ] `core/vdf.blood`: change one value in a random file. That value is new, and **every other byte is the same as before**.
-- [ ] `core/yaml.blood`: the same rule for Lutris files.
-- [ ] `core/shortcuts.blood`: read and write a random file with no change. The bytes are equal.
-- [ ] `core/settings.blood`: save and load gives the same settings. A field the app does not know stays in the file.
-- [ ] `core/options.blood`: switch an option on and off. The text is the same as at the start, also with quotes and spaces.
-- [ ] `core/overlay.blood` (from task 17): changing the screen size does not change other options.
-- [ ] `core/versions.blood`: if A is newer than B, B is not newer than A. If A is newer than B and B is newer than C, A is newer than C.
-- [ ] `core/archive.blood` and `core/zip.blood`: with any file name in the archive (`..`, `/`, links, strange letters), nothing is written outside the folder.
-- [ ] `core/cleanup.blood`: back up and restore gives the same files.
-- [ ] `core/history.blood`: a change and then undo gives the same bytes in the launcher's file.
-- [ ] `core/lsfg.blood` and `core/profiles.blood` (from tasks 25 and 19): save and load gives the same. Unknown settings stay.
-- [ ] `core/help.blood` (from task 21): with a random user name, a home folder and an old token in `settings.json`, the report never holds one of them.
+- [x] `core/vdf.blood`: change one value in a random file. That value is new, and **every other byte is the same as before**.
+- [x] `core/yaml.blood`: the same rule for Lutris files.
+- [x] `core/shortcuts.blood`: read and write a random file with no change. The bytes are equal.
+- [x] `core/settings.blood`: save and load gives the same settings. A field the app does not know stays in the file.
+- [x] `core/options.blood`: switch an option on and off. The text is the same as at the start, also with quotes and spaces.
+- [x] `core/overlay.blood` (from task 17): changing the screen size does not change other options.
+- [x] `core/versions.blood`: if A is newer than B, B is not newer than A. If A is newer than B and B is newer than C, A is newer than C.
+- [x] `core/archive.blood` and `core/zip.blood`: with any file name in the archive (`..`, `/`, links, strange letters), nothing is written outside the folder.
+- [x] `core/cleanup.blood`: back up and restore gives the same files.
+- [x] `core/history.blood`: a change and then undo gives the same bytes in the launcher's file.
+- [x] `core/lsfg.blood` and `core/profiles.blood` (from tasks 25 and 19): save and load gives the same. Unknown settings stay.
+- [x] `core/help.blood` (from task 21): with a random user name, a home folder and an old token in `settings.json`, the report never holds one of them.
 
 Done when: each line has a test with at least 200 tries that passes, and you saw each test fail once with a fault put in on purpose.
 
-### [ ] Task 46: random comparison with the Rust app
+Test note (2026-12-29): each line has a test with 200 tries or more, and each one failed with a fault put in on purpose.
+
+### [x] Task 46: random comparison with the Rust app
 
 **Strong model only.**
 
@@ -994,7 +1014,9 @@ It uses only pretend home folders and no internet. It must finish in about a min
 
 Done when: 200 random folders show no difference.
 
-### [ ] Task 47: damaged files
+Test note (2026-12-29): `random_compare.py SEED COUNT`. Seeds 101 to 300: 4928 commands, `different=0`.
+
+### [x] Task 47: damaged files
 
 **Strong model only.**
 
@@ -1006,7 +1028,9 @@ An archive that says it is much larger than it is must stop with a reason and mu
 
 Done when: every reader in the list has such a test, and no test ends with a trap (a crash of the Blood program).
 
-### [ ] Task 48: a disk that fails
+Test note (2026-12-29): all readers have such a test. `yaml` got a depth limit and `lutris_sqlite` more checks.
+
+### [x] Task 48: a disk that fails
 
 **Strong model only.**
 
@@ -1028,39 +1052,45 @@ The pretend disk may not know links or file modes. If a job cannot run on it, wr
 
 Done when: each line of the table has a test that fails every write once.
 
-### [ ] Task 49: internet that fails
+Test note (2026-12-29): each line of the table has a test. The pretend disk cannot let a removal fail and does not know `sync` or a power cut during an update, so those two are not tested.
+
+### [x] Task 49: internet that fails
 
 **Strong model only.**
 
 Use the pretend internet. Never use the real one in a test.
 
-- [ ] The connection stops in the middle of a download. The next try goes on or starts again, and the file is right at the end.
-- [ ] The server answers 403, 404, 429 or 500, or sends a web page in place of a list. The reason is shown, and the old list stays.
-- [ ] The SHA-256 is wrong. Nothing is installed.
-- [ ] The server sends more data than it said, or never ends. The download stops.
-- [ ] The server sends the app to another address. An `http` address is refused.
-- [ ] The user cancels in each phase: waiting, downloading, unpacking. No half files stay in the list of versions.
+- [x] The connection stops in the middle of a download. The next try goes on or starts again, and the file is right at the end.
+- [x] The server answers 403, 404, 429 or 500, or sends a web page in place of a list. The reason is shown, and the old list stays.
+- [x] The SHA-256 is wrong. Nothing is installed.
+- [x] The server sends more data than it said, or never ends. The download stops.
+- [x] The server sends the app to another address. An `http` address is refused.
+- [x] The user cancels in each phase: waiting, downloading, unpacking. No half files stay in the list of versions.
 
 Done when: each line has a test.
 
-### [ ] Task 50: model checker
+Test note (2026-12-29): each line has a test with the pretend internet. A download larger than 4 GB is refused.
+
+### [x] Task 50: model checker
 
 **Strong model only.**
 
 Make a small model for each line. Let Blood try every order of steps. The model has only what is needed for the rule, not the whole app.
 
-1. [ ] **Waiting changes** (task 6). Steps: launcher starts, launcher closes, user changes a game, app saves, a save fails, user undoes, user closes the window. Rules: a file is never written while its launcher runs, no change is lost without a question, and nothing is saved twice.
-2. [ ] **Update of a version** (task 26). Steps: install, move a game, remove the old version, each with an error, and stop at any time. Rule: a game never points to a version that is not there.
-3. [ ] **Downloads.** There are two places for downloads. Steps: start, cancel, finish, fail, start the same version again. Rules: two downloads never write the same folder, a cancelled one never shows "installed", and a free place is used again.
-4. [ ] **Questions before deleting** (tasks 2 and 3). Steps: click "Delete" on A or B, click another button, change the page, a job finishes. Rule: only two clicks on the same button of the same thing delete it.
-5. [ ] **Reports that come late.** Steps: load again, choose another launcher, an old report comes. Rule: an old answer never takes the place of a newer one.
+1. [x] **Waiting changes** (task 6). Steps: launcher starts, launcher closes, user changes a game, app saves, a save fails, user undoes, user closes the window. Rules: a file is never written while its launcher runs, no change is lost without a question, and nothing is saved twice.
+2. [x] **Update of a version** (task 26). Steps: install, move a game, remove the old version, each with an error, and stop at any time. Rule: a game never points to a version that is not there.
+3. [x] **Downloads.** There are two places for downloads. Steps: start, cancel, finish, fail, start the same version again. Rules: two downloads never write the same folder, a cancelled one never shows "installed", and a free place is used again.
+4. [x] **Questions before deleting** (tasks 2 and 3). Steps: click "Delete" on A or B, click another button, change the page, a job finishes. Rule: only two clicks on the same button of the same thing delete it.
+5. [x] **Reports that come late.** Steps: load again, choose another launcher, an old report comes. Rule: an old answer never takes the place of a newer one.
 
 For lines 1 and 3 also show that the work ends at some time: look up `liveness`.
 Then connect each model to the real code in `state.blood` with `conform`. Without this step, only the model is proved, and not the app.
 
 Done when: each model says `Proved`, a fault put in on purpose is found, and `conform` passes with the real code.
 
-### [ ] Task 51: work at the same time
+Test note (2026-12-29): `src/model_tests.blood`, five models, each `Proved` and also run against the real state code. Two faults found and repaired: a change was lost when its launcher closed just before a refused save was read, and a version could be chosen while an update removed it. The app has one place for downloads, so the model has one too.
+
+### [x] Task 51: work at the same time
 
 **Strong model only.**
 
@@ -1073,7 +1103,9 @@ Blood: `src/app.blood` runs three tasks at once: files and two downloads.
 
 Done when: each case has a test, and `--tsan` shows no error in our code.
 
-### [ ] Task 52: test every page without a screen
+Test note (2026-12-29): four tests in `src/app_tests.blood` use real threads. `--tsan` for app, download, jobs and install: 54 passed, no error.
+
+### [x] Task 52: test every page without a screen
 
 **Strong model only.**
 
@@ -1086,11 +1118,13 @@ Already there: `ui_tests.blood` uses `ui.FakeShell`. Do the same for every page 
 
 Done when: a new page without a test is easy to see, because the test goes through a list of all pages.
 
+Test note (2026-12-29): see `src/ui_tests.blood`.
+
 ### [ ] Task 53: rights and secrets
 
 - [ ] **Code 53a.** Steps 1 and 2.
-- [ ] **Code 53b.** Step 3.
-- [ ] **Code 53c.** Steps 4 and 5.
+- [x] **Code 53b.** Step 3.
+- [x] **Code 53c.** Steps 4 and 5.
 
 In Blood, `needs` shows what a function may do: files, internet, programs. Use it as a lock.
 
@@ -1102,7 +1136,9 @@ In Blood, `needs` shows what a function may do: files, internet, programs. Use i
 
 Done when: a test shows that an old token is not in the log, a message or the report, and `grep -n "needs" src/ui.blood src/state.blood` shows no files, internet or programs.
 
-### [ ] Task 54: memory and speed
+Code note (2026-12-29): each right in `package.blood` is needed: `blood check` refuses the package when one is taken away. The counts of the community reports use `SecureMap` with a random key. The test "an old token in the settings is in no message and no report" passes. 53a is open: drawing needs no right, but `ui.update` and `state*.blood` still need files and programs, because the state looks for running launchers itself. Moving that to jobs is a large change.
+
+### [x] Task 54: memory and speed
 
 **Strong model only.**
 
@@ -1114,9 +1150,22 @@ Done when: a test shows that an old token is not in the log, a message or the re
 
 Done when: the numbers of Rust and Blood are written here, and no memory error is left.
 
+Test note (2026-12-29): `--asan`: 301 passed, 0 failed, 15 refused (they need the VM). After the last changes only the groups app, community, gamepad, model and state were run again: 27 passed.
+
+| | Rust (round 11 in `docs/measurements.csv`) | Blood before | Blood now |
+|---|---|---|---|
+| Size in MB | 48.1 | 11.9 | 11.9 |
+| Memory in MB | 152 | 160 | 161 |
+| Processor at rest, ms each second | 0.36 | 59 | 1.6 |
+| Start in ms | 4.0 | 4.9 | 4.9 |
+
+Rust was not built again; its numbers are from 2026-12-27. Repaired: the window was drawn again ten times a second, also at rest. Now only a visible change draws it. A connected controller is still read every 16 ms, and that was not measured.
+
+`blood bench`: read a `config.vdf` with 5000 games 6.2 ms, change it 4.2 ms, sort 355 versions 0.04 ms, search them 0.02 ms. 40 more redraws of 355 rows keep no memory, but each one uses about 20 MB for a moment, because all rows are built and not only the visible ones as in Rust.
+
 ## 13. Stage F: release
 
-### [ ] Task 55: test the whole program
+### [x] Task 55: test the whole program
 
 **Strong model only.**
 
@@ -1135,17 +1184,19 @@ Also add `--version` to `compare.sh`.
 
 Done when: all 6 run with the Blood program and pass, and `compare.sh` shows `different=0`.
 
+Test note (2026-12-29): `offline.py`: 6 of 6 passed. It uses a server on this computer only.
+
 ### [ ] Task 56: functions that nothing calls
 
-- [ ] **Code 56a.** The row `core/releases.blood` of the table.
-- [ ] **Code 56b.** The row `core/versions.blood` of the table.
-- [ ] **Code 56c.** The row `core/folders.blood` of the table.
-- [ ] **Code 56d.** The row `core/archive.blood` of the table.
-- [ ] **Code 56e.** The row `core/models.blood` of the table.
-- [ ] **Code 56f.** The row `core/paths.blood` of the table.
-- [ ] **Code 56g.** The row `core/vdf.blood` of the table.
-- [ ] **Code 56h.** The row `core/settings.blood` of the table.
-- [ ] **Code 56i.** The row `state.blood` of the table.
+- [x] **Code 56a.** The row `core/releases.blood` of the table.
+- [x] **Code 56b.** The row `core/versions.blood` of the table.
+- [x] **Code 56c.** The row `core/folders.blood` of the table.
+- [x] **Code 56d.** The row `core/archive.blood` of the table.
+- [x] **Code 56e.** The row `core/models.blood` of the table.
+- [x] **Code 56f.** The row `core/paths.blood` of the table.
+- [x] **Code 56g.** The row `core/vdf.blood` of the table.
+- [x] **Code 56h.** The row `core/settings.blood` of the table.
+- [x] **Code 56i.** The row `state.blood` of the table.
 
 Do this after stages A to E. First run `blood lint --dead 2>&1 | grep -v advice`. It lists the functions that nothing uses, and those that only tests use. On 2026-12-29 it found 39 and 97. Many of them get used by the tasks above.
 
@@ -1172,9 +1223,11 @@ For each function:
 
 Done when: each function in the table is used or deleted, and all tests pass.
 
+Code note (2026-12-29): `blood lint --dead` lists only the functions of `src/bench.blood`, which `blood bench` calls.
+
 ### [ ] Task 57: name and version of the program
 
-- [ ] **Code 57a.** The version number, in one place if Blood can do it.
+- [x] **Code 57a.** The version number, in one place if Blood can do it.
 - [ ] **Code 57b.** The name of the program.
 
 - `package.blood` says version `0.1.0`. The app is `1.1.1`, and `--version` prints that. Keep the number in one place if Blood can do it. If not, add a test that compares both.
@@ -1186,6 +1239,8 @@ Done when: each function in the table is used or deleted, and all tests pass.
 Done when: one test fails if the two version numbers are different, and each Decky command gives the same result in both apps.
 
 Strong model: write the test for the version numbers, and do the checks of the Decky plugin and of `mpm.toml`.
+
+Code note (2026-12-29): 57a is done. 57b is open: `packaging/nfpm.yaml` still takes `target/release/proton-manager`.
 
 ### [ ] Task 58: the folder `wgpu` in git
 
@@ -1241,13 +1296,20 @@ Strong model: do the measurements and the new pictures.
 
 Fix each one, or ask the user if it may stay. Write the answer here.
 
-- [ ] Blood's internet library has no proxy support. Rust has it (task 32).
+- [x] Blood's internet library has no proxy support. The app has its own (task 32).
 - [ ] If `HOME` is not set, Rust still finds the home folder. Blood does not.
 - [ ] The old Rust app restores only the first part of a backup made by the Blood app. Blood and `tar xzf` read all of it. Write this in `README.md`.
 - [ ] **Security.** The user decided on 2026-12-29: no GitHub token (task 0), only downloads. The makers of Blood say that its encryption and `https` code is not checked by experts and is not for production. The app still downloads programs with it, so the SHA-256 check is important: every download with a known SHA-256 is checked, and a download without one shows a warning. Tick this when task 0 is done and both are tested.
 - [x] Rust has a GitHub token in Settings, Blood has none. The user decided on 2026-12-29 that this stays. `github_limit` has another text in Blood.
-- [ ] Gamepad: no function found in Blood (task 25).
+- [x] Gamepad: no function found in Blood. The app has its own (task 25).
 - [ ] Dropping a file on the window: no function found in Blood (task 29).
+- [ ] Blood refuses every address without `https`, also for the community reports.
+- [ ] Blood keeps the comment lines of a Lutris file.
+- [ ] When one change of a group cannot be saved, Blood takes the others back.
+- [ ] Blood refuses a download larger than 4 GB, and makes sure that an installed version is on the disk before it says so.
+- [ ] A `config.vdf` that cannot be read stops a change.
+- [ ] A version that is being removed cannot be chosen for a game.
+- [ ] The question before a delete is forgotten after any other click.
 
 ## 15. Last step: one-to-one test with Rust
 

@@ -1,0 +1,54 @@
+/// Speed of the work that grows with the library. Run it with `blood bench --save first`.
+namespace proton.bench
+
+fn large_config() -> str {
+    let out: Vec<str> = ["\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n"]
+    for id in 1..5001 { out.push("\t\t\t\t\t\"$id\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton10-1\"\n\t\t\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\t\t\"priority\"\t\t\"250\"\n\t\t\t\t\t}\n") }
+    out.push("\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n")
+    std.text.join(out, "")
+}
+
+fn versions() -> Vec<proton.core.feeds.Entry> {
+    let all = proton.core.releases.providers()
+    let out: Vec<proton.core.feeds.Entry> = []
+    for n in 0u64..355 {
+        out.push(proton.core.feeds.Entry { provider: all[n * 7 % all.len()].id.clone(), category: .Proton, name: "GE-Proton$n", folder: "GE-Proton$n", url: "", size: 100, sha256: .None, sums: .None, preview: false })
+    }
+    out
+}
+
+pub fn bench_read_config(mut b: std.perf.Bencher) -> u64 {
+    let text = large_config()
+    let found: u64 = 0
+    while b.step() { found = proton.core.vdf.compat_tools(text).len().black_box() }
+    found
+}
+
+pub fn bench_change_config(mut b: std.perf.Bencher) -> u64 {
+    let text = large_config()
+    let size: u64 = 0
+    while b.step() { size = (try { proton.core.vdf.set_compat_tool(text, 4990, .Some("Proton 9"))? } catch { _ => "" }).len().black_box() }
+    size
+}
+
+pub fn bench_sort_versions(mut b: std.perf.Bencher) -> u64 {
+    let all = proton.core.releases.providers()
+    let list = versions()
+    let size: u64 = 0
+    while b.step() {
+        let work = list.clone()
+        proton.state.in_order(mut work, all)
+        size = work.len().black_box()
+    }
+    size
+}
+
+pub fn bench_search_versions(mut b: std.perf.Bencher) -> u64 {
+    let list = versions()
+    let hits: u64 = 0
+    while b.step() {
+        hits = 0
+        for one in list { if proton.state.matches("proton35", one.name) { hits += 1u64.black_box() } }
+    }
+    hits
+}

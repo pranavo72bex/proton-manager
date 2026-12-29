@@ -26,8 +26,6 @@ pub fn is_cancelled(p: Progress) -> bool { p.cancelled.load(.Relaxed) }
 
 /// Failures in a row, without a new byte, that end a download.
 const TRIES: u32 = 5
-const KEEP_SECS: i64 = 604800
-
 /// Progress from 0 to 100. Unknown totals report 0.
 pub fn percent(received: u64, total: u64) -> u32 {
     if total == 0 || received == 0 { return 0 }
@@ -71,8 +69,7 @@ pub fn checksum(text: str, name: str) -> Option<str> {
 
 /// A request with the headers every request of this app has.
 pub fn request(url: str, net: Net) -> http.ClientRequest fails { proton.core.archive.Failure } {
-    // shortcut: the http package has no proxy support, and going around a set proxy would be worse than stopping.
-    if !net.proxy.is_empty() { fail proton.core.archive.Failure { why: "a proxy is set, but this version cannot use one yet" } }
+    if !net.proxy.trim().is_empty() { let _ = proton.core.proxy.parse(net.proxy)? }
     let timeout = http.ClientTimeout { connect_ms: 15000, headers_ms: 30000, total_ms: 0, idle_ms: 60000 }
     try { http.ClientRequest.get(url).with_header("User-Agent", "proton-manager")?.with_timeout(timeout) } catch {
         _ => fail proton.core.archive.Failure { why: "not a valid address: $url" }
@@ -94,6 +91,14 @@ pub fn has_space(dir: str, needed: u64) needs { std.sys.Process } fails { proton
             fail proton.core.archive.Failure { why: "not enough space in $dir: ${free / 1000000 + 1} MB free, about ${needed / 1000000 + 1} MB needed" }
         }
     }
+}
+
+/// Writes all that waits for the disk of `dir`, so that a power cut cannot empty a new version after
+/// the old one is gone. One call for the whole disk is much faster than one for each of its files.
+pub fn settle(dir: str) needs { std.sys.Process } {
+    let sync = std.sys.command("sync")
+    sync.args = ["-f", "--", dir.clone()]
+    let _ = try { std.sys.Process.run(sync)?.stdout } catch { _ => "" }
 }
 
 /// Where the part of a download is kept: `<cache>/downloads/<hash of the address>.part`.
@@ -126,6 +131,7 @@ pub fn fetch(part: str, url: str, sha256: Option<str>, net: Net, progress: Progr
             .Ok(_) => break
             .Err(e) => e
         }
+        if failed.why == TOO_MUCH { forget(part) }
         if !failed.passing { fail proton.core.archive.Failure { why: failed.why } }
         // A server that cannot resume starts at zero again, so only a new record counts.
         let now = length(part)
@@ -170,7 +176,12 @@ pub fn file_sha256(path: str) -> str needs { std.sys.Fs } fails { proton.core.ar
 }
 
 /// Asks for what is missing and adds it to the file.
+/// No tool is near this size. A larger answer never ends, or is not a tool.
+const MOST: u64 = 4000000000
+const TOO_MUCH: str = "the server sent more data than it should"
+
 fn attempt(part: str, url: str, net: Net, progress: Progress) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { Attempt } {
+    if is_cancelled(progress) { fail Attempt { why: "cancelled", passing: false } }
     let have = length(part)
     let tag = tag_path(part)
     let known: Option<str> = if have > 0 { try { std.sys.Fs.read_text(tag)? } } else { .None }
@@ -200,6 +211,7 @@ fn attempt(part: str, url: str, net: Net, progress: Progress) needs { http.Clien
     let start = if resumed { have } else { 0 }
     let size: Option<u64> = match headers.get("content-length") { .Some(n) => try { std.num.parse_u64(n.trim())? }, .None => .None }
     let total = match size { .Some(n) => start + n, .None => 0 }
+    if total > MOST { fail Attempt { why: TOO_MUCH, passing: false } }
     if total > 0 { try { has_space(proton.core.paths.parent(part), total - start)? } catch { e => fail Attempt { why: e.why, passing: false } } }
     try {
         let fd = std.sys.Fs.open(part, .ReadWriteCreate)?
@@ -218,6 +230,7 @@ fn attempt(part: str, url: str, net: Net, progress: Progress) needs { http.Clien
         loop {
             if is_cancelled(progress) { fail Attempt { why: "cancelled", passing: false } }
             let chunk = try { http.Client.read_body(mut body, 65536)? } catch { e => fail Attempt { why: http.ClientError.describe(e), passing: true } }
+            if at + chunk.data.len() > (if total > 0 { total } else { MOST }) { fail Attempt { why: TOO_MUCH, passing: false } }
             let sent: u64 = 0
             while sent < chunk.data.len() {
                 sent += std.sys.Fs.write_at(fd, at + sent, chunk.data.view_of()[sent..])?
@@ -228,7 +241,11 @@ fn attempt(part: str, url: str, net: Net, progress: Progress) needs { http.Clien
             if net.limit_kb > 0 {
                 let due = (at - start) * 1000000 / net.limit_kb
                 let spent = std.sys.Clock.now() - began
-                if due > spent { std.tasks.sleep(std.time.nanos(due - spent)) ?? () }
+                // In short steps, so that Cancel does not wait for a slow download.
+                while due > spent && !is_cancelled(progress) {
+                    std.tasks.sleep(std.time.nanos(std.num.min(due - spent, 100000000))) ?? ()
+                    spent = std.sys.Clock.now() - began
+                }
             }
         }
         if total > 0 && at != total { fail Attempt { why: "the connection was closed early", passing: true } }

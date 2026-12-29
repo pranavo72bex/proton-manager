@@ -84,3 +84,35 @@ test "the first setup stays until the user marks one" {
         assert std.sys.Fs.read_text(path)? == "{"
     }
 }
+
+test "a report never holds a random user, home folder or token" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let letters = ["fox", "q", "Z", "7", "-", "é", "_"]
+    for _ in 0..proton.core.random.TRIES {
+        // Real names start and end with a letter or a digit.
+        let user = "u${proton.core.random.text(mut random, letters, 4)}x9"
+        let host = "h${proton.core.random.text(mut random, letters, 4)}w8"
+        let token = "ghp_${random.pick_any()}${random.pick_any()}"
+        let private = private_of("/home/$user", user, host)
+        let line = "error for $user@$host in /home/$user/x: github_token=$token \"github_token\": \"$token\", Authorization: Bearer $token"
+        provide { std.sys.MemFs } {
+            let text = report_of("/home/$user", [], [], [line], private)
+            assert !text.contains(token) && !text.contains("/home/$user") && !text.contains(user) && !text.contains(host)
+        }
+    }
+}
+
+test "an old token in the settings is in no message and no report" {
+    let private = private_of("/home/fox", "foxuser", "foxhost")
+    for text in ["{\"theme\":\"dark\",\"github_token\":\"ghp_old1\"}", "{\"theme\":5,\"github_token\":\"ghp_old1\"}", "{\"github_token\":\"ghp_old1\""] {
+        provide { std.sys.MemFs } {
+            let path = "/home/fox/.config/proton-manager/settings.json"
+            std.sys.Fs.make_dir_all("/home/fox/.config/proton-manager")?
+            std.sys.Fs.write(path, std.bytes.of_str(text))?
+            // The text goes to the window and to the log as it is.
+            let (_, problem) = proton.core.settings.load(path)
+            assert !problem.contains("ghp_old1")
+            assert !report_of("/home/fox", [], [], [problem, "read $text"], private).contains("ghp_old1")
+        }
+    }
+}

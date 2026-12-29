@@ -132,6 +132,8 @@ pub struct State {
     pub supported: Vec<str> = []
     /// Valve's versions that Steam has installed.
     pub valve: Vec<u64> = []
+    pub there: Set<str> = Set.new()
+    pub prefixes: Set<str> = Set.new()
     pub folders: Vec<proton.jobs.FolderState> = []
     pub sizes: Vec<(str, u64)> = []
     pub default_tool: Option<str> = .None
@@ -147,6 +149,7 @@ pub struct State {
     pub reopen: Option<Restart> = .None
     /// The text for a bug report, when the user asked to see it.
     pub report: str = ""
+    /// The folder of the version that a job removes now.
     pub removing: str = ""
     /// The edits that a job saves now.
     pub writing: Vec<proton.core.changes.Edit> = []
@@ -174,6 +177,12 @@ pub struct State {
     pub searched: bool = false
     /// The path whose delete button was clicked once. The second click acts.
     pub confirming: str = ""
+    /// The button that asked for the second click; another button of the same path does not count as one.
+    pub question: str = ""
+    /// Lists that are being read, and what to read again after them.
+    pub waits: Vec<Wait> = []
+    /// The launcher whose unused files are being looked for.
+    pub search_of: str = ""
     /// The words of the chosen language, loaded once.
     pub lang: proton.i18n.Words = proton.i18n.load(.None)
     /// The SteamTinkerLaunch and TinkerGame settings folders, when there is something to copy.
@@ -215,6 +224,10 @@ pub struct State {
     pub tip: Tip = Tip {}
     /// Ticks until the app closes after a game was started; 0 stays open.
     pub quit_ticks: u64 = 0
+    /// Ticks in which a game that was just started gets the controller, even if its window never opens.
+    pub game_ticks: u64 = 0
+    /// Presses of a controller wait for the window.
+    pub presses: bool = false
     pub quit: bool = false
 }
 
@@ -275,6 +288,24 @@ fn confirmed(mut s: State, key: str) -> bool {
     sure
 }
 
+/// Names the button that a message comes from, when that button asks for a second click.
+fn question_of(msg: proton.msg.Msg) -> str {
+    match msg {
+        .ResetPrefix { game_index } => "reset $game_index"
+        .RestoreBackup { game_index, path } => "restore $game_index $path"
+        .DeleteBackup { path } => "backup $path"
+        .RemoveLeftover { path } => "leftover $path"
+        .RemoveCleanupTool { path, .. } => "tool $path"
+        .Uninstall(row) => "version ${row.path}"
+        _ => ""
+    }
+}
+
+/// Keeps the unused files that are still there.
+fn keep_unused(mut s: State) needs { std.sys.Fs } {
+    s.unused.retain(|one| proton.core.paths.dir_exists(one.path))
+}
+
 fn start_tidy(mut s: State, move job: proton.jobs.Job) {
     s.tidying = true
     s.confirming = ""
@@ -291,6 +322,8 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { std.sys.Fs } {
     s.tools = world.tools.clone()
     s.folders = world.folders.clone()
     s.valve = world.valve.clone()
+    s.there = world.there.clone()
+    s.prefixes = world.prefixes.clone()
     let now = target(s)
     s.default_tool = if now is .Some(l) && l.kind == .Steam { proton.core.changes.default_tool(l.root) } else { .None }
     s.blocked = []
@@ -320,7 +353,7 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { std.sys.Fs } {
         let tool = tool_of(s, game)
         let set = match game.launch_options.clone() {
             .Some(s) => s
-            .None => "".clone()
+            .None => ""
         }
         let launcher: Option<proton.core.models.Launcher> = .None
         for one in s.launchers.view_of() {
@@ -377,6 +410,7 @@ fn rate_next(mut s: State, games: Vec<u64>) {
 }
 
 fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    if (report is .CatalogRead { .. } || (report is .Failed { what, .. } && what == "catalog_failed")) && asks_again(mut s, "catalog") { return }
     match report {
         .Loaded { world } => {
             // Close the picker if its game is no longer there.
@@ -434,26 +468,20 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, st
         .Tidied { text, why } => {
             s.tidying = false
             if why.is_empty() {
-                if !s.confirming.is_empty() {
-                    let gone = s.confirming.clone()
-                    s.confirming = ""
-                    let kept: Vec<proton.jobs.Unused> = []
-                    let i: u64 = 0
-                    while i < s.unused.len() {
-                        if s.unused[i].path != gone { kept.push(s.unused[i].clone()) }
-                        i += 1
-                    }
-                    s.unused = kept
-                }
+                keep_unused(mut s)
                 say(mut s, text)
             } else {
                 fail_with(mut s, "cleanup_failed", why)
             }
         }
         .Unused { items } => {
+            s.tidying = false
+            // The user can look at another launcher by now.
+            let of = s.search_of.clone()
+            s.search_of = ""
+            if !of.is_empty() && !(target(s) is .Some(l) && l.id == of) { return }
             s.unused = items.clone()
             s.searched = true
-            s.tidying = false
         }
         .OldSettings { old, new, found } => {
             s.old_settings = if found { .Some((old.clone(), new.clone())) } else { .None }
@@ -461,10 +489,17 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, st
         .Copied { text, why } => {
             if why.is_empty() { say(mut s, text) } else { fail_with(mut s, "copy_failed", why) }
         }
-        .Edited { text: _, why } => {
+        .Edited { text: _, why, busy } => {
             s.saving = false
             let steam = false
             for edit in s.writing { if edit.launcher.kind == .Steam { steam = true } }
+            // The edits wait again, but one that came later wins.
+            if busy {
+                let later = s.pending.clone()
+                s.pending = s.writing.clone()
+                for edit in later { proton.core.changes.add(mut s.pending, edit) }
+                s.close_warned = false
+            }
             s.writing = []
             if steam && s.reopen is .Some(one) {
                 s.outbox.push(.Tell { run: steam_run(one.launcher, ""), text: "" })
@@ -488,9 +523,7 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, st
             if why.is_empty() {
                 proton.core.log.note(text)
                 say(mut s, text)
-                let gone: Vec<proton.jobs.Unused> = []
-                for one in s.unused { if proton.core.paths.dir_exists(one.path) { gone.push(one.clone()) } }
-                s.unused = gone
+                keep_unused(mut s)
             } else { fail_with(mut s, "uninstall_failed", why) }
         }
         _ => receive_editor(mut s, report)
@@ -516,6 +549,20 @@ fn close_list(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, st
 
 /// Closes what lies on top: a list, then the panel of a game.
 pub fn in_overlay(s: State) -> bool { s.picker is .Some(_) || s.list != .None || s.editor is .Some(_) }
+
+/// A list on top keeps its page.
+fn step_view(mut s: State, next: bool) {
+    if in_overlay(s) { return }
+    let views: Vec<View> = []
+    if s.launchers.len() > 1 { views.push(.All) }
+    views.push(.Tools)
+    if has_library(s) { views.push(.Games) }
+    views.push(.System)
+    views.push(.Settings)
+    let at: u64 = 0
+    for i in 0..views.len() { if views[i] == s.view { at = i } }
+    s.view = views[(at + if next { 1 } else { views.len() - 1 }) % views.len()]
+}
 
 fn escape(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     if s.picker is .Some(_) || s.list != .None { close_list(mut s); return }
@@ -558,13 +605,27 @@ fn set(mut s: State, one: Setting) needs { std.sys.Fs, std.sys.Process, std.sys.
         .Catalog(text) => s.settings.catalog = text.trim().clone()
         .Reports(text) => s.settings.reports = text.trim().clone()
         .Limit(text) => {
-            let number: Option<u64> = try { std.num.parse_u64(text.trim())? }
+            // The last good number stays, because 0 would lift the limit.
+            let number: Option<u64> = if text.trim().is_empty() { .Some(0) } else { try { std.num.parse_u64(text.trim())? } }
+            if number is .None {
+                fail_with(mut s, "download_limit", proton.i18n.t(s.lang, "download_limit_hint"))
+                return
+            }
             s.settings.download_limit_kb = number ?? 0
         }
     }
     save_settings(mut s)
 }
 
+/// The next tick may change something that is on the screen, so the window must be drawn again.
+pub fn moves(s: State) -> bool {
+    let reopening = if s.reopen is .Some(one) { one.ticks <= 301 } else { false }
+    let tip = !s.tip.text.is_empty() && s.tip.ticks < TIP_TICKS
+    s.running || s.counting is .Some(_) || s.scaling is .Some(_) || s.restart is .Some(_) || reopening || tip
+}
+
+/// One minute.
+pub const GAME_TICKS: u64 = 600
 /// Ticks the pointer rests on a control before its word shows: half a second.
 pub const TIP_TICKS: u64 = 5
 
@@ -576,6 +637,11 @@ pub struct Tip {
     pub ticks: u64 = 0
 }
 
+/// False for what the app sends itself, and for the pointer that passes over a control.
+fn by_user(msg: proton.msg.Msg) -> bool {
+    match msg { .Tick | .Pads | .Report(_) | .Active(_) | .Tip { .. } => false, _ => true }
+}
+
 /// Applies one message to the state. Slow work goes to `outbox`.
 pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     if msg is .Tip { text, x, y } {
@@ -585,7 +651,12 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys
         s.tip = Tip { text: text.clone(), x, y, ticks }
         return
     }
-    if !(msg is .Tick) && !(msg is .Report(_)) { s.tip = Tip {} }
+    if !(msg is .Tick) && !(msg is .Pads) && !(msg is .Report(_)) { s.tip = Tip {} }
+    if by_user(msg) {
+        let question = question_of(msg)
+        if question != s.question { s.confirming = "" }
+        s.question = question
+    }
     handle(mut s, move msg)
     follow_page(mut s)
 }
@@ -694,7 +765,6 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             let launcher = target(s) ?? return
             if !confirmed(mut s, path) { return }
             start_tidy(mut s, .RemoveLeftover { root: launcher.root.clone(), path: path.clone() })
-            s.confirming = path.clone()
         }
         .GetSteam => { s.outbox.push(.GetSteam) }
         .MakeReport { copy } => {
@@ -707,6 +777,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
         .FindUnused => {
             if s.tidying { return }
             let launcher = target(s) ?? return
+            s.search_of = launcher.id.clone()
             start_tidy(mut s, .FindUnused { launcher: launcher.clone() })
         }
         .BackUpLeftover { path } => {
@@ -728,13 +799,19 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             if s.tidying || !s.removing.is_empty() { return }
             let launcher = target(s) ?? return
             if !confirmed(mut s, path.clone()) { return }
-            s.removing = name.clone()
+            s.removing = path.clone()
             s.outbox.push(.Remove { launcher: launcher, path: path.clone(), name: name })
         }
         .ChooseLauncher(idx) => { if idx < s.launchers.len() { choose_launcher(mut s, s.launchers[idx].id.clone()) } }
         .OpenPlace(place) => {
             s.view = .Tools
             s.place = place
+        }
+        // Blood tells no window about dropped files, so a dialog takes their place.
+        .ChooseFile => {
+            if s.tidying || target(s) is .None { return }
+            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "install_file"), folder: "", name: "", glob: "" }
+            s.outbox.push(.Choose { ask: ask, purpose: .InstallFile })
         }
         .AddFolder => {
             let ask: proton.core.portal.Ask = .Folder { title: proton.i18n.t(s.lang, "add_folder") }
@@ -784,7 +861,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
         .HideWarnings => { s.hidden_warnings = warnings(s) }
         .HideNewer => { s.newer = "" }
         .Set(one) => { set(mut s, one) }
-        .LoadCatalog => { s.outbox.push(.Catalog { asked: true }) }
+        .LoadCatalog => { ask_catalog(mut s, true) }
         .ClearCache => { s.outbox.push(.ClearCache) }
         .ChangeDefault => {
             let options: Vec<(str, Option<str>)> = [(proton.i18n.t(s.lang, "steam_default"), .None)]
@@ -813,7 +890,10 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             // Steam installs Valve's builds itself: see what it did when the user comes back.
             if on && !s.active { s.outbox.push(.Load) }
             s.active = on
+            if on { s.game_ticks = 0 }
         }
+        .Pads => {}
+        .StepView { next } => { step_view(mut s, next) }
         .FocusSearch => {}
         .DismissBanner => { say(mut s, "") }
         .CloseWindow => {
@@ -842,6 +922,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
                 s.pending_ticks = 0
                 save_pending(mut s)
             }
+            if s.game_ticks > 0 { s.game_ticks -= 1 }
             if s.quit_ticks > 0 {
                 s.quit_ticks -= 1
                 if s.quit_ticks == 0 && !is_busy(s) { s.quit = true }

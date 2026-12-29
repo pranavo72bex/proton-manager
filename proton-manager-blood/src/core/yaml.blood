@@ -138,6 +138,8 @@ fn node(mut r: Reader, least: u64) -> std.json.Value fails { proton.core.archive
     let line = r.lines[r.at].clone()
     let depth = indent(line)
     if depth < least { return .Null }
+    // Each level is further to the right, so this also limits how deep the calls go.
+    if depth > 200 { fail unknown(r) }
     let text = line.trim().clone()
     if is_item(text) { return list(mut r, depth)? }
     if !text.starts_with("{") && !text.starts_with("[") && key_of(text) is .Some(_) { return map(mut r, depth)? }

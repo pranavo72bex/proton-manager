@@ -1,7 +1,7 @@
 namespace proton.ui
 
 /// A box over the page with a title, a button to close it and rows that scroll.
-fn panel(mut v: ui.View<proton.msg.Msg>, key: str, title: str, subtitle: str, close: str, rows: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn panel(mut v: ui.View<proton.msg.Msg>, key: str, title: str, subtitle: str, close: str, rows: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(overlay_backdrop()) }) }) {
         mut v => {
             v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_bg(ui.Color.clear())) })
@@ -32,7 +32,7 @@ fn panel(mut v: ui.View<proton.msg.Msg>, key: str, title: str, subtitle: str, cl
 }
 
 /// A row of a list where one thing is chosen.
-fn choice_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, chosen: bool, move msg: proton.msg.Msg) needs { std.sys.Fs, Paint } {
+fn choice_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, chosen: bool, move msg: proton.msg.Msg) needs { Paint } {
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 39.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_hover_bg(hover_bg()).with_pad_xy(16.0, 0.0)) }) {
         mut v => {
             v.on_click(msg)
@@ -46,7 +46,7 @@ fn choice_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, chosen: bool,
     line(mut v, "$key-line")
 }
 
-fn download_row(s: proton.state.State, nth: u64, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn download_row(s: proton.state.State, nth: u64, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let one = s.queue[nth].clone()
     let running = nth == 0 && s.running
     let status = if running { progress_words(s) } else { proton.i18n.t(s.lang, "waiting") }
@@ -66,7 +66,7 @@ fn download_row(s: proton.state.State, nth: u64, mut v: ui.View<proton.msg.Msg>)
 }
 
 /// The guide for the first start.
-fn welcome_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn welcome_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     v.text_box("welcome-text", proton.i18n.t(s.lang, "welcome_text"), .Fill, .Hug, v.style(ui.Style.plain().with_color(text_color()).with_font(body_text()).with_pad_xy(16.0, 12.0)))
     let names: Vec<str> = []
     for one in s.launchers { names.push(one.name.clone()) }
@@ -88,7 +88,7 @@ fn welcome_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
 }
 
 /// A row with a title when there is one, and small words under it.
-fn welcome_row(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn welcome_row(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
         mut v => {
             v.col("label", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) {
@@ -103,7 +103,7 @@ fn welcome_row(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str,
     line(mut v, "$key-line")
 }
 
-fn draw_list(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_list(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let close = proton.i18n.t(s.lang, "close")
     match s.list {
         .None => ()
@@ -116,7 +116,7 @@ fn draw_list(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.
     }
 }
 
-fn draw_picker(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_picker(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let picker = s.picker.clone() ?? return
     let current: Option<str> = if picker.for_default { s.default_tool.clone() } else if picker.game_index < s.games.len() { s.games[picker.game_index].runner.clone() } else { .None }
     let name = if picker.for_default { proton.i18n.t(s.lang, "steam_default_setting") } else if picker.bulk { "${s.selected.len()} ${proton.i18n.t(s.lang, "selected")}" } else if picker.game_index < s.games.len() { s.games[picker.game_index].name.clone() } else { "" }

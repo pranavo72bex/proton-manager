@@ -37,10 +37,13 @@ pub struct Update { pub old: str, pub latest: proton.core.feeds.Entry }
 /// The newest stable release of each installed tool that lacks it. `online` holds the newest first.
 pub fn updates(launcher: proton.core.models.Launcher, folders: Vec<str>, online: Vec<proton.core.feeds.Entry>, kept: Vec<str>) -> Vec<Update> needs { std.sys.Fs } {
     let out: Vec<Update> = []
-    for provider in proton.core.releases.providers() {
+    // `online` follows the order of the sources.
+    let providers: Vec<str> = []
+    for entry in online { if !providers.contains(entry.provider) { providers.push(entry.provider.clone()) } }
+    for provider in providers {
         let latest: Option<proton.core.feeds.Entry> = .None
         for entry in online {
-            if entry.provider != provider.id || entry.preview { continue }
+            if entry.provider != provider || entry.preview { continue }
             let newest = match latest {
                 .Some(found) => found.clone()
                 .None => {
@@ -99,6 +102,7 @@ fn locked(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry,
         progress.total.store(total, .Relaxed)
         !proton.core.download.is_cancelled(progress)
     }, entry.provider)?
+    proton.core.download.settle(folder)
     proton.core.download.forget(part)
     folder
 }
@@ -126,6 +130,7 @@ pub fn install_file(launcher: proton.core.models.Launcher, file: str, dirs: prot
         proton.core.archive.Failure { why } => fail failure(why)
         std.sys.IoError { kind, path } => fail of_io(std.sys.IoError { kind: kind, path: path })
     }
+    proton.core.download.settle(folder)
     proton.core.folders.add(dirs, folder) ?? ()
     folder
 }

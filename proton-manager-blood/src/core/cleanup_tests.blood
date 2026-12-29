@@ -101,3 +101,104 @@ test "finds only prefixes without a game" {
         assert (try leftovers("/s")) is .Err(_)
     }
 }
+
+/// Every file and folder below `dir` with its bytes.
+fn all_files(dir: str, below: str) -> Vec<(str, Vec<u8>)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(str, Vec<u8>)> = []
+    for entry in std.sys.Fs.list("$dir$below")? {
+        let path = "$below/${entry.name}"
+        if std.sys.Fs.stat("$dir$path")?.kind == .Dir {
+            out.push((path.clone(), []))
+            for one in all_files(dir, path)? { out.push(one.clone()) }
+        } else { out.push((path.clone(), std.sys.Fs.read("$dir$path")?)) }
+    }
+    out.sort_by_key({ one => one.0.clone() })
+    out
+}
+
+test "a random prefix comes back from its backup with the same files" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-random")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let base = std.sys.Fs.resolve(dir.path())?
+        for i in 0..proton.core.random.TRIES {
+            let prefix = "$base/$i"
+            std.sys.Fs.make_dir_all("$prefix/pfx/drive_c")?
+            for n in 0..random.pick(6) {
+                let folder = "$prefix/pfx/drive_c/${proton.core.random.text(mut random, ["a", " ", "é", "\\", "/", "..."], 5)}x"
+                std.sys.Fs.make_dir_all(folder.clone())?
+                std.sys.Fs.write("$folder/file $n", random.bytes(2000))?
+            }
+            let before = all_files(prefix, "")?
+            let kept = back_up("Game", prefix, "$base/backups")?
+            reset(prefix)?
+            assert !std.sys.Fs.exists("$prefix/pfx")?
+            restore(kept.clone(), prefix)?
+            assert all_files(prefix, "")? == before
+            // Two backups of one game within a second would share a name.
+            std.sys.Fs.remove(kept)?
+        }
+    }
+}
+
+/// Runs a backup, a reset or a restore of a prefix with fault number `nth` of `kind`. Returns whether it failed, and what is lost then.
+fn broken_prefix(job: str, kind: u64, nth: u64) -> (bool, str) fails { std.sys.IoError, proton.core.archive.Failure } {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Process.Test, std.tasks.SimClock } {
+        std.sys.Fs.make_dir_all("/p/pfx/drive_c")?
+        for n in 0..3 { std.sys.Fs.write("/p/pfx/drive_c/save$n", std.bytes.of_str("save $n"))? }
+        let before = all_files("/p", "")?
+        let kept = pack("/p", "/b", "Game.tar.gz")?
+        if job == "restore" { std.sys.Fs.write("/p/pfx/drive_c/save0", std.bytes.of_str("newer"))? }
+        if job != "restore" { std.sys.Fs.remove(kept.clone())? }
+        let old = all_files("/p", "")?
+        std.sim.Disk.faults(if kind == 4 { std.sim.SimFsFaults { eio_at: 0, space: nth * 20 } } else { proton.core.store.faults(nth)[kind] })
+        let done = (try {
+            if job == "backup" { let _ = pack("/p", "/b", "Game.tar.gz")? } else if job == "reset" { let _ = pack("/p", "/b", "Game.tar.gz")?; reset("/p")? } else { restore(kept.clone(), "/p")? }
+        }) is .Ok(_)
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: std.u64.MAX })
+        if job == "backup" {
+            if all_files("/p", "")? != old { return (!done, "the prefix changed") }
+            // A backup that is listed must be whole.
+            for entry in std.sys.Fs.list("/b") ?? [] {
+                if entry.name.starts_with(".") || !entry.name.ends_with(".tar.gz") { continue }
+                restore("/b/${entry.name}", "/p")?
+                if all_files("/p", "")? != before { return (!done, "half a backup") }
+            }
+            return (!done, "")
+        }
+        if job == "restore" {
+            let now = if std.sys.Fs.exists("/p")? { all_files("/p", "")? } else { [] }
+            if now != old && now != before { return (!done, "the prefix is neither old nor new") }
+            if done && now != before { return (!done, "not restored") }
+        }
+        // A reset that did not come to its backup has not touched the prefix.
+        if !std.sys.Fs.exists(kept.clone())? { return (!done, if all_files("/p", "")? == before { "" } else { "the saves are gone" }) }
+        restore(kept, "/p")?
+        (!done, if all_files("/p", "")? == before { "" } else { "the backup is damaged" })
+    }
+}
+
+/// The first thing that goes wrong.
+fn each_prefix_step(job: str) -> str fails { std.sys.IoError, proton.core.archive.Failure } {
+    let (bad, why) = try { broken_prefix(job, 0, 0)? } catch {
+        proton.core.archive.Failure { why } => (true, why)
+        e => fail e
+    }
+    if bad || !why.is_empty() { return "no fault: $bad $why" }
+    let failed = 0u64
+    for kind in 0u64..5 {
+        for nth in 1u64..40 {
+            let (bad, why) = broken_prefix(job, kind, nth)?
+            if bad { failed += 1 }
+            if !why.is_empty() { return "fault $kind, step $nth: $why" }
+        }
+    }
+    if failed == 0 { "no fault came" } else { "" }
+}
+
+test "a backup on a failing disk is whole or not there" { assert each_prefix_step("backup")? == "" }
+
+test "a reset on a failing disk keeps the backup" { assert each_prefix_step("reset")? == "" }
+
+test "a restore on a failing disk leaves the old or the new prefix" { assert each_prefix_step("restore")? == "" }

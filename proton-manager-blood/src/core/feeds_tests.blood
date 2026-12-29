@@ -95,3 +95,40 @@ test "only a higher version of the app is newer" {
     assert !is_newer("v1.0.0", "1.0.0") && !is_newer("v0.9.0", "1.0.0")
     assert !is_newer("nightly", "1.0.0") && !is_newer("v2.0.0-rc1", "1.0.0")
 }
+
+test "newer is an order" (seed: u64, mut random: std.Tape) {
+    for _ in 0..proton.core.random.TRIES {
+        let v: Vec<str> = []
+        for _ in 0..3 {
+            let numbers: Vec<str> = []
+            for _ in 0..random.pick(3) + 1 { numbers.push("${random.pick(3)}") }
+            v.push("${if random.bool() { "v" } else { "" }}${std.text.join(numbers, ".")}")
+        }
+        if is_newer(v[0], v[1]) {
+            assert !is_newer(v[1], v[0])
+            if is_newer(v[1], v[2]) { assert is_newer(v[0], v[2]) }
+        }
+    }
+}
+
+test "a damaged release list is read or refused without a trap" (seed: u64, mut random: std.Tape) {
+    for _ in 0..proton.core.random.TRIES {
+        let text = proton.core.random.damaged_text(mut random, LIST)
+        for p in proton.core.releases.providers() { let _ = try parse(p, text) }
+    }
+    let _ = try parse(ge(), std.text.repeat("[", 20000))
+}
+
+test "a bad answer keeps the saved list and gives a reason" {
+    for (status, body) in [(403u16, ""), (404, ""), (429, ""), (500, ""), (200, "<!DOCTYPE html><p>Sign in</p>"), (200, "{\"message\":\"no\"}"), (200, "")] {
+        provide { std.sys.MemFs, std.tasks.SimClock } {
+            provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.ok(.Get, .Any, status, http.ClientHeaders.new(), std.bytes.of_str(body)))) } {
+                std.sys.Fs.make_dir_all("/c")?
+                std.sys.Fs.write("/c/proton-ge.json", std.bytes.of_str(LIST))?
+                let (entries, why) = releases(ge(), "/c", proton.core.download.Net {}, true, proton.i18n.load(.None))?
+                assert "$status $body ${entries.len()} ${!why.is_empty()}" == "$status $body 1 true"
+                assert std.sys.Fs.read_text("/c/proton-ge.json")? == LIST
+            }
+        }
+    }
+}

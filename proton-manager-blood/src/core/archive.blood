@@ -43,13 +43,6 @@ pub fn hex(digest: [u8]) -> str {
     out
 }
 
-/// Compare a SHA-256 digest with a text checksum. A leading `sha256:` is accepted.
-pub fn verify_sha256(bytes: [u8], expected: str) -> bool {
-    let want = expected.trim().lower()
-    let want = want.strip_prefix("sha256:") ?? want
-    want == sha256_hex(bytes)
-}
-
 /// What kind of tool a folder holds, if any. Mirrors the reference app's `kind_of`.
 pub fn kind_of(folder: str) -> Option<proton.core.models.Category> needs { std.sys.Fs } {
     let p = proton.core.paths.join(folder.clone(), "proton")

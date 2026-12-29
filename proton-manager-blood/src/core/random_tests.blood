@@ -1,0 +1,31 @@
+/// Random texts and damaged files for the tests of the readers.
+namespace proton.core.random
+
+/// How often one case of a test tries. There are 8 cases, so 200 tries.
+pub const TRIES: u64 = 25
+
+pub fn text(mut random: std.Tape, pieces: [str], most: u64) -> str {
+    let out = ""
+    for _ in 0..random.pick(most + 1) { out.push(pieces[random.pick(pieces.len())]) }
+    out
+}
+
+/// A file that is cut, empty, very long or not UTF-8, or that has changed bytes.
+pub fn damaged(mut random: std.Tape, good: [u8]) -> Vec<u8> {
+    let out = good.to_vec()
+    let at = random.pick(good.len())
+    match random.pick(6) {
+        0 => out = []
+        1 => out = good[0..at].to_vec()
+        2 => out[at] = 255
+        3 => for _ in 0..20 { for byte in good { out.push(byte) } }
+        4 => out[at] = random.pick(256).to_u8()
+        _ => for _ in 0..5 { out[random.pick(good.len())] = random.pick(256).to_u8() }
+    }
+    out
+}
+
+/// The same for a reader that takes text: what is not UTF-8 is replaced.
+pub fn damaged_text(mut random: std.Tape, good: str) -> str {
+    std.text.from_utf8_lossy(damaged(mut random, std.bytes.of_str(good).view_of()))
+}

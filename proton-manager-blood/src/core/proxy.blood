@@ -1,0 +1,158 @@
+/// Sends every download through the HTTP proxy from the settings, with a CONNECT tunnel per connection.
+namespace proton.core.proxy
+
+/// An HTTP proxy; `auth` is the value for `Proxy-Authorization`, or empty.
+@derive(std.Eq)
+pub struct Proxy { pub host: str, pub port: u16, pub auth: str = "" }
+
+const WAIT_NS: u64 = 15000000000
+const MAX_HEAD: u64 = 16384
+
+/// Names that go through the proxy. The proxy finds their addresses, so this computer asks no DNS server.
+pub fn names() -> std.sync.Shared<std.sync.Mutex<Vec<str>>> { std.sync.Shared.new_mutex<Vec<str>>([]) }
+
+/// Reads `http://user:password@host:port`; the scheme, the login and the port may be missing.
+pub fn parse(text: str) -> Proxy fails { proton.core.archive.Failure } {
+    let rest = text.trim().clone()
+    let at = rest.find("://") ?? rest.len()
+    if at < rest.len() {
+        if rest[..at].lower() != "http" { fail proton.core.archive.Failure { why: "only an http:// proxy can be used" } }
+        rest = rest[at + 3..].clone()
+    }
+    rest = rest[..rest.find("/") ?? rest.len()].clone()
+    let auth = ""
+    if rest.contains("@") {
+        let halves = rest.rsplit_once("@") ?? fail invalid()
+        let login = ""
+        try { std.enc.push_percent_decode(mut login, halves.before)? } catch { _ => fail invalid() }
+        auth = "Basic ${std.enc.base64_str(std.bytes.of_str(login), .Standard)}"
+        rest = halves.after
+    }
+    let port: u16 = 80
+    let end = if rest.starts_with("[") { (rest.find("]") ?? fail invalid()) + 1 } else { rest.find(":") ?? rest.len() }
+    if end < rest.len() {
+        if !rest[end..].starts_with(":") { fail invalid() }
+        let number = try { std.num.parse_u64(rest[end + 1..])? } catch { _ => fail invalid() }
+        if number == 0 || number > 65535 { fail invalid() }
+        port = number.to_u16()
+    }
+    let host = rest[..end].clone()
+    if host.starts_with("[") { host = host[1..host.len() - 1].clone() }
+    for b in std.bytes.of_str(host) { if b <= ' ' || b == 127 { fail invalid() } }
+    if host.is_empty() { fail invalid() }
+    Proxy { host: host, port: port, auth: auth }
+}
+
+fn invalid() -> proton.core.archive.Failure { proton.core.archive.Failure { why: "the address of the proxy is not valid" } }
+
+/// What asks the proxy for a connection to `target`.
+fn connect_text(proxy: Proxy, target: str) -> str {
+    let login = if proxy.auth.is_empty() { "" } else { "Proxy-Authorization: ${proxy.auth}\r\n" }
+    "CONNECT $target HTTP/1.1\r\nHost: $target\r\n$login\r\n"
+}
+
+/// Whether the first line of the answer has a status from 200 to 299.
+fn accepted(head: str) -> bool {
+    let words = head.split_whitespace()
+    words.len() >= 2 && words[0].starts_with("HTTP/1.") && words[1].len() == 3 && words[1].starts_with("2")
+}
+
+fn refused(kind: std.sys.IoKind) -> std.sys.IoError { std.sys.IoError { kind: kind, path: "proxy" } }
+
+/// The address that stands for a name until `Tunnels` sees it. 3ffe::/16 is in use nowhere.
+fn stand_in(at: u64) -> str { std.sys.Ipv6Addr.text(std.sys.Ipv6Addr.from_octets([63, 254, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ((at >> 24) & 255).to_u8(), ((at >> 16) & 255).to_u8(), ((at >> 8) & 255).to_u8(), (at & 255).to_u8()])) }
+
+fn stands_for(addr: std.sys.SocketAddr) -> Option<u64> {
+    if addr is .V6 { ip, .. } {
+        let o = std.sys.Ipv6Addr.octets(ip)
+        if o[0] == 63 && o[1] == 254 { return .Some((o[12].to_u64() << 24) + (o[13].to_u64() << 16) + (o[14].to_u64() << 8) + o[15].to_u64()) }
+    }
+    .None
+}
+
+fn setting(path: str) -> str needs { std.sys.Fs } {
+    let (saved, _) = proton.core.settings.load(path)
+    saved.proxy.trim().clone()
+}
+
+/// The `host:port` the proxy must reach.
+fn target_of(names: std.sync.Shared<std.sync.Mutex<Vec<str>>>, addr: std.sys.SocketAddr) -> str fails { std.sys.IoError } {
+    let port = addr.port()
+    if stands_for(addr) is .Some(at) {
+        let name = std.sync.Shared.with_mutex<Vec<str>, str>(names, { mut all => if at < all.len() { all[at].clone() } else { "" } })
+        if name.is_empty() { fail refused(.NotFound) }
+        return "$name:$port"
+    }
+    match addr {
+        .V4 { ip, .. } => "${std.sys.Ipv4Addr.text(ip)}:$port"
+        .V6 { ip, .. } => "[${std.sys.Ipv6Addr.text(ip)}]:$port"
+    }
+}
+
+/// Connects to the proxy and asks for the tunnel. The socket that comes back does not block.
+fn tunnel(proxy: Proxy, target: str) -> std.os.Fd needs { std.sys.Net, std.sys.Clock, http.HostLookup } fails { std.sys.IoError } {
+    let until = std.sys.Clock.now() + WAIT_NS
+    let found = try { http.HostLookup.resolve(proxy.host)? } catch { _ => fail refused(.NotFound) }
+    let last = refused(.NotFound)
+    for one in found {
+        let ip: Option<std.sys.IpAddr> = try { std.sys.IpAddr.parse(one)? }
+        let ip = ip ?? continue
+        let now = std.sys.Clock.now()
+        if now >= until { fail refused(.TimedOut) }
+        let fd = try { std.sys.Net.connect(std.sys.SocketAddr.from_ip(ip, proxy.port), .Some(std.os.Timespec { sec: ((until - now) / 1000000000 + 1).to_i64(), nsec: 0 }))? } catch { e => { last = e; continue } }
+        try { ask(fd, connect_text(proxy, target), until)? } catch { e => { std.sys.Net.close_quiet(move fd); fail e } }
+        return move fd
+    }
+    fail last
+}
+
+fn ask(fd: std.os.Fd, text: str, until: u64) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Net.send(fd, std.bytes.of_str(text))?
+    std.sys.Net.set_nonblocking(fd, true)?
+    let head = std.bytes.Bytes.new()
+    loop {
+        // One byte at a time: what follows the answer belongs to the server behind the proxy.
+        let got: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut head, 1)?) } catch { e => if e.kind == .WouldBlock { .None } else { fail e } }
+        match got {
+            .Some(0) => fail refused(.UnexpectedEof)
+            .Some(_) => if head.view_of().ends_with(std.bytes.of_str("\r\n\r\n")) { break }
+            .None => std.sys.Clock.sleep(std.time.millis(5))
+        }
+        if head.len() > MAX_HEAD { fail refused(.Invalid) }
+        if std.sys.Clock.now() >= until { fail refused(.TimedOut) }
+    }
+    if !accepted(std.text.from_utf8_lossy(head.view_of())) { fail refused(.Denied) }
+}
+
+/// Gives a stand-in address for every name while a proxy is set.
+pub layer Lookup(settings: str, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>): http.HostLookup needs { http.HostLookup, std.sys.Fs } {
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
+        if setting(settings).is_empty() { return http.HostLookup.resolve(host)? }
+        if http.parse_ip(host) is .Some(_) { return [host.clone()] }
+        let at = std.sync.Shared.with_mutex<Vec<str>, u64>(names, { mut all =>
+            for i in 0..all.len() { if all[i] == host { return i } }
+            all.push(host.clone())
+            all.len() - 1
+        })
+        [stand_in(at)]
+    }
+}
+
+/// Opens every connection through the proxy while one is set, and never around it.
+pub layer Tunnels(settings: str, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.sys.Net needs { std.sys.Net, std.sys.Fs, std.sys.Clock, http.HostLookup } {
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
+        let set = setting(settings)
+        if set.is_empty() && stands_for(addr) is .None { return std.sys.Net.connect_start(addr)? }
+        let proxy = try { parse(set)? } catch { _ => fail refused(.Invalid) }
+        .Connected { fd: tunnel(proxy, target_of(names, addr)?)? }
+    }
+    fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } {
+        let set = setting(settings)
+        if set.is_empty() && stands_for(addr) is .None { return std.sys.Net.connect(addr, timeout)? }
+        let proxy = try { parse(set)? } catch { _ => fail refused(.Invalid) }
+        let fd = tunnel(proxy, target_of(names, addr)?)?
+        try { std.sys.Net.set_nonblocking(fd, false)? } catch { e => { std.sys.Net.close_quiet(move fd); fail e } }
+        fd
+    }
+    ..
+}

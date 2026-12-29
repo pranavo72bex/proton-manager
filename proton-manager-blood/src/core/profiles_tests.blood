@@ -53,3 +53,21 @@ test "a shared file is read with care" {
         assert import_error(path, "[${" ".repeat(SIZE)}]").contains("large")
     }
 }
+
+test "random profiles are saved and read the same, and the rest of the file stays" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        let path = "/c/profiles.json"
+        std.sys.Fs.make_dir_all("/c")?
+        for _ in 0..proton.core.random.TRIES {
+            std.sys.Fs.write(path, std.bytes.of_str("{\"later\":{\"a\":[1]}}"))?
+            let options = "x${proton.core.random.text(mut random, ["a", "\"", "\\", "é", " ", "\t"], 8)}"
+            let one = Profile { name: "One", snapshot: proton.core.history.Snapshot { time: "", tool: .None, options: .Some(options), settings: [] } }
+            let _ = edit_in(path, "steam/1", .Save(one.clone()))?
+            let again = list_of(load(path)?, "steam/1")?
+            assert again.len() == 1 && again[0].name == "One"
+            assert lines(again[0]) == lines(one)
+            assert proton.core.yaml.field(load(path)?, "later").encode() == "{\"a\":[1]}"
+        }
+    }
+}

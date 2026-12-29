@@ -8,16 +8,26 @@ pub fn main() -> u8 {
     }
     let code: u8 = 0
     provide { http.Client.Host } {
-        provide { http.Client.Redirects(http.RedirectConfig {}) } {
-            if rest.is_empty() {
-                provide { ui.WindowHost } {
-                    code = proton.app.window(proton.core.paths.dirs(), std.sys.Env.var("XDG_DATA_HOME") ?? "", std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
-                }
-            } else {
-                try { proton.cli.run(rest)? } catch {
-                    e => {
-                        std.sys.Stdio.eprintln("proton-manager: ${e.why}")
-                        code = 1
+        let settings = proton.core.paths.join(proton.core.paths.dirs().config, "settings.json")
+        let names = proton.core.proxy.names()
+        defer std.sync.Shared.release_mutex(move names)
+        provide { proton.core.proxy.Tunnels(settings, names) } {
+            provide { proton.core.proxy.Lookup(settings, names) } {
+                // No connection is kept, so none made without the proxy is used after the user sets one.
+                provide { http.Client.Reactor(http.ClientReactorConfig.default().with_max_idle_per_host(0)) } {
+                    provide { http.Client.Redirects(http.RedirectConfig {}) } {
+                        if rest.is_empty() {
+                            provide { ui.WindowHost } {
+                                code = proton.app.window(proton.core.paths.dirs(), std.sys.Env.var("XDG_DATA_HOME") ?? "", std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
+                            }
+                        } else {
+                            try { proton.cli.run(rest)? } catch {
+                                e => {
+                                    std.sys.Stdio.eprintln("proton-manager: ${e.why}")
+                                    code = 1
+                                }
+                            }
+                        }
                     }
                 }
             }

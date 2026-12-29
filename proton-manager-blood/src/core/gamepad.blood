@@ -1,0 +1,183 @@
+/// Reads game controllers from the kernel's joystick devices, `/dev/input/js*`.
+namespace proton.core.gamepad
+
+/// `Scroll` tells how far the right stick is pushed down, from -1 to 1.
+@derive(std.Copy, std.Eq)
+pub enum Press { Enter, Escape, Up, Down, Left, Right, PreviousView, NextView, Scroll { down: f32 } }
+
+pub const SCAN_NS: u64 = 2000000000
+pub const HOLD_NS: u64 = 400000000
+const REPEAT_NS: u64 = 110000000
+const ECHO_NS: u64 = 150000000
+const AXES: u64 = 8
+
+/// The axes and buttons that Xbox and PlayStation controllers share. An axis is `centered` when it rests in the
+/// middle: a trigger rests at one end, which is not a push.
+/// shortcut: other layouts are not remapped, read SDL's controller database if users need them
+pub struct Pad {
+    axes: Vec<i32> = [0, 0, 0, 0, 0, 0, 0, 0]
+    centered: Vec<bool> = [false, false, false, false, false, false, false, false]
+    held: Option<Press> = .None
+    next: u64 = 0
+}
+
+/// Takes one `js_event`: time (4 bytes), value (2), type (1), number (1).
+pub fn read(mut pad: Pad, event: [u8], now: u64) -> Option<Press> {
+    if event.len() < 8 { return .None }
+    let raw = event[4].to_i32() + event[5].to_i32() * 256
+    let value = if raw > 32767 { raw - 65536 } else { raw }
+    let number = event[7].to_u64()
+    let first = event[6] >= 128
+    let kind = event[6] % 128
+    if kind == 1 && value == 1 && !first {
+        return match number {
+            0 => .Some(.Enter)
+            1 => .Some(.Escape)
+            4 => .Some(.PreviousView)
+            5 => .Some(.NextView)
+            _ => .None
+        }
+    }
+    if kind != 2 || number >= AXES { return .None }
+    if first { pad.centered[number] = value > -12000 && value < 12000 }
+    pad.axes[number] = value
+    let press = direction(pad)
+    if press == pad.held { return .None }
+    pad.held = press
+    pad.next = now + HOLD_NS
+    if first { .None } else { press }
+}
+
+fn axis(pad: Pad, number: u64) -> i32 { if pad.centered[number] { pad.axes[number] } else { 0 } }
+
+/// Where the directional buttons or the left stick point.
+fn direction(pad: Pad) -> Option<Press> {
+    for (x, y) in [(6u64, 7u64), (0u64, 1u64)] {
+        let across = axis(pad, x)
+        let down = axis(pad, y)
+        for (value, press) in [(-down, Press.Up), (down, Press.Down), (-across, Press.Left), (across, Press.Right)] {
+            // A stick that trembles at the edge must not press again and again.
+            if value > (if pad.held == .Some(press) { 14000 } else { 22000 }) { return .Some(press) }
+        }
+    }
+    .None
+}
+
+/// What a direction or the right stick does while it is held.
+pub fn hold(mut pad: Pad, now: u64) -> Vec<Press> {
+    let presses: Vec<Press> = []
+    if pad.held is .Some(press) && now >= pad.next {
+        pad.next = now + REPEAT_NS
+        presses.push(press)
+    }
+    let down = axis(pad, 4)
+    if down > 8000 || down < -8000 { presses.push(.Scroll { down: down.to_f32() / 32768.0 }) }
+    presses
+}
+
+/// Finds a press that arrives twice: Steam can pass on a real controller as a second, virtual one, and as keys.
+/// Twice "Enter" would also confirm a question.
+pub struct Echo { source: str = "", press: Option<Press> = .None, at: u64 = 0 }
+
+pub fn repeats(mut echo: Echo, source: str, press: Press, now: u64) -> bool {
+    if echo.press == .Some(press) && echo.source != source && now < echo.at + ECHO_NS { return true }
+    echo.source = source.clone()
+    echo.press = .Some(press)
+    echo.at = now
+    false
+}
+
+/// Blood does not show which keys were typed, so a doubled Enter is found by what it does: the window gets a second
+/// message right after the one of the controller.
+pub struct Taps { pad: u64 = 0, used: bool = true, acted: u64 = 0, escapes: Echo = Echo {} }
+
+/// Whether an Enter of the controller must be typed: not when the keyboard did the same just now.
+pub fn enter(mut taps: Taps, now: u64) -> bool {
+    if now < taps.acted + ECHO_NS && taps.acted > taps.pad + ECHO_NS { return false }
+    taps.pad = now
+    taps.used = false
+    true
+}
+
+/// Whether a message of the user counts.
+pub fn act(mut taps: Taps, now: u64) -> bool {
+    if now < taps.pad + ECHO_NS {
+        if taps.used { return false }
+        taps.used = true
+    }
+    taps.acted = now
+    true
+}
+
+linear struct Open { path: str, fd: std.os.Fd, pad: Pad }
+
+/// Every connected controller.
+pub linear struct Pads { open: Vec<Open>, scanned: Option<u64>, echo: Echo }
+
+pub fn none() -> Pads { Pads { open: [], scanned: .None, echo: Echo {} } }
+
+pub fn connected(pads: Pads) -> bool { !pads.open.is_empty() }
+
+pub fn close(move pads: Pads) needs { std.sys.Fs } {
+    let Pads { open, scanned: _, echo: _ } = move pads
+    open.drain_with({ move one => shut(move one) })
+}
+
+/// Closes the devices, so nothing of a game's input is read here.
+pub fn rest(mut pads: Pads) needs { std.sys.Fs } {
+    while !pads.open.is_empty() { let one = pads.open.swap_remove(0) ?? break; shut(move one) }
+    pads.scanned = .None
+}
+
+fn shut(move one: Open) needs { std.sys.Fs } {
+    let Open { path: _, fd, pad: _ } = move one
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// The new presses of all controllers in `dir`.
+pub fn poll(mut pads: Pads, dir: str, now: u64) -> Vec<Press> needs { std.sys.Fs } {
+    if now >= (pads.scanned ?? 0) + SCAN_NS || pads.scanned is .None {
+        pads.scanned = .Some(now)
+        scan(mut pads, dir)
+    }
+    let presses: Vec<Press> = []
+    let at: u64 = 0
+    while at < pads.open.len() {
+        let found: Vec<Press> = []
+        let here = drain(mut pads.open[at], mut found, now)
+        for press in hold(mut pads.open[at].pad, now) { found.push(press) }
+        for press in found {
+            if press is .Scroll { .. } || !repeats(mut pads.echo, pads.open[at].path, press, now) { presses.push(press) }
+        }
+        if here { at += 1 } else { let one = pads.open.swap_remove(at) ?? break; shut(move one) }
+    }
+    presses
+}
+
+/// Reads what waits on the device. False when it is gone.
+fn drain(mut one: Open, mut found: Vec<Press>, now: u64) -> bool needs { std.sys.Fs } {
+    loop {
+        let bytes = std.bytes.Bytes.new()
+        // The kernel gives whole events only.
+        let count = try { std.sys.Fs.read_some_max(one.fd, mut bytes, 512)? } catch { e => return e.kind == .WouldBlock }
+        if count == 0 { return false }
+        let all = bytes.view_of()
+        let at: u64 = 0
+        while at + 8 <= all.len() {
+            if read(mut one.pad, all[at..at + 8], now) is .Some(press) { found.push(press) }
+            at += 8
+        }
+    }
+}
+
+fn scan(mut pads: Pads, dir: str) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        if !entry.name.starts_with("js") { continue }
+        let path = proton.core.paths.join(dir, entry.name)
+        let known = false
+        for one in pads.open { if one.path == path { known = true } }
+        if known { continue }
+        let fd = try { std.sys.Fs.open(path, .ReadNonBlock)? } catch { _ => continue }
+        pads.open.push(Open { path: path, fd: move fd, pad: Pad {} })
+    }
+}

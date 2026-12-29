@@ -99,7 +99,7 @@ test "the newest archive is downloaded and counted" {
     let _ = std.compress.gzip.compress_level_into(plain, 6, mut packed)
     let list = http.StubRoute.text(.Get, .Url { url: "https://api.github.com/repos/bdefore/protondb-data/contents/reports" }, 200, "[{\"name\":\"reports_sep1_2026.tar.gz\"}]")
     let file = http.StubRoute.ok(.Get, .Url { url: "https://github.com/bdefore/protondb-data/raw/HEAD/reports/reports_sep1_2026.tar.gz" }, 200, http.ClientHeaders.new(), packed)
-    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic, std.sys.Random.Fixed } {
         provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move list).with_route(move file)) } {
             let progress = proton.core.download.Progress {}
             assert fetch("", "", "/c", proton.core.download.Net {}, progress)?

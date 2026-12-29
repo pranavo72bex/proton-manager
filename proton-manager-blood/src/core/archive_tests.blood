@@ -15,9 +15,6 @@ fn make_tar(files: [(str, str)]) -> Vec<u8> fails { tar.Error } {
 test "sha256 matches the known digest of empty input and of abc" {
     assert sha256_hex([]) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     assert sha256_hex(std.bytes.of_str("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    assert verify_sha256(std.bytes.of_str("abc"), "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD")
-    assert verify_sha256(std.bytes.of_str("abc"), "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    assert !verify_sha256(std.bytes.of_str("abc"), "00")
 }
 
 fn put(path: str, move bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -86,18 +83,47 @@ test "real files keep their mode and links, and nothing is written outside" {
     }
 }
 
-test "sha256 of bytes is stable across random input" (seed: u64, mut random: std.Tape) {
-    let data: Vec<u8> = []
-    let n = random.pick(64)
-    let i: u64 = 0
-    while i < n {
-        data.push(random.pick(256).to_u8())
-        i += 1
+test "a damaged archive installs nothing outside its folder and gives no trap" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        put("/tools/T/sentinel", std.bytes.of_str("keep"))?
+        let plain = make_tar([("T/proton", "bad"), ("T/more", "x")])?
+        let packed: Vec<(str, Vec<u8>)> = [("a.tar", plain.clone()), ("a.tar.gz", std.compress.gzip.compress(plain.clone())), ("a.tar.zst", std.compress.zstd.compress(plain))]
+        for _ in 0..proton.core.random.TRIES {
+            let (name, good) = packed[random.pick(3)].clone()
+            put("/tmp/a", proton.core.random.damaged(mut random, good.view_of()))?
+            let done = try install("/tmp/a", name, "/tools", "New", { _, _ => true })
+            assert std.sys.Fs.read_text("/tools/T/sentinel")? == "keep"
+            assert std.sys.Fs.list("/tools")?.len() == (if done is .Ok(_) { 2 } else { 1 })
+            if done is .Ok(_) { std.sys.Fs.remove_tree("/tools/New")? }
+        }
     }
-    assert verify_sha256(data, sha256_hex(data))
-    let copy = data.clone()
-    if copy.len() > 0 {
-        copy[0] = copy[0] ^ 1
-        assert !verify_sha256(data, sha256_hex(copy))
+}
+
+test "no name in an archive leads outside its folder" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let parts = ["..", ".", "", "a", "é", "/", "\\", " ", "T"]
+    for _ in 0..proton.core.random.TRIES {
+        provide { std.sys.MemFs } {
+            put("/safe/tools/T/sentinel", std.bytes.of_str("keep"))?
+            let names: Vec<str> = []
+            for _ in 0..3 {
+                let name: Vec<str> = []
+                for _ in 0..random.pick(5) + 1 { name.push(parts[random.pick(parts.len())].clone()) }
+                names.push(std.text.join(name, "/"))
+            }
+            let out: Vec<u8> = []
+            let w = tar.Writer.with_options(tar.Options.raw())
+            let _ = try w.write_entry(tar.Header.symlink("a/${names[0]}", names[1]), [], mut out)
+            let _ = try w.write_entry(tar.Header.file("a/${names[0]}/evil", 1), [120], mut out)
+            let _ = try w.write_entry(tar.Header.file(names[2].clone(), 1), [120], mut out)
+            w.finish(mut out)?
+            put("/safe/a.tar", move out)?
+            let _ = try install("/safe/a.tar", "a.tar", "/safe/tools", "New", { _, _ => true })
+            assert std.sys.Fs.list("/")?.len() == 1
+            for entry in std.sys.Fs.list("/safe")? { assert entry.name == "tools" || entry.name == "a.tar" }
+            for entry in std.sys.Fs.list("/safe/tools")? { assert entry.name == "T" || entry.name == "New" }
+            assert std.sys.Fs.list("/safe/tools/T")?.len() == 1
+        }
     }
 }

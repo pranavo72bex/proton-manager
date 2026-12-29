@@ -11,6 +11,7 @@ pub fn parse(text: str) -> Vec<proton.core.releases.Provider> fails { proton.cor
     let out: Vec<proton.core.releases.Provider> = []
     let seen: Vec<(str, str)> = []
     for tool in items.view_of() {
+        check_fields(tool)?
         let replaces = field(tool, "replaces")
         let id = field(tool, "id")
         let title = field(tool, "title")
@@ -33,7 +34,7 @@ pub fn parse(text: str) -> Vec<proton.core.releases.Provider> fails { proton.cor
             if !found { fail proton.core.archive.Failure { why: "$name_for_error: `replaces` must be the id of a built-in source" } }
             if !id.is_empty() || !category.is_empty() { fail proton.core.archive.Failure { why: "$name_for_error: a source that replaces another keeps its id and category" } }
         }
-        if !releases.starts_with("https://") || releases.contains("?") || releases.contains("#") {
+        if releases == "https://" || !releases.starts_with("https://") || releases.contains("?") || releases.contains("#") {
             fail proton.core.archive.Failure { why: "$name_for_error: releases must be an https address without `?` or `#`" }
         }
         if !repository.is_empty() && !repository.starts_with("https://") {
@@ -87,7 +88,7 @@ pub fn parse(text: str) -> Vec<proton.core.releases.Provider> fails { proton.cor
         let tag_final = match built { .Some(bp) => bp.tag.clone(), .None => std.Option<str>.None }
         let variants_final: Vec<proton.core.releases.VariantSpec> = []
         match built {
-            .Some(bp) if real_single => { variants_final = bp.variants.clone() }
+            .Some(bp) if single_archive => { variants_final = bp.variants.clone() }
             _ => {
                 let vs = proton.core.releases.VariantSpec { name: "", format: format.clone(), alternate: [], default: true, arch: .X86_64 }
                 variants_final.push(vs)
@@ -109,9 +110,29 @@ pub fn parse(text: str) -> Vec<proton.core.releases.Provider> fails { proton.cor
             niche: niche_final
             legacy: legacy_final
             tag: tag_final
+            added: true
         })
     }
     out
+}
+
+/// A misspelled or wrongly typed field must not be ignored in silence.
+fn check_fields(tool: std.json.Value) fails { proton.core.archive.Failure } {
+    let texts: Vec<str> = ["replaces", "id", "title", "category", "description", "releases", "format", "layout", "repository"]
+    match tool {
+        .Object { keys, .. } => {
+            for key in keys.view_of() {
+                let right = try {
+                    let value = tool.get(key)?
+                    if key == "filters" || key == "exclusions" {
+                        match value { .List { items } => items.view_of().all({ one => one.is_str() }), _ => false }
+                    } else { texts.contains(key) && value.is_str() }
+                } catch { std.NotFound { .. } => false }
+                if !right { fail failure("the field `$key` is unknown or has the wrong kind of value") }
+            }
+        }
+        _ => fail failure("a tool of the catalog is not an object")
+    }
 }
 
 fn field(v: std.json.Value, key: str) -> str {
@@ -134,11 +155,13 @@ fn str_list(v: std.json.Value, key: str) -> Vec<str> {
 }
 
 fn category_of(name: str) -> Option<proton.core.releases.Category> {
-    if name == "Proton" { .Some(.Proton) }
-    else if name == "Wine" { .Some(.Wine) }
-    else if name == "DXVK" { .Some(.Dxvk) }
-    else if name == "VKD3D" { .Some(.Vkd3d) }
-    else { .None }
+    match std.text.lower(name) {
+        "proton" => .Some(.Proton)
+        "wine" => .Some(.Wine)
+        "dxvk" => .Some(.Dxvk)
+        "vkd3d" => .Some(.Vkd3d)
+        _ => .None
+    }
 }
 
 fn api_of(url: str) -> proton.core.releases.Api {
@@ -151,46 +174,57 @@ fn api_of(url: str) -> proton.core.releases.Api {
     }
 }
 
-/// Reads a catalog from a local file.
-pub fn read(place: str) -> Vec<proton.core.releases.Provider> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
-    let size = try { std.sys.Fs.stat(place)?.len } catch { std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
-    if size > 1000000 { fail proton.core.archive.Failure { why: "$place: too large" } }
-    let         text = try { std.sys.Fs.read_text(place)? } catch {
-            std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
-            std.Malformed { .. } => fail proton.core.archive.Failure { why: "$place: not a text file" }
-        }
-    parse(text)?
+const LARGEST: u64 = 1000000
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+fn is_address(place: str) -> bool { place.starts_with("https://") }
+
+/// The catalog itself, or the last copy of a web address.
+fn file(place: str, dirs: proton.core.paths.Dirs) -> str fails { proton.core.archive.Failure } {
+    if is_address(place) { return proton.core.paths.join(dirs.cache, "catalog-${proton.core.archive.sha256_hex(std.bytes.of_str(place))}.json") }
+    if place.starts_with("~/") { return proton.core.paths.join(dirs.home, place[2..]) }
+    if !place.starts_with("/") { fail failure("$place: not a full path or an https address") }
+    place.clone()
 }
 
-/// Reads a catalog from a file or an https address.
-pub fn load(place: str, net: proton.core.download.Net) -> Vec<proton.core.releases.Provider> needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
-    let text = ""
-    if place.starts_with("https://") {
-        let request = proton.core.download.request(place, net)?
-        let opened = try { http.Client.open(request)? } catch { e => fail proton.core.archive.Failure { why: "the catalog could not be read" } }
-        let (status, _headers, body) = http.OpenedResponse.into_parts(move opened)
-        defer http.Client.close_body_quiet(move body)
-        if status != 200 { fail proton.core.archive.Failure { why: "the server answered with status $status" } }
-        let bytes: Vec<u8> = []
-        loop {
-            let chunk = try { http.Client.read_body(mut body, 65536)? } catch { e => fail proton.core.archive.Failure { why: "the catalog could not be read" } }
-            for b in chunk.data.view_of() { bytes.push(b) }
-            if chunk.done { break }
-        }
-        text = try { std.text.from_utf8(bytes)? } catch { _ => fail proton.core.archive.Failure { why: "the catalog is not text" } }
-    } else {
-        let size = try { std.sys.Fs.stat(place)?.len } catch { std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
-        if size > 1000000 { fail proton.core.archive.Failure { why: "$place: too large" } }
-        text = try { std.sys.Fs.read_text(place)? } catch {
-            std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
-            std.Malformed { .. } => fail proton.core.archive.Failure { why: "$place: not a text file" }
-        }
+/// Uses the file, or the last copy of the web address, without asking the network.
+pub fn open(place: str, dirs: proton.core.paths.Dirs) -> Vec<proton.core.releases.Provider> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let place = place.trim().clone()
+    if place.is_empty() { return [] }
+    let path = file(place, dirs)?
+    // An address that was never read has no copy yet.
+    if is_address(place) && !(std.sys.Fs.exists(path) ?? false) { return [] }
+    let text = try {
+        if std.sys.Fs.stat(path)?.len > LARGEST { fail failure("$path: too large") }
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
+        std.Malformed { .. } => fail failure("$path: not a text file")
+        proton.core.archive.Failure { why } => fail failure(why)
     }
     parse(text)?
 }
 
-/// Rust-compatible name: reads a local catalog and reports whether it changed.
-pub fn open(place: str) -> bool needs { std.sys.Fs } fails { proton.core.archive.Failure } {
-    let _ = read(place)?
-    true
+/// Reads the newest catalog, and keeps a copy of one from the web.
+pub fn load(place: str, net: proton.core.download.Net, dirs: proton.core.paths.Dirs) -> Vec<proton.core.releases.Provider> needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
+    let place = place.trim().clone()
+    if !is_address(place) { return open(place, dirs)? }
+    let text = proton.core.feeds.small_file(place, net)?
+    if text.len() > LARGEST { fail failure("$place: too large") }
+    let found = parse(text)?
+    proton.core.compat.write(dirs.cache, file(place, dirs)?, text)?
+    found
+}
+
+/// The built-in sources, or what the user's catalog has in their place, then its own sources.
+pub fn providers(added: Vec<proton.core.releases.Provider>) -> Vec<proton.core.releases.Provider> {
+    let out: Vec<proton.core.releases.Provider> = []
+    for built_in in proton.core.releases.providers() {
+        let used = built_in.clone()
+        for one in added { if one.id == built_in.id { used = one.clone() } }
+        out.push(used)
+    }
+    for one in added { if one.id.starts_with("custom-") { out.push(one.clone()) } }
+    out
 }

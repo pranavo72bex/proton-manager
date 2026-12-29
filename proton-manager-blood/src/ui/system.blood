@@ -1,14 +1,14 @@
 namespace proton.ui
 
 /// The middle column of a page of cards.
-fn page_column(mut v: ui.View<proton.msg.Msg>, key: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn page_column(mut v: ui.View<proton.msg.Msg>, key: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.scroll(key, ui.Box { w: .Fill, h: .Fill, align: .Center }) {
         mut v => v.col("column", ui.Box { w: .Fill, h: .Hug, max_w: 640.0, gap: 20.0, style: v.style(ui.Style.plain().with_pad_all(24.0)) }) { mut v => body(mut v) }
     }
 }
 
 /// A heading, a line of words when there are any, and a card.
-fn part(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn part(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) {
         mut v => {
             v.text_box("heading", title, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 4.0 }, ..ui.Style.plain().with_color(muted_color()).with_font(font(12.0, SEMIBOLD)) }))
@@ -19,7 +19,7 @@ fn part(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: 
 }
 
 /// A row of a card: words with a small line under them, and controls at the right.
-fn hint_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn hint_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, justify: .SpaceBetween, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
         mut v => {
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) {
@@ -34,7 +34,7 @@ fn hint_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, body
     line(mut v, "$key-line")
 }
 
-fn check_row(s: proton.state.State, nth: u64, check: proton.core.system.Check, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn check_row(s: proton.state.State, nth: u64, check: proton.core.system.Check, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     v.col("check-$nth", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style.plain().with_pad_xy(16.0, 12.0)) }) {
         mut v => {
             v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) {
@@ -64,7 +64,7 @@ fn check_row(s: proton.state.State, nth: u64, check: proton.core.system.Check, m
 
 fn delete_word(s: proton.state.State, path: str) -> str { proton.i18n.t(s.lang, if s.confirming == path { "delete_saves" } else { "delete" }) }
 
-fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let ready = !s.tidying
     hint_row(mut v, "unused", proton.i18n.t(s.lang, "unused_label"), "", { mut v => pill(mut v, "find", if s.tidying { "…" } else { proton.i18n.t(s.lang, "find_unused") }, .Plain, ready, .FindUnused) })
     if !s.searched { return }
@@ -91,7 +91,7 @@ fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
     if !prefixes.is_empty() { v.text_box("saves", proton.i18n.t(s.lang, "saves_warning"), .Fill, .Hug, v.style(ui.Style.plain().with_color(warning_color()).with_font(muted_text()).with_pad_xy(16.0, 12.0))) }
 }
 
-fn draw_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     page_column(mut v, "system", { mut v =>
         part(mut v, "checks", proton.i18n.t(s.lang, "system_check"), proton.i18n.t(s.lang, "system_check_hint"), { mut v =>
             for nth in 0..s.system.checks.len() { check_row(s, nth, s.system.checks[nth], mut v) }

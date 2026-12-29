@@ -1,0 +1,106 @@
+namespace proton.core.catalog
+
+fn list(tools: str) -> str { "{\"version\":2,\"tools\":[$tools]}" }
+
+/// A good tool with one of its fields changed.
+fn tool(key: str, value: str) -> str {
+    let out: Vec<str> = []
+    let fields: Vec<(str, str)> = [("id", "my-proton"), ("title", "My Proton"), ("category", "proton"), ("releases", "https://example.com/index.json")]
+    for (name, standard) in fields { if name != key { out.push("\"$name\":\"$standard\"") } }
+    if !key.is_empty() { out.push("\"$key\":\"$value\"") }
+    "{${std.text.join(out, ",")}}"
+}
+
+fn why(text: str) -> str { try { let _ = parse(text)?; "" } catch { e => e.why } }
+
+test "reads a catalog and knows its hosts" {
+    let hosts: Vec<(str, proton.core.releases.ApiKind)> = [
+        ("https://api.github.com/repos/a/b/releases", .GitHub),
+        ("https://api.github.com.evil.example/repos/a/b/releases", .Forgejo),
+        ("https://gitlab.com/api/v4/projects/1/releases", .GitLab),
+    ]
+    for (url, kind) in hosts { assert parse(list(tool("releases", url)))?[0].api.kind == kind }
+    let one = parse(list(tool("", "")))?[0].clone()
+    assert one.id == "custom-my-proton"
+    assert one.category == .Proton
+    assert one.single_archive
+    assert one.added
+}
+
+test "a faulty catalog is refused with a reason" {
+    let wrong: Vec<(str, str)> = [("id", "../x"), ("title", " "), ("category", "game"), ("releases", "http://example.com/x"), ("repository", "file:///x"), ("sort", "x"), ("releases", "https://")]
+    for (key, value) in wrong { assert !why(list(tool(key, value))).is_empty() }
+    assert !why(list("${tool("", "")},${tool("", "")}")).is_empty()
+    let dirs = proton.core.paths.Dirs { home: "/h", config: "/h/c", cache: "/h/cache" }
+    assert (try file("relative.json", dirs)) is .Err(_)
+    assert file("~/mine.json", dirs)? == "/h/mine.json"
+    assert why("{\"version\":3,\"tools\":[${tool("later", "x")}]}").contains("newer version")
+    for damaged in ["", "{", "[]", "{\"tools\":1}", "{\"tools\":[1]}"] { assert !why(damaged).is_empty() }
+}
+
+test "a source takes the place of a built-in one and keeps the rest" {
+    let new = parse(list("{\"replaces\":\"proton-ge\",\"releases\":\"https://example.com/ge.json\"}"))?[0].clone()
+    let old = proton.core.releases.providers()[0].clone()
+    assert new.id == old.id && new.title == old.title && new.category == old.category
+    assert new.layout == old.layout && new.repository == old.repository
+    assert new.api.url == "https://example.com/ge.json"
+    assert new.variants.len() == old.variants.len()
+    assert !new.single_archive
+    assert new.added && !old.added
+    let wrong: Vec<str> = [
+        "{\"replaces\":\"nothing\",\"releases\":\"https://example.com/x\"}",
+        "{\"replaces\":\"proton-ge\",\"id\":\"x\",\"releases\":\"https://example.com/x\"}",
+        "{\"replaces\":\"proton-ge\"}",
+    ]
+    for one in wrong { assert !why(list(one)).is_empty() }
+}
+
+test "a file adds tools until it is cleared" {
+    provide { std.sys.MemFs } {
+        let dirs = proton.core.paths.Dirs { home: "/h", config: "/h/c", cache: "/h/cache" }
+        std.sys.Fs.make_dir_all("/h")?
+        std.sys.write_text("/h/c.json", list(tool("", "")))?
+        let built_in = proton.core.releases.providers().len()
+        let all = providers(open("~/c.json", dirs)?)
+        assert all.len() == built_in + 1
+        assert all[built_in].title == "My Proton"
+        std.sys.write_text("/h/c.json", list("{\"replaces\":\"proton-ge\",\"title\":\"Mine\",\"releases\":\"https://example.com/x\"}"))?
+        let replaced = providers(open("/h/c.json", dirs)?)
+        assert replaced.len() == built_in
+        assert replaced[0].title == "Mine" && replaced[1].title == "Proton-CachyOS"
+        std.sys.write_text("/h/c.json", "{")?
+        assert (try open("/h/c.json", dirs)) is .Err(_)
+        assert providers(open("", dirs)?).len() == built_in
+        assert open("https://example.com/never.json", dirs)?.is_empty()
+    }
+}
+
+test "a web catalog is kept for the next start without internet" {
+    provide { std.sys.MemFs } {
+        let dirs = proton.core.paths.Dirs { home: "/h", config: "/h/c", cache: "/h/cache" }
+        let place = "https://example.com/c.json"
+        let route = http.StubRoute.ok(.Get, .Any, 200, http.ClientHeaders.new(), std.bytes.of_str(list(tool("", ""))))
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(route)) } {
+            assert load(place, proton.core.download.Net {}, dirs)?.len() == 1
+        }
+        let down = http.StubRoute.ok(.Get, .Any, 500, http.ClientHeaders.new(), std.bytes.of_str(""))
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(down)) } {
+            assert (try load(place, proton.core.download.Net {}, dirs)) is .Err(_)
+        }
+        assert open(place, dirs)?[0].title == "My Proton"
+    }
+}
+
+fn release(tag: str, scheme: str) -> str { "{\"tag_name\":\"$tag\",\"assets\":[{\"name\":\"$tag.tar.gz\",\"browser_download_url\":\"$scheme://example.com/$tag.tar.gz\"}]}" }
+
+test "releases of an added source need https" {
+    let mine = parse(list(tool("", "")))?[0].clone()
+    let found = proton.core.feeds.parse(mine, "[${release("Mine-2", "http")},${release("Mine-1", "https")}]")?
+    assert found.len() == 1
+    assert found[0].name == "Mine-1"
+}
+
+test "a damaged catalog is read or refused without a trap" (seed: u64, mut random: std.Tape) {
+    let good = list(tool("", ""))
+    for _ in 0..proton.core.random.TRIES { let _ = try parse(proton.core.random.damaged_text(mut random, good)) }
+}

@@ -164,8 +164,6 @@ fn font(size: f32, face: u8, align: ui.TextAlign = ui.TextAlign.Left) -> ui.Font
 fn body_text() -> ui.Font { font(13.0, SANS) }
 fn muted_text() -> ui.Font { font(12.0, SANS) }
 fn strong_text() -> ui.Font { font(13.0, SEMIBOLD) }
-fn title_text() -> ui.Font { font(13.0, SEMIBOLD) }
-
 fn plain_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId needs { Paint } {
     v.style(ui.Style.plain().with_color(color).with_font(body_text()))
 }

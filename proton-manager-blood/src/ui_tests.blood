@@ -60,7 +60,7 @@ fn sample_state() -> proton.state.State {
     s
 }
 
-fn frame(s: proton.state.State) -> ui.engine.FrameKind needs { std.sys.Fs } {
+fn frame(s: proton.state.State) -> ui.engine.FrameKind {
     let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
     let shell = ui.FakeShell {}
     let text = ui.OutlineText {}
@@ -198,7 +198,7 @@ test "every page draws in every theme, wide and narrow" {
     }
 }
 
-fn bound(s: proton.state.State, ch: u32) -> bool needs { std.sys.Fs } {
+fn bound(s: proton.state.State, ch: u32) -> bool {
     let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
     let shell = ui.FakeShell {}
     let text = ui.OutlineText {}
@@ -221,5 +221,176 @@ test "the Ctrl keys work on the pages that have them" {
         // A dialog keeps the keys for itself.
         s.list = .Welcome
         for ch in keys { assert !bound(s, ch) }
+    }
+}
+
+/// A window that keeps what a screen reader is told.
+struct Ears { spoken: Vec<(ui.Id, ui.engine.Role, str)> = [], actions: Vec<(ui.Id, str)> = [] }
+
+impl ui.engine.Backend for Ears {
+    fn present(mut sh: Self, decl: ui.engine.Decl, shown: ui.engine.Shown, out: ui.engine.Projected, kind: ui.engine.FrameKind) {
+        // The words of a button without a text are kept apart from its name.
+        for mark in decl.marks {
+            if mark.extra != ui.engine.MARK_CLICK_LABEL { continue }
+            let from = mark.value_at.to_u64()
+            sh.actions.push((decl.id[mark.node.to_u64()], std.text.from_utf8_lossy(decl.bytes[from..from + mark.value_len.to_u64()])))
+        }
+    }
+    fn access(mut sh: Self, a: ui.engine.Access) {
+        let names = ui.engine.SemTree.name_bytes(a.curr)
+        for one in a.update.nodes {
+            let from = one.label_at.to_u64()
+            sh.spoken.push((one.id, one.role, std.text.from_utf8_lossy(names[from..from + one.label_len.to_u64()])))
+        }
+    }
+    fn fullscreen(mut sh: Self) {}
+    fn projects_paint() -> bool { true }
+}
+
+fn heard(s: proton.state.State, w: f32, h: f32) -> Vec<(ui.engine.Role, str)> {
+    let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(w, h)
+    let ears = Ears {}
+    let text = ui.OutlineText {}
+    let _ = ui.Scene.step_outline_with(mut scene, s, mut ears, text, draw)
+    let out: Vec<(ui.engine.Role, str)> = []
+    for (id, role, name) in ears.spoken {
+        let words = name.clone()
+        for (of, action) in ears.actions { if of == id && words.is_empty() { words = action.clone() } }
+        out.push((role, words))
+    }
+    out
+}
+
+// These have no `else`: a new page stops the build here until it is in the list.
+fn view_after(v: proton.state.View) -> Option<proton.state.View> {
+    match v { .Tools => .Some(.Games), .Games => .Some(.System), .System => .Some(.Settings), .Settings => .Some(.All), .All => .None }
+}
+
+fn list_after(l: proton.state.List) -> Option<proton.state.List> {
+    match l { .None => .Some(.Languages), .Languages => .Some(.Downloads), .Downloads => .Some(.Welcome), .Welcome => .None }
+}
+
+fn page_after(p: proton.editor.Page) -> Option<proton.editor.Page> {
+    match p { .Options => .Some(.Screen), .Screen => .Some(.OptiScaler), .OptiScaler => .Some(.Frames), .Frames => .Some(.Wine), .Wine => .Some(.Profiles), .Profiles => .Some(.ProtonDb), .ProtonDb => .Some(.Help), .Help => .None }
+}
+
+/// The state with each page and each dialog open in turn.
+fn every_page(base: proton.state.State) -> Vec<(str, proton.state.State)> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let out: Vec<(str, proton.state.State)> = []
+    let view: Option<proton.state.View> = .Some(.Tools)
+    while view is .Some(one) {
+        let s = base.clone()
+        s.view = one
+        out.push(("view ${proton.state.view_index(one)}", s))
+        view = view_after(one)
+    }
+    let list: Option<proton.state.List> = .Some(.None)
+    let nth = 0u64
+    while list is .Some(one) {
+        let s = base.clone()
+        s.list = one
+        out.push(("list $nth", s))
+        nth += 1
+        list = list_after(one)
+    }
+    if base.games.is_empty() { return out }
+    let page: Option<proton.editor.Page> = .Some(.Options)
+    while page is .Some(one) {
+        let s = base.clone()
+        s.view = .Games
+        proton.state.apply(mut s, .OpenEditor(0))
+        proton.state.apply(mut s, .Editor(.Page(one)))
+        out.push(("editor $one", s))
+        page = page_after(one)
+    }
+    let s = base.clone()
+    s.view = .Games
+    s.picker = .Some(proton.state.Picker { game_index: 0, options: [("GE-Proton9-20", .Some("GE-Proton9-20")), ("none", .None)] })
+    out.push(("picker", s))
+    out
+}
+
+fn with_rows(count: u64) -> proton.state.State {
+    let s = sample_state()
+    s.settings.advanced = true
+    let game = s.games[0].clone()
+    let row = s.available_rows[0].clone()
+    let old = s.installed_rows[0].clone()
+    s.games = []
+    s.available_rows = []
+    s.installed_rows = []
+    for nth in 0..count {
+        let one = game.clone()
+        one.app_id = 400 + nth
+        one.name = "Game $nth"
+        s.games.push(one)
+        let new = row.clone()
+        new.name = "Version $nth"
+        s.available_rows.push(new)
+        let kept = old.clone()
+        kept.path = "/tools/$nth"
+        s.installed_rows.push(kept)
+    }
+    s
+}
+
+test "every page and dialog draws empty, with one row and with 355 rows" {
+    let all: Vec<(str, proton.state.State)> = []
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        for count in [0u64, 1, 355] { for one in every_page(with_rows(count)) { all.push(one.clone()) } }
+    }
+    assert all.len() == 9 + 18 * 2
+    for (_, s) in all { let _ = frame(s) }
+}
+
+test "every page speaks in every language, theme and size, and no word is missing" {
+    let keys = proton.i18n.load(.None).english
+    let wrong = ""
+    for (code, _) in proton.i18n.LANGUAGES {
+        let base = with_rows(1)
+        base.lang = proton.i18n.load(.Some(code.clone()))
+        let all: Vec<(str, proton.state.State)> = []
+        provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } { all = every_page(base) }
+        for theme in ["light", "dark"] {
+            for (w, h) in [(910.0f32, 490.0f32), (1060.0, 680.0)] {
+                for (page, open) in all {
+                    let s = open.clone()
+                    s.settings.theme = theme.clone()
+                    let said = heard(s, w, h)
+                    assert !said.is_empty()
+                    let before = ""
+                    for (role, words) in said {
+                        // A key has an underscore, and a text for people has none.
+                        let missing = words.contains("_") && keys.contains(words)
+                        if missing || role == .Button && words.trim().is_empty() {
+                            let what = "$page: '$words' after '$before'"
+                            if !wrong.contains(what) { wrong = "$wrong$what | " }
+                        }
+                        before = words.clone()
+                    }
+                }
+            }
+        }
+    }
+    assert wrong == ""
+}
+
+test "a page with 355 versions is drawn again without more memory" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let s = sample_state()
+        s.view = .Tools
+        s.available_rows = []
+        for n in 0u64..355 { s.available_rows.push(proton.state.ToolRow { source: "proton-ge", name: "GE-Proton$n" }) }
+        let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+        let shell = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let used: Vec<u64> = []
+        for nth in 0u64..60 {
+            ui.Scene.invalidate(mut w)
+            let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+            if nth == 19 || nth == 59 { used.push(std.perf.rss_bytes() ?? 0) }
+        }
+        // One redraw takes about 20 MB and gives it back; 40 redraws that keep it would need 800 MB.
+        assert used[1] <= used[0] + 8000000
     }
 }

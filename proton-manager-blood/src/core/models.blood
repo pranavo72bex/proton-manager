@@ -9,15 +9,6 @@ pub enum Packaging {
     Snap
 }
 
-pub fn packaging_label(p: Packaging) -> str {
-        match p {
-            .System => "System"
-            .Native => "Native"
-            .Flatpak => "Flatpak"
-            .Snap => "Snap"
-        }
-}
-
 @derive(Copy, Eq, Show)
 pub enum LauncherKind {
     Steam
@@ -30,21 +21,6 @@ pub enum LauncherKind {
     Epic
     EpicLinux
     Custom
-}
-
-pub fn launcher_kind_label(k: LauncherKind) -> str {
-        match k {
-            .Steam => "Steam"
-            .Lutris => "Lutris"
-            .Heroic => "Heroic"
-            .Bottles => "Bottles"
-            .WineZgui => "WineZGUI"
-            .Faugus => "Faugus"
-            .ProtonAutogen => "Proton-Autogen"
-            .Epic => "Epic Games"
-            .EpicLinux => "Epic Games"
-            .Custom => "Custom"
-        }
 }
 
 /// A launcher folder the app can read and edit.
@@ -87,19 +63,6 @@ pub enum RunnerSource {
     Custom
 }
 
-pub fn runner_source_label(s: RunnerSource) -> str {
-        match s {
-            .Valve => "Valve Proton"
-            .ProtonGe => "Proton-GE"
-            .WineGe => "Wine-GE"
-            .Boxtron => "Boxtron"
-            .Luxtorpeda => "Luxtorpeda"
-            .Dxvk => "DXVK"
-            .Vkd3d => "VKD3D"
-            .Custom => "Custom"
-        }
-}
-
 /// One compatibility runner, installed or available to install.
 pub struct Runner {
     pub id: str
@@ -136,71 +99,9 @@ pub struct Game {
     pub fixed_tool: bool = false
 }
 
-@derive(Copy, Eq, Show)
-pub enum DownloadStatus {
-    Queued
-    Downloading
-    Verifying
-    Extracting
-    Done
-    Failed
-    Cancelled
-}
-
-pub fn download_status_label(s: DownloadStatus) -> str {
-    match s {
-        .Queued => "Queued"
-        .Downloading => "Downloading"
-        .Verifying => "Verifying checksum"
-        .Extracting => "Extracting"
-        .Done => "Done"
-        .Failed => "Failed"
-        .Cancelled => "Cancelled"
-    }
-}
-
-pub fn download_active(s: DownloadStatus) -> bool {
-    match s {
-        .Queued | .Downloading | .Verifying | .Extracting => true
-        _ => false
-    }
-}
-
-/// One row in the download and extraction drawer.
-pub struct DownloadItem {
-    pub id: str
-    pub runner_id: str
-    pub url: str
-    pub file_name: str
-    pub sha256: str
-    pub received: u64
-    pub total: u64
-    pub status: DownloadStatus
-    pub error: str
-    pub checksum_ok: bool
-    pub launcher_id: str = ""
-    /// Set while a download task works on this item, which then holds `slot`.
-    pub running: bool = false
-    pub slot: u64 = 0
-}
-
-/// What a finished install changed and how to undo it.
-pub struct Rollback {
-    pub tool_folder: str
-    pub previous_folder: str
-    pub had_previous: bool
-}
-
 /// A launcher that could not be read, shown on the diagnostics tab.
 pub struct Diagnostic {
     pub launcher_id: str
     pub path: str
     pub problem: str
-}
-
-/// The side effect record of an install, used by rollback tests.
-pub struct InstallReport {
-    pub folder: str
-    pub files: Vec<str>
-    pub rollback: Rollback
 }

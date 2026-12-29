@@ -133,6 +133,8 @@ fn edit(text: str, change: Edit) -> str fails { proton.core.archive.Failure } {
             if !is_blank(line) && indent(line) <= depth && !line.trim_start().starts_with("- ") { break }
             after += 1
         }
+        // The lines between this key and the next one are not part of its value.
+        while after > at + 1 && is_blank(lines[after - 1]) { after -= 1 }
     } else { at = head + 1 }
 
     let out: Vec<str> = []

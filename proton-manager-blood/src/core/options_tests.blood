@@ -89,3 +89,22 @@ test "DLL overrides keep the user's own" {
     assert variable(override_dll(on, "dxgi", false), "WINEDLLOVERRIDES") == .Some("winhttp=n,b")
     assert override_dll(override_dll("-novid", "dxgi", true), "dxgi", false) == "%command% -novid"
 }
+
+test "an option switched on and off leaves random text as it was" (seed: u64, mut random: std.Tape) {
+    let all: Vec<str> = []
+    for group in catalog() { for one in group.options { all.push(one.option.clone()) } }
+    let words = ["gamescope", "-w", "1280", "A=1", "B=\"x y\"", "'a b'", "\"q \\\" r\"", "--", "mangohud"]
+    for _ in 0..proton.core.random.TRIES {
+        let before: Vec<str> = []
+        for _ in 0..random.pick(5) { before.push(words[random.pick(words.len())].clone()) }
+        before.push("%command%")
+        for _ in 0..random.pick(4) { before.push(["-x", "\"a b\"", "+set", "1"][random.pick(4)].clone()) }
+        let text = std.text.join(before, " ")
+        let option = all[random.pick(all.len())]
+        if has(text, option) { continue }
+        let on = toggle(text, option)
+        assert has(on, option)
+        // The game alone needs no text.
+        assert toggle(on, option) == (if text == "%command%" { "" } else { text })
+    }
+}

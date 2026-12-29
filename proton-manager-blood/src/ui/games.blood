@@ -16,7 +16,7 @@ fn game_actions_width(s: proton.state.State, launcher: proton.core.models.Launch
     if s.settings.advanced { wide } else { wide + 60.0 }
 }
 
-fn tick(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, move msg: proton.msg.Msg) needs { std.sys.Fs, Paint } {
+fn tick(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, move msg: proton.msg.Msg) needs { Paint } {
     let style = ui.Style.plain().with_radius(4.0).with_border(1.0, if on { bar_color() } else { muted_color() }).with_color(on_accent()).with_font(font(11.0, SANS))
     if on { style = style.with_bg(bar_color()) }
     v.button_box(key, if on { "✓" } else { "" }, .Fixed { pt: 18.0 }, .Fixed { pt: 18.0 }, v.style(style), msg)
@@ -24,18 +24,18 @@ fn tick(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, move msg:
     v.describe_switch(on)
 }
 
-fn tag_label(mut v: ui.View<proton.msg.Msg>, key: str, word: str, color: ui.Color) needs { std.sys.Fs, Paint } {
+fn tag_label(mut v: ui.View<proton.msg.Msg>, key: str, word: str, color: ui.Color) needs { Paint } {
     boxed(mut v, key, word, ui.Style.plain().with_radius(4.0).with_border(1.0, separator()).with_pad_xy(5.0, 2.0), color, 10.0)
 }
 
 /// Text on its own box; the host draws no box for text alone.
-fn boxed(mut v: ui.View<proton.msg.Msg>, key: str, word: str, look: ui.Style, color: ui.Color, size: f32) needs { std.sys.Fs, Paint } {
+fn boxed(mut v: ui.View<proton.msg.Msg>, key: str, word: str, look: ui.Style, color: ui.Color, size: f32) needs { Paint } {
     v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: v.style(look) }) {
         mut v => v.text("word", word, v.style(ui.Style.plain().with_color(color).with_font(font(size, SANS))))
     }
 }
 
-fn status_badge(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn status_badge(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let problems: Vec<proton.core.status.Problem> = if idx < s.problems.len() { s.problems[idx].clone() } else { [] }
     let lines: Vec<str> = []
     let missing = false
@@ -61,7 +61,7 @@ fn status_badge(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>)
 }
 
 /// What other people say of a game, when the user wants to know.
-fn badges(s: proton.state.State, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn badges(s: proton.state.State, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if !s.settings.badges || !proton.state.is_steam(s) || game.program is .Some(_) { return }
     for (id, status) in s.anti_cheat {
         if id != game.app_id { continue }
@@ -80,7 +80,7 @@ fn badges(s: proton.state.State, game: proton.core.models.Game, mut v: ui.View<p
 }
 
 /// The version of a game. A missing build shows its install button in place of its name, so the columns stay in line.
-fn game_version(s: proton.state.State, launcher: proton.core.models.Launcher, idx: u64, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn game_version(s: proton.state.State, launcher: proton.core.models.Launcher, idx: u64, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if idx < s.missing.len() && s.missing[idx] is .Some(entry) {
         let busy = proton.state.queued(s, entry) is .Some(_)
         let word = proton.i18n.t(s.lang, if busy { "installing" } else { "install_exact" })
@@ -95,7 +95,7 @@ fn game_version(s: proton.state.State, launcher: proton.core.models.Launcher, id
     v.text_box("game-runner-${idx}", words, if compact { .Hug } else { .Fill }, .Hug, style)
 }
 
-fn game_row(s: proton.state.State, launcher: proton.core.models.Launcher, idx: u64, odd: bool, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn game_row(s: proton.state.State, launcher: proton.core.models.Launcher, idx: u64, odd: bool, compact: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let game = s.games[idx].clone()
     let style = ui.Style.plain().with_pad_xy(12.0, 0.0).with_radius(8.0)
     if odd { style = style.with_bg(stripe_color()) }
@@ -128,8 +128,8 @@ fn game_row(s: proton.state.State, launcher: proton.core.models.Launcher, idx: u
             v.row("game-actions", ui.Box { w: .Hug, min_w: game_actions_width(s, launcher), h: .Hug, gap: 8.0, align: .Center, justify: .End }) {
                 mut v => {
                     if !editable(launcher) {
-                        if proton.core.cleanup.is_dir(game.folder) { icon_button(mut v, "game-folder-${idx}", "kind-archives", proton.i18n.t(s.lang, "open_folder"), .Open(game.folder.clone())) }
-                        if proton.core.cleanup.is_dir(game.prefix) { icon_button(mut v, "game-prefix-${idx}", "kind-apps", proton.i18n.t(s.lang, "open_prefix"), .Open(game.prefix.clone())) }
+                        if s.there.contains(game.folder) { icon_button(mut v, "game-folder-${idx}", "kind-archives", proton.i18n.t(s.lang, "open_folder"), .Open(game.folder.clone())) }
+                        if s.there.contains(game.prefix) { icon_button(mut v, "game-prefix-${idx}", "kind-apps", proton.i18n.t(s.lang, "open_prefix"), .Open(game.prefix.clone())) }
                     }
                     if !proton.state.start_words(launcher, game).is_empty() && !editable(launcher) { pill(mut v, "game-play-${idx}", open_label(s, launcher), .Plain, true, .Play(idx)) }
                     if editable(launcher) { pill(mut v, "game-edit-${idx}", proton.i18n.t(s.lang, if s.settings.advanced { "modify" } else { "fix_problem" }), .Plain, true, .OpenEditor(idx)) }
@@ -140,7 +140,7 @@ fn game_row(s: proton.state.State, launcher: proton.core.models.Launcher, idx: u
     }
 }
 
-fn games_bar(s: proton.state.State, launcher: proton.core.models.Launcher, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn games_bar(s: proton.state.State, launcher: proton.core.models.Launcher, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     v.row("games-bar", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 12.0, top: 8.0, right: 12.0, bottom: 0.0 } }) }) {
         mut v => {
             let filters: Vec<(proton.state.GameFilter, str)> = [(.All, "filter_all"), (.Custom, "filter_custom")]
@@ -156,7 +156,7 @@ fn games_bar(s: proton.state.State, launcher: proton.core.models.Launcher, mut v
 }
 
 /// A word in the header that sorts the games.
-fn sort_word(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, word: str, by_tool: bool) needs { std.sys.Fs, Paint } {
+fn sort_word(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, word: str, by_tool: bool) needs { Paint } {
     let chosen = s.sort_by_tool == by_tool
     let style = v.style(ui.Style.plain().with_bg(ui.Color.clear()).with_color(if chosen { accent_text() } else { muted_color() }).with_hover_color(text_color()).with_font(muted_text()))
     v.stack("sort-${word}-box", ui.Box { w: .Hug, h: .Hug }) {
@@ -173,7 +173,7 @@ fn any_games(s: proton.state.State) -> bool {
     false
 }
 
-fn no_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn no_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let word = if proton.state.target(s) is .None { "no_steam" }
         else if !s.query.trim().is_empty() { "empty_search" }
         else if !s.unread.is_empty() && !any_games(s) { "empty_failed" }
@@ -189,7 +189,7 @@ fn no_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.s
     })
 }
 
-fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let launcher = proton.state.target(s) ?? {
         no_games(s, mut v)
         return

@@ -14,7 +14,7 @@ pub struct Backup {
 
 fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
 
-fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
     let stat = std.sys.Fs.stat(path) ?? return false
     stat.kind == .Dir
 }

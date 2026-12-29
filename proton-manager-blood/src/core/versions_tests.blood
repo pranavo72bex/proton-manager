@@ -1,24 +1,9 @@
 namespace proton.core.versions
 
-test "numeric versions compare by value" {
-    assert compare("1.10", "1.9") > 0
-    assert compare("v2.0-1", "2.0-2") < 0
-    assert compare("v1.2.3", "1.2.3") == 0
-}
-
 test "architecture tags do not change a version" {
     assert same_version("GE-Proton9-20-x86_64", "GE-Proton9-20")
     assert same_version("v9.0-x86_64", "9.0")
     assert !same_version("GE-Proton9-20", "GE-Proton9-21")
-}
-
-test "sorting names is deterministic and order preserving for equal keys" {
-    let out = sorted(["2.0", "1.10", "1.9", "1.10"])
-    assert out.len() == 4
-    assert compare(out[0], "1.9") == 0
-    assert compare(out[1], "1.10") == 0
-    assert compare(out[2], "1.10") == 0
-    assert compare(out[3], "2.0") == 0
 }
 
 test "archive extension parsing" {
@@ -31,18 +16,4 @@ test "archive extension parsing" {
 test "report archive dates" {
     assert report_date_key("reports_sep1_2026.tar.gz") > report_date_key("reports_aug31_2026.tar.gz")
     assert report_date_key("reports_sep1_2026.tar.gz") == 20260901
-}
-
-test "version comparison is reflexive" (seed: u64, mut random: std.Tape) {
-    let parts: Vec<str> = []
-    let n = random.pick(4) + 1
-    let i: u64 = 0
-    while i < n {
-        let s = ""
-        std.text.push_u64(mut s, random.pick(100))
-        parts.push(s.clone())
-        i += 1
-    }
-    let name = std.text.join(parts, ".")
-    assert compare(name, name) == 0
 }

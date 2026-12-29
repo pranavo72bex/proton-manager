@@ -85,3 +85,41 @@ test "a cancelled download leaves nothing" {
         }
     }
 }
+
+fn cut(prefix: str, etag: str) -> http.StubRoute fails { http.InvalidHeader } {
+    let headers = http.ClientHeaders.new()
+    headers.set("content-length", "11")?
+    if !etag.is_empty() { headers.set("etag", etag)? }
+    http.StubRoute { method: .Some(.Get), matcher: .Any, reply: .BodyErr { status: 200, headers: headers, prefix: std.bytes.of_str(prefix), kind: .BodyRead { detail: "closed" } } }
+}
+
+test "a cut download keeps its first part, and the next try makes the file whole" {
+    let sum = proton.core.archive.sha256_hex(std.bytes.of_str("hello world"))
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/c/downloads")?
+        let part = part_path("/c", URL)
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(cut("hello ", "\"v1\"")?)) } {
+            let why = try { fetch(part, URL, .Some(sum.clone()), Net {}, Progress {})?; "" } catch { e => e.why }
+            assert !why.is_empty()
+        }
+        let next = reply(206, [("content-range", "bytes 6-10/11"), ("content-length", "5")], "world")?
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move next)) } {
+            fetch(part, URL, .Some(sum.clone()), Net {}, Progress {})?
+            assert std.sys.Fs.read_text(part)? == "hello world"
+        }
+    }
+}
+
+test "more data than the server said, or than any tool has, is refused and not kept" {
+    let (text, why, asked) = run(reply(200, [("content-length", "5")], "hello world")?, "", .None)?
+    assert (text, why, asked) == ("", TOO_MUCH, 1)
+    let (text, why, asked) = run(reply(200, [("content-length", "5000000000")], "hello")?, "", .None)?
+    assert (text, why, asked) == ("", TOO_MUCH, 1)
+}
+
+test "a move to an http address is refused at once" {
+    let away = http.StubRoute { method: .Some(.Get), matcher: .Any, reply: .Err { kind: .Downgrade { target: "http://example.org/x" } } }
+    let (text, why, asked) = run(move away, "", .None)?
+    assert (text, asked) == ("", 1)
+    assert !why.is_empty()
+}

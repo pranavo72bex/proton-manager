@@ -172,58 +172,6 @@ pub fn compat_tools(text: str) -> Vec<CompatMapping> {
     out
 }
 
-/// The launch options of every game in a `localconfig.vdf` text.
-pub fn launch_options(text: str) -> Vec<(u64, str)> {
-    let out: Vec<(u64, str)> = []
-    for pair in parse(text) {
-        if pair.key != "LaunchOptions" { continue }
-        let parts = pair.path.split("/")
-        if parts.len() < 2 { continue }
-        if parts[parts.len() - 2] != "apps" { continue }
-        let id = std.num.parse_u64(parts[parts.len() - 1].trim()) ?? continue
-        let known = false
-        for item in out.view_of() {
-            if item.0 == id { known = true }
-        }
-        if !known { out.push((id, pair.value.clone())) }
-    }
-    out
-}
-
-/// The raw quoted strings of one line, with escapes still present.
-pub fn quoted_line(line: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let n = line.len()
-    let i: u64 = 0
-    while i < n {
-        if line.byte(i) != 34 {
-            i += 1
-            continue
-        }
-        i += 1
-        let start = i
-        let raw = false
-        while i < n {
-            let c = line.byte(i)
-            if raw {
-                raw = false
-                i += 1
-                continue
-            }
-            if c == 92 {
-                raw = true
-                i += 1
-                continue
-            }
-            if c == 34 { break }
-            i += 1
-        }
-        out.push(line[start..i].clone())
-        if i < n { i += 1 }
-    }
-    out
-}
-
 /// Escape backslashes and quotes for a VDF string value.
 pub fn escape(value: str) -> str {
     let out = std.bytes.Bytes.new()

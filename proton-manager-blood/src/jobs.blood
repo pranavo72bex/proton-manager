@@ -76,6 +76,7 @@ pub enum Purpose {
     ImportProfiles { launcher: proton.core.models.Launcher, app_id: u64 }
     ExportProfiles { profiles: Vec<proton.core.profiles.Profile> }
     AddFolder
+    InstallFile
 }
 
 /// Everything that was read from the launchers.
@@ -89,6 +90,10 @@ pub struct World {
     pub folders: Vec<FolderState> = []
     /// The app ids of Valve's own versions that Steam has installed.
     pub valve: Vec<u64> = []
+    /// The folders and prefixes of games that exist, so that a frame need not look.
+    pub there: Set<str> = Set.new()
+    /// The prefixes of games that hold a drive C.
+    pub prefixes: Set<str> = Set.new()
 }
 
 /// What is known of an installed folder.
@@ -128,7 +133,8 @@ pub enum Report {
     /// The end of a copy of the old settings. An empty `why` means that it worked.
     Copied { text: str, why: str }
     /// The edit job succeeded. `text` is a success message, `why` is empty on success.
-    Edited { text: str, why: str }
+    /// `busy` is true when a launcher had started again, so nothing was written.
+    Edited { text: str, why: str, busy: bool = false }
     /// The remove job succeeded. `text` is a success message, `why` is empty on success.
     Removed { text: str, why: str }
     /// What the help page shows, except the log.
@@ -173,6 +179,10 @@ pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher
         for tool in proton.core.scan.installed_tools(launcher) { world.tools.push(tool.clone()) }
         for problem in proton.core.scan.problems(launcher) { world.diagnostics.push(problem.clone()) }
     }
+    for game in world.games {
+        for path in [game.folder.clone(), game.prefix.clone()] { if proton.core.cleanup.is_dir(path) { world.there.insert(path.clone()) } }
+        if proton.core.cleanup.is_prefix(game.prefix) { world.prefixes.insert(game.prefix.clone()) }
+    }
     world.system = read_system(world.launchers, programs)
     let own: Vec<str> = try { proton.core.folders.own(dirs, world.launchers)? } catch { _ => [] }
     for tool in world.tools {
@@ -215,7 +225,7 @@ pub fn listed(feed: proton.core.releases.Provider, fresh: bool, dirs: proton.cor
     let net = proton.core.download.net_of(saved)
     try {
         // A source of the user's own list shares its list with no other.
-        let (entries, problem) = if proton.core.releases.provider(feed.id) is .Some(_) { proton.core.feeds.releases(feed, dirs.cache, net, fresh, words)? } else { proton.core.feeds.releases_single(feed, dirs.cache, net, fresh, words)? }
+        let (entries, problem) = proton.core.feeds.releases(feed, dirs.cache, net, fresh, words)?
         .Listed { feed: feed.clone(), entries: entries, problem: problem, why: "" }
     } catch { e => .Listed { feed: feed.clone(), entries: [], problem: "", why: e.why.clone() } }
 }
@@ -223,7 +233,7 @@ pub fn listed(feed: proton.core.releases.Provider, fresh: bool, dirs: proton.cor
 pub fn catalog(asked: bool, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs } {
     let (saved, _) = settings(dirs)
     try {
-        let sources: Vec<proton.core.releases.Provider> = if saved.catalog.is_empty() { [] } else { proton.core.catalog.load(saved.catalog, proton.core.download.net_of(saved.clone()))? }
+        let sources: Vec<proton.core.releases.Provider> = proton.core.catalog.load(saved.catalog, proton.core.download.net_of(saved.clone()), dirs)?
         .CatalogRead { sources: sources, asked: asked }
     } catch { e => .Failed { what: "catalog_failed", why: e.why.clone() } }
 }
@@ -255,7 +265,7 @@ pub fn rate(games: Vec<u64>, rest: Vec<u64>, dirs: proton.core.paths.Dirs) -> Re
     } catch { e => .Rated { ratings: [], rest: [], why: e.why.clone() } }
 }
 
-pub fn count_reports(place: str, old: str, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+pub fn count_reports(place: str, old: str, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Random } {
     let (saved, _) = settings(dirs)
     try { .Counted { fresh: proton.core.community.fetch(place, old, dirs.cache, proton.core.download.net_of(saved), progress)?, why: "" } }
     catch { e => .Counted { fresh: false, why: e.why.clone() } }
@@ -270,7 +280,8 @@ pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.cor
     let target = entry.clone()
     // A missing version has no address yet. Ask its provider for the release with this name.
     if target.url.is_empty() {
-        match proton.core.releases.provider(target.provider.clone()) {
+        let sources = proton.core.catalog.providers(proton.core.catalog.open(saved.catalog, dirs) ?? [])
+        match sources.find({ one => one.id == target.provider }) {
             .Some(provider) => {
                 try { target = proton.core.feeds.by_tag(provider, target.folder.clone(), net, words)? } catch {
                     e => why = e.why.clone()
@@ -482,6 +493,10 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
         }
         .Edit { edits } => {
+            if edits.any(|edit| proton.core.processes.running(edit.launcher)) {
+                out.push(.Edited { text: "", why: "", busy: true })
+                return out
+            }
             let world = load(dirs, [], data, config, programs)
             let why = ""
             try { proton.core.history.save_closed(edits, world.launchers, dirs)? } catch {
@@ -495,7 +510,7 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
         }
         .Save { settings } => {
             try { proton.core.settings.save(proton.core.paths.join(dirs.config, "settings.json"), settings)? } catch {
-                e => out.push(.Failed { what: "save_failed", why: proton.core.archive.io_failure(e).why })
+                e => out.push(.Failed { what: "save_failed", why: e.why.clone() })
             }
             return out
         }
@@ -687,7 +702,7 @@ pub fn run_started(dirs: proton.core.paths.Dirs, name: str) -> Report needs { st
     .Said { text: "${proton.i18n.t(proton.i18n.chosen(known.language.clone()), "run_started")}: $name" }
 }
 
-pub fn dialog_error(purpose: Purpose) -> str { match purpose { .RunProgram { .. } => "run_failed", .AddFolder => "add_folder_failed", _ => "profile_failed" } }
+pub fn dialog_error(purpose: Purpose) -> str { match purpose { .RunProgram { .. } => "run_failed", .AddFolder => "add_folder_failed", .InstallFile => "file_failed", _ => "profile_failed" } }
 
 pub fn open_dialog(ask: proton.core.portal.Ask, purpose: Purpose) -> Dialog needs { std.sys.Env, std.sys.Unix } fails { proton.core.archive.Failure } {
     let fd = proton.core.portal.connect()?

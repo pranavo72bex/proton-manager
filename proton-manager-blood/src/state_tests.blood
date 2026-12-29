@@ -549,3 +549,139 @@ test "coming back to the window reads the folders again and keeps the page" {
         assert s.outbox.len() == 1
     }
 }
+
+test "a chosen file is installed, and closing the dialog does nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.outbox = []
+        apply(mut s, .ChooseFile)
+        assert s.outbox.len() == 1 && s.outbox[0] is .Choose { .. }
+        s.outbox = []
+        apply(mut s, .Report(.Chosen { purpose: .InstallFile, path: "/d/GE-Proton9-1.tar.gz" }))
+        assert s.outbox.len() == 1 && s.outbox[0] is .Unpack { .. }
+        s.outbox = []
+        apply(mut s, .Report(.Chosen { purpose: .InstallFile, path: "" }))
+        assert s.outbox.is_empty()
+    }
+}
+
+test "a controller steps through the pages, but not under a list" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.view = .Settings
+        apply(mut s, .StepView { next: true })
+        let first = s.view
+        assert first == .All || first == .Tools
+        apply(mut s, .StepView { next: false })
+        assert s.view == .Settings
+        apply(mut s, .StepView { next: false })
+        assert s.view == .System
+        s.list = .Languages
+        apply(mut s, .StepView { next: true })
+        assert s.view == .System
+    }
+}
+
+test "a started game keeps the controller for a minute or until the window is used again" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.settings.close_after_start = false
+        apply(mut s, .Report(.GameStarted))
+        assert s.game_ticks == GAME_TICKS
+        apply(mut s, .Tick)
+        assert s.game_ticks == GAME_TICKS - 1
+        apply(mut s, .Active(false))
+        apply(mut s, .Active(true))
+        assert s.game_ticks == 0
+    }
+}
+
+test "a wrong download limit says why and keeps the last one" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        apply(mut s, .Set(.Limit("500")))
+        assert s.settings.download_limit_kb == 500
+        let saved = s.outbox.len()
+        for wrong in ["500x", "-1", "99999999999999999999999"] {
+            apply(mut s, .Set(.Limit(wrong.clone())))
+            assert s.settings.download_limit_kb == 500
+            assert s.outbox.len() == saved
+            assert !s.error.is_empty()
+        }
+        apply(mut s, .Set(.Limit("")))
+        assert s.settings.download_limit_kb == 0
+    }
+}
+
+test "a second click counts only on the same button" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        apply(mut s, .RestoreBackup { game_index: 0, path: "/b" })
+        apply(mut s, .DeleteBackup { path: "/b" })
+        assert !s.tidying
+        // Another button or page in between forgets the first click.
+        apply(mut s, .PickView(1))
+        apply(mut s, .DeleteBackup { path: "/b" })
+        assert !s.tidying
+        apply(mut s, .DeleteBackup { path: "/b" })
+        assert s.tidying
+        // A failed removal asks from the start.
+        s.tidying = false
+        apply(mut s, .RemoveLeftover { path: "/l" })
+        apply(mut s, .RemoveLeftover { path: "/l" })
+        apply(mut s, .Report(.Tidied { text: "", why: "disk full" }))
+        apply(mut s, .RemoveLeftover { path: "/l" })
+        assert !s.tidying
+    }
+}
+
+test "a finished cleanup keeps the rows that are still on disk" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        std.sys.Fs.make_dir_all("/t")?
+        s.games[0].runner = .Some("GE-Proton9-20")
+        s.unused = [proton.jobs.Unused { path: "/t", name: "t", size: 1, is_build: true }]
+        apply(mut s, .BackupPrefix { game_index: 0 })
+        apply(mut s, .Uninstall(ToolRow { source: "proton-ge", name: "GE-Proton9-20", entry: .None, path: "/t", installed: true }))
+        apply(mut s, .Report(.Tidied { text: "saved", why: "" }))
+        assert s.unused.len() == 1
+    }
+}
+
+test "an answer from before the last question is not shown" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        sort_out(mut s)
+        ask_lists(mut s, false)
+        let sent = s.outbox.len()
+        assert sent > 0
+        ask_lists(mut s, true)
+        assert s.outbox.len() == sent
+        let feed = proton.core.releases.provider("proton-ge") ?? return
+        apply(mut s, .Report(.Listed { feed: feed.clone(), entries: [sample_entry("old")], problem: "", why: "" }))
+        assert s.online.is_empty()
+        assert s.outbox.len() == sent + 1
+        apply(mut s, .Report(.Listed { feed: feed, entries: [sample_entry("new")], problem: "", why: "" }))
+        assert s.online.len() == 1
+        assert s.online[0].name == "new"
+        // Unused files of a launcher that was left stay hidden.
+        apply(mut s, .FindUnused)
+        s.launchers.push(proton.core.models.Launcher { id: "lutris", name: "Lutris", kind: .Lutris, root: "/l", packaging: .System })
+        apply(mut s, .ChooseLauncher(1))
+        apply(mut s, .Report(.Unused { items: [proton.jobs.Unused { path: "/x", name: "x", size: 1, is_build: false }] }))
+        assert s.unused.is_empty()
+        assert !s.tidying
+    }
+}
+
+test "a resting window is not drawn again, and one with something that moves is" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        assert !moves(s)
+        apply(mut s, .Tip { text: "Refresh", x: 10.0, y: 20.0 })
+        for _ in 0..TIP_TICKS { assert moves(s); apply(mut s, .Tick) }
+        assert !moves(s)
+        s.running = true
+        assert moves(s)
+    }
+}

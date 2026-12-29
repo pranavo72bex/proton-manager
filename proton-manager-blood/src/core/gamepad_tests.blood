@@ -1,0 +1,110 @@
+namespace proton.core.gamepad
+
+fn event(kind: u8, number: u8, value: i32) -> Vec<u8> {
+    let raw = if value < 0 { value + 65536 } else { value }
+    [0, 0, 0, 0, (raw % 256).to_u8(), (raw / 256).to_u8(), kind, number]
+}
+
+test "reads buttons, directions and holds" {
+    let pad = Pad {}
+    for axis in 0..8 {
+        let rest = if axis == 2 || axis == 5 { -32767 } else { 0 }
+        assert read(mut pad, event(0x82, axis.to_u8(), rest), 0) is .None
+    }
+    // The state at the start is not a press.
+    assert read(mut pad, event(0x81, 0, 1), 0) is .None
+    assert read(mut pad, event(1, 0, 1), 0) == .Some(.Enter)
+    assert read(mut pad, event(1, 0, 0), 0) is .None
+
+    assert read(mut pad, event(2, 7, 32767), 0) == .Some(.Down)
+    assert hold(mut pad, 0) == []
+    assert hold(mut pad, HOLD_NS) == [.Down]
+    assert hold(mut pad, HOLD_NS) == []
+    assert read(mut pad, event(2, 7, 0), 0) is .None
+    assert hold(mut pad, HOLD_NS * 9) == []
+
+    assert read(mut pad, event(2, 0, -23000), 0) == .Some(.Left)
+    assert read(mut pad, event(2, 0, -20000), 0) is .None
+    // A trembling stick presses once.
+    assert read(mut pad, event(2, 0, -23000), 0) is .None
+    let _ = read(mut pad, event(2, 0, 0), 0)
+    let _ = read(mut pad, event(2, 4, 32767), 0)
+    let held = hold(mut pad, 0)
+    assert held.len() == 1
+    assert match held[0] { .Scroll { down } => down > 0.9, _ => false }
+}
+
+test "no event stops the program" {
+    let pad = Pad {}
+    for kind in 0..256 {
+        for number in 0..256 {
+            for value in [-32768i32, -1i32, 0i32, 1i32, 32767i32] {
+                let _ = read(mut pad, event(kind.to_u8(), number.to_u8(), value), 0)
+                let _ = hold(mut pad, HOLD_NS)
+            }
+        }
+    }
+    for number in 0..8 {
+        for kind in [0x82u8, 2u8] {
+            for value in -32768i32..32768i32 {
+                let _ = read(mut pad, event(kind, number.to_u8(), value), 0)
+                let _ = hold(mut pad, HOLD_NS)
+            }
+        }
+    }
+    assert read(mut pad, [1, 2, 3], 0) is .None
+}
+
+test "a trigger in place of a stick does nothing" {
+    let pad = Pad {}
+    let _ = read(mut pad, event(0x82, 4, -32767), 0)
+    assert hold(mut pad, 0) == []
+}
+
+test "one press from two sources counts once" {
+    let echo = Echo {}
+    assert !repeats(mut echo, "1", .Enter, 0)
+    assert repeats(mut echo, "2", .Enter, 0)
+    // A fast second press is real.
+    assert !repeats(mut echo, "1", .Enter, 0)
+    assert !repeats(mut echo, "2", .Escape, 0)
+    assert !repeats(mut echo, "1", .Escape, ECHO_NS)
+}
+
+test "controllers are found, read and closed" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-pads")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let place = std.sys.Fs.resolve(dir.path())?
+        let bytes = event(1, 0, 1)
+        for b in event(1, 5, 1) { bytes.push(b) }
+        std.sys.Fs.write(proton.core.paths.join(place, "js0"), bytes)?
+        std.sys.Fs.write(proton.core.paths.join(place, "event0"), event(1, 1, 1))?
+        let pads = none()
+        defer close(move pads)
+        assert poll(mut pads, place, 0) == [.Enter, .NextView]
+        // A file ends like a device that was unplugged.
+        assert !connected(pads)
+        assert poll(mut pads, place, 1) == []
+        assert poll(mut pads, place, SCAN_NS) == [.Enter, .NextView]
+        assert poll(mut pads, "/nowhere", SCAN_NS * 2) == []
+    }
+}
+
+test "an Enter that also comes as a key acts once" {
+    let taps = Taps {}
+    let start: u64 = 1000000000
+    // The controller first, then the key.
+    assert enter(mut taps, start)
+    assert act(mut taps, start + 1)
+    assert !act(mut taps, start + 2)
+    assert act(mut taps, start + ECHO_NS)
+    // The key first, then the controller.
+    assert act(mut taps, start * 2)
+    assert !enter(mut taps, start * 2 + 1)
+    // Two fast presses of the controller are real.
+    assert enter(mut taps, start * 3)
+    assert act(mut taps, start * 3 + 1)
+    assert enter(mut taps, start * 3 + 2)
+    assert act(mut taps, start * 3 + 3)
+}

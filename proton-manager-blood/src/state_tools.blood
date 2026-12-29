@@ -61,9 +61,7 @@ pub fn source_name(s: State, id: str) -> str {
 
 /// All sources, with those of the user's list.
 pub fn sources(s: State) -> Vec<proton.core.releases.Provider> {
-    let all = proton.core.releases.providers()
-    for p in s.catalog { all.push(p.clone()) }
-    all
+    proton.core.catalog.providers(s.catalog)
 }
 
 pub fn source_of(s: State, id: str) -> Option<proton.core.releases.Provider> {
@@ -72,8 +70,6 @@ pub fn source_of(s: State, id: str) -> Option<proton.core.releases.Provider> {
 }
 
 pub fn is_steam(s: State) -> bool { if target(s) is .Some(l) { l.kind == .Steam } else { false } }
-
-pub fn is_lutris(s: State) -> bool { if target(s) is .Some(l) { l.kind == .Lutris } else { false } }
 
 pub fn has_library(s: State) -> bool { if target(s) is .Some(l) { proton.core.changes.has_library(l) } else { false } }
 
@@ -85,6 +81,13 @@ pub fn installed_folders(s: State) -> Vec<str> {
     out
 }
 
+/// Puts the entries in the order of their sources, and keeps the order inside one source.
+pub fn in_order(mut entries: Vec<proton.core.feeds.Entry>, all: Vec<proton.core.releases.Provider>) {
+    let position: std.Map<str, u64> = std.Map.new()
+    for idx in 0..all.len() { position.insert(all[idx].id.clone(), idx) }
+    entries.sort_by_key(|e| position.get(e.provider) ?? all.len())
+}
+
 /// Works out what the lists say after one of them, the launcher or a setting changed. It reads the disk, so a frame must not.
 pub fn sort_out(mut s: State) needs { std.sys.Fs } {
     s.installed_rows = []
@@ -93,13 +96,11 @@ pub fn sort_out(mut s: State) needs { std.sys.Fs } {
     s.game_updates = []
     s.supported = []
     let launcher = target(s) ?? return
-    let position: std.Map<str, u64> = std.Map.new()
     let all = sources(s)
     for idx in 0..all.len() {
-        position.insert(all[idx].id.clone(), idx)
         if proton.core.install.supports(launcher, all[idx].id, proton.core.feeds.category_of(all[idx].category)) { s.supported.push(all[idx].id.clone()) }
     }
-    s.online.sort_by_key(|e| position.get(e.provider) ?? all.len())
+    in_order(mut s.online, all)
     let steam = launcher.kind == .Steam
     if steam {
         for (name, id) in proton.core.valve.TOOLS {
@@ -378,7 +379,7 @@ pub fn uninstall(mut s: State, row: ToolRow) needs { std.sys.Fs, std.sys.Process
         change_all(mut s, edits, "${proton.i18n.t(s.lang, "uninstalled")}: ${row.name}")
         return
     }
-    s.removing = row.name.clone()
+    s.removing = row.path.clone()
     s.outbox.push(.Remove { launcher: launcher, path: row.path.clone(), name: row.name.clone() })
 }
 
@@ -386,20 +387,56 @@ pub fn uninstall(mut s: State, row: ToolRow) needs { std.sys.Fs, std.sys.Process
 pub fn refresh(mut s: State, fresh: bool) needs { std.sys.Fs } {
     say(mut s, "")
     s.outbox.push(.Load)
-    if !s.settings.catalog.is_empty() { s.outbox.push(.Catalog { asked: false }) }
+    if !s.settings.catalog.is_empty() { ask_catalog(mut s, false) }
     ask_lists(mut s, fresh)
 }
 
+/// A list that is being read.
+pub struct Wait {
+    pub key: str
+    pub source: str
+    pub next: Option<proton.jobs.Job> = .None
+}
+
+/// Reads a list, one at a time for each key, so that an old answer cannot come after a newer one. False while it waits for one.
+fn ask_once(mut s: State, key: str, source: str, again: bool, job: proton.jobs.Job) -> bool {
+    for i in 0..s.waits.len() {
+        if s.waits[i].key != key { continue }
+        if again || s.waits[i].source != source {
+            s.waits[i].source = source.clone()
+            s.waits[i].next = .Some(job.clone())
+        }
+        return false
+    }
+    s.waits.push(Wait { key: key.clone(), source: source.clone() })
+    s.outbox.push(job.clone())
+    true
+}
+
+/// True when the answer is too old, because the list was asked for again since.
+fn asks_again(mut s: State, key: str) -> bool {
+    for i in 0..s.waits.len() {
+        if s.waits[i].key != key { continue }
+        if s.waits[i].next is .Some(job) {
+            s.outbox.push(job.clone())
+            s.waits[i].next = .None
+            return true
+        }
+    }
+    s.waits.retain(|one| one.key != key)
+    false
+}
+
+pub fn ask_catalog(mut s: State, asked: bool) { let _ = ask_once(mut s, "catalog", "", asked, .Catalog { asked: asked }) }
+
 pub fn ask_lists(mut s: State, fresh: bool) {
-    let feeds = proton.core.feeds.feeds()
-    for p in s.catalog { feeds.push(p.clone()) }
-    for feed in feeds {
+    for feed in proton.core.feeds.feeds(sources(s)) {
         let wanted = false
         for p in sources(s) { if same_list(p, feed) && s.supported.contains(p.id) { wanted = true } }
         if !wanted { continue }
-        s.loading += 1
-        s.failed.retain(|url| url != proton.core.releases.api_endpoint(feed.api))
-        s.outbox.push(.Releases { feed: feed.clone(), fresh: fresh })
+        let url = proton.core.releases.api_endpoint(feed.api)
+        s.failed.retain(|one| one != url)
+        if ask_once(mut s, url, feed.id, fresh, .Releases { feed: feed.clone(), fresh: fresh }) { s.loading += 1 }
     }
 }
 
@@ -409,6 +446,7 @@ fn same_list(a: proton.core.releases.Provider, b: proton.core.releases.Provider)
 
 /// Takes in one release list.
 pub fn listed(mut s: State, feed: proton.core.releases.Provider, entries: Vec<proton.core.feeds.Entry>, problem: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    if asks_again(mut s, proton.core.releases.api_endpoint(feed.api)) { return }
     if s.loading > 0 { s.loading -= 1 }
     if why.is_empty() {
         if !problem.is_empty() { fail_with(mut s, "saved_list", "${feed.title}: $problem") }
@@ -417,7 +455,8 @@ pub fn listed(mut s: State, feed: proton.core.releases.Provider, entries: Vec<pr
             let same = if source_of(s, entry.provider) is .Some(p) { same_list(p, feed) } else { true }
             if !same { kept.push(entry.clone()) }
         }
-        for entry in entries { kept.push(entry.clone()) }
+        // A built-in source can still share the list of one that the user replaced.
+        for entry in entries { if source_of(s, entry.provider) is .Some(p) { if same_list(p, feed) { kept.push(entry.clone()) } } }
         s.online = kept
         sort_out(mut s)
     } else {

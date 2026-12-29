@@ -35,7 +35,7 @@ fn tiny_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleI
     v.style(ui.Style.plain().with_color(color).with_font(font(11.0, SANS)))
 }
 
-fn icon_button(mut v: ui.View<proton.msg.Msg>, key: str, name: str, word: str, move msg: proton.msg.Msg, ready: bool = true, chosen: bool = false, pad: f32 = 4.0) needs { std.sys.Fs, Paint } {
+fn icon_button(mut v: ui.View<proton.msg.Msg>, key: str, name: str, word: str, move msg: proton.msg.Msg, ready: bool = true, chosen: bool = false, pad: f32 = 4.0) needs { Paint } {
     let style = ui.Style.plain().with_radius(6.0).with_pad_all(pad + 1.0).with_hover_bg(hover_bg())
     if chosen { style = style.with_bg(chosen_bg()) }
     if !ready { style = style.with_opacity(faded()) }
@@ -106,7 +106,7 @@ fn launcher_icon(kind: proton.core.models.LauncherKind) -> str {
 }
 
 /// A thin bar that shows how far a download is.
-fn hairline(mut v: ui.View<proton.msg.Msg>, key: str, part: f32, w: ui.Sizing) needs { std.sys.Fs, Paint } {
+fn hairline(mut v: ui.View<proton.msg.Msg>, key: str, part: f32, w: ui.Sizing) needs { Paint } {
     let cols: [ui.GridTrack; 2] = if part <= 0.0 { [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }] } else if part >= 1.0 { [.Fr { n: 1.0 }, .Fixed { pt: 0.0 }] } else { [.Fr { n: part }, .Fr { n: 1.0 - part }] }
     v.grid(key, ui.Box { w: w, h: .Fixed { pt: 4.0 }, style: v.style(ui.Style { clip_children: true, ..ui.Style.plain().with_radius(2.0).with_bg(separator()) }) }, cols) {
         mut v => {
@@ -137,7 +137,7 @@ fn progress_words(s: proton.state.State) -> str {
     if rate.is_empty() { percent(s) } else { "${percent(s)} · $rate" }
 }
 
-fn draw_title(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_title(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let word = match s.view {
         .All => proton.i18n.t(s.lang, "all_launchers")
         .Games => proton.i18n.t(s.lang, games_word(s))
@@ -160,7 +160,7 @@ fn draw_title(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std
 
 fn games_word(s: proton.state.State) -> str { if proton.state.is_steam(s) { "sidebar_games" } else { "sidebar_library" } }
 
-fn search_field(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn search_field(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let word = proton.i18n.t(s.lang, if s.view == .Games { "search_games" } else { "search" })
     let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_radius(8.0).with_pad_xy(11.0, 0.0))
     v.row("search-box", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, min_w: 120.0, max_w: 280.0, gap: 6.0, align: .Center, style: style }) {
@@ -173,7 +173,7 @@ fn search_field(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
     tip(mut v, "$word (${proton.i18n.t(s.lang, "ctrl_key")}+F)")
 }
 
-fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     v.row("toolbar", ui.Box { w: .Fill, h: .Fixed { pt: 51.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween, style: v.style(ui.Style.plain().with_bg(sidebar_color()).with_pad(ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 1.0, specified: true })) }) {
         mut v => {
             search_field(s, mut v)
@@ -196,6 +196,7 @@ fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
                     }
                     if s.view == .Tools {
                         if s.settings.advanced { pill(mut v, "previews", proton.i18n.t(s.lang, "preview"), look(s.settings.show_previews), true, .Set(.Previews(!s.settings.show_previews)), 34.0) }
+                        icon_button(mut v, "install-file", "kind-archives", proton.i18n.t(s.lang, "install_file"), .ChooseFile, !s.tidying, false, 8.0)
                         if !s.updates.is_empty() { pill(mut v, "update-all", proton.i18n.t(s.lang, "update_all"), .Main, true, .UpdateAll, 34.0) }
                     }
                     icon_button(mut v, "refresh", "refresh", with_keys(s, "refresh", "R"), .Refresh, s.loading == 0, false, 8.0)
@@ -208,7 +209,7 @@ fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
 
 fn with_keys(s: proton.state.State, word: str, key: str) -> str { "${proton.i18n.t(s.lang, word)} (${proton.i18n.t(s.lang, "ctrl_key")}+$key)" }
 
-fn section(mut v: ui.View<proton.msg.Msg>, key: str, word: str, about: str = "") needs { std.sys.Fs, Paint } {
+fn section(mut v: ui.View<proton.msg.Msg>, key: str, word: str, about: str = "") needs { Paint } {
     let style = v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0, bottom: 4.0 } })
     v.stack(key, ui.Box { w: .Fill, h: .Hug, style: style }) {
         mut v => {
@@ -219,11 +220,11 @@ fn section(mut v: ui.View<proton.msg.Msg>, key: str, word: str, about: str = "")
     if !about.is_empty() { tip(mut v, about) }
 }
 
-fn side_line(mut v: ui.View<proton.msg.Msg>, key: str) needs { std.sys.Fs, Paint } {
+fn side_line(mut v: ui.View<proton.msg.Msg>, key: str) needs { Paint } {
     v.col(key, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style.plain().with_pad_xy(8.0, 6.0)) }) { mut v => line(mut v, "line") }
 }
 
-fn side_row(s: proton.state.State, one: SideRow, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn side_row(s: proton.state.State, one: SideRow, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let collapsed = s.settings.sidebar_collapsed
     let style = ui.Style.plain().with_radius(6.0).with_border(1.0, ui.Color.clear())
     style = match one.mark {
@@ -263,7 +264,7 @@ fn side_row(s: proton.state.State, one: SideRow, mut v: ui.View<proton.msg.Msg>)
     if !about.is_empty() { tip(mut v, about) }
 }
 
-fn launcher_row(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn launcher_row(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let launcher = s.launchers[idx].clone()
     let custom = launcher.kind == .Custom
     let current = if proton.state.target(s) is .Some(one) { one.id == launcher.id } else { false }
@@ -280,11 +281,11 @@ fn launcher_row(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>)
     }, mut v)
 }
 
-fn view_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, view: proton.state.View, image: str, word: str, about: str = "") needs { std.sys.Fs, Paint } {
+fn view_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, view: proton.state.View, image: str, word: str, about: str = "") needs { Paint } {
     side_row(s, SideRow { key: "view-$word", mark: if s.view == view { .Page } else { .Off }, image: image.clone(), label: proton.i18n.t(s.lang, word), tip: about.clone(), msg: .PickView(proton.state.view_index(view)) }, mut v)
 }
 
-fn place_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, place: proton.state.Place) needs { std.sys.Fs, Paint } {
+fn place_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, place: proton.state.Place) needs { Paint } {
     let label = match place {
         .Overview => proton.i18n.t(s.lang, "sidebar_overview")
         .Installed => proton.i18n.t(s.lang, "sidebar_installed")
@@ -307,7 +308,7 @@ fn place_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, place: proto
 }
 
 /// The sources of this launcher, with a heading for each kind when there are several.
-fn source_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn source_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let all: Vec<(str, proton.core.releases.Category)> = []
     if proton.state.is_steam(s) { all.push(("valve", .Proton)) }
     for one in proton.state.sources(s) { if s.supported.contains(one.id) && proton.state.source_visible(s, one.id) { all.push((one.id.clone(), one.category)) } }
@@ -321,7 +322,7 @@ fn source_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { st
     }
 }
 
-fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let collapsed = s.settings.sidebar_collapsed
     let many = s.launchers.len() > 1
     let known = false
@@ -356,6 +357,18 @@ fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
     v.rect("sidebar-line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style.plain().with_bg(separator())) })
 }
 
+fn sidebar_key() -> ui.Id { ui.key("window").child("layout").child("body").child("sidebar") }
+
+pub fn sidebar_start(s: proton.state.State) -> ui.Id {
+    let first = "add-folder"
+    for idx in 0..s.launchers.len() { if s.launchers[idx].kind == .Custom && first == "add-folder" { first = "launcher-$idx" } }
+    for idx in 0..s.launchers.len() { if s.launchers[idx].kind != .Custom { first = "launcher-$idx"; break } }
+    if s.launchers.len() > 1 { first = "view-all_launchers" }
+    sidebar_key().child("sidebar-list").child(first)
+}
+
+pub fn sidebar_end() -> ui.Id { sidebar_key().child("sidebar-toggle") }
+
 fn shelf_counts(s: proton.state.State) -> str {
     let tools: u64 = 0
     for one in s.tools { if one.installed { tools += 1 } }
@@ -374,7 +387,7 @@ fn footer_counts(s: proton.state.State) -> str {
     if s.updates.is_empty() { base } else { "$base · ${s.updates.len()} ${proton.i18n.t(s.lang, "updates_available")}" }
 }
 
-fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     line(mut v, "footer-line")
     v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 35.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_bg(sidebar_color()).with_pad_xy(16.0, 0.0)) }) {
         mut v => {
@@ -399,7 +412,7 @@ fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { st
 }
 
 /// A line above the page: an icon, what `body` draws, and a cross.
-fn banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, low: f32, name: str, color: ui.Color, chosen: bool, close: Option<proton.msg.Msg>, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
+fn banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, low: f32, name: str, color: ui.Color, chosen: bool, close: Option<proton.msg.Msg>, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     let style = ui.Style.plain().with_pad_xy(12.0, 4.0)
     if chosen { style = style.with_bg(chosen_bg()) }
     v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: low - 1.0, gap: 8.0, align: .Center, style: v.style(style) }) {
@@ -412,11 +425,11 @@ fn banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, low: 
     line(mut v, "${key}-line")
 }
 
-fn banner_words(mut v: ui.View<proton.msg.Msg>, words: str) needs { std.sys.Fs, Paint } {
+fn banner_words(mut v: ui.View<proton.msg.Msg>, words: str) needs { Paint } {
     v.text_box("words", words, .Fill, .Hug, plain_text_style(mut v, text_color()))
 }
 
-fn draw_banners(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_banners(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if !s.pending.is_empty() {
         let steam = false
         for edit in s.pending { if edit.launcher.kind == .Steam { steam = true } }
@@ -450,7 +463,7 @@ fn draw_banners(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { s
     draw_notice(s, mut v)
 }
 
-fn draw_offer(s: proton.state.State, offer: proton.state.Offer, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_offer(s: proton.state.State, offer: proton.state.Offer, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let words = if offer.warned && offer.restart { proton.i18n.t(s.lang, "restart_warning") }
         else if !offer.tool.is_empty() { "${offer.tool}: ${proton.i18n.t(s.lang, "use_question")}" }
         else { proton.i18n.t(s.lang, "restart_steam") }
@@ -464,7 +477,7 @@ fn draw_offer(s: proton.state.State, offer: proton.state.Offer, mut v: ui.View<p
     })
 }
 
-fn draw_notice(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn draw_notice(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let bad = !s.error.is_empty()
     let words = if bad { s.error.clone() } else { s.banner.clone() }
     if words.is_empty() { return }

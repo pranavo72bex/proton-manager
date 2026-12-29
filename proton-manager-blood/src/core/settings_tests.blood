@@ -1,10 +1,5 @@
 namespace proton.core.settings
 
-test "settings path follows XDG_CONFIG_HOME or home" {
-    assert path_in("/home/u", "") == "/home/u/.config/proton-manager/settings.json"
-    assert path_in("/home/u", "/x/cfg") == "/x/cfg/proton-manager/settings.json"
-}
-
 test "missing settings give defaults without a problem" {
     provide { std.sys.MemFs } {
         let (s, problem) = load("/home/u/.config/proton-manager/settings.json")
@@ -92,5 +87,47 @@ test "a token of the Rust app stays in the file" {
         save(path, s)?
         let text = std.sys.Fs.read_text(path)?
         assert text.contains("github_token") && text.contains("abc") && text.contains("light")
+    }
+}
+
+test "random settings are saved and loaded the same, with what is unknown" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        let path = "/c/settings.json"
+        let words = ["a", "\"", "\\", "é", "\n", " ", "{", "/"]
+        for _ in 0..proton.core.random.TRIES {
+            let s = default_settings()
+            s.proxy = proton.core.random.text(mut random, words, 6)
+            s.theme = proton.core.random.text(mut random, words, 6)
+            s.language = if random.bool() { .Some(proton.core.random.text(mut random, words, 3)) } else { .None }
+            s.custom_folders = [proton.core.random.text(mut random, words, 6)]
+            s.download_limit_kb = random.pick(100000)
+            s.advanced = random.bool()
+            s.badges = random.bool()
+            s.unknown = [("later", std.json.encode(proton.core.random.text(mut random, words, 6)))]
+            save(path, s)?
+            let (again, problem) = load(path)
+            assert problem == ""
+            assert again.unknown == s.unknown
+            assert std.json.encode(again) == std.json.encode(s)
+        }
+    }
+}
+
+test "damaged settings are never lost" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        let path = "/c/settings.json"
+        std.sys.Fs.make_dir_all("/c")?
+        let good = std.bytes.of_str("{\"theme\":\"dark\",\"window\":[1,2],\"kept\":[\"a\"],\"later\":{\"a\":1}}")
+        for _ in 0..proton.core.random.TRIES {
+            let bytes = proton.core.random.damaged(mut random, good.view_of())
+            std.sys.Fs.write(path, bytes.clone())?
+            let (_, problem) = load(path)
+            if !problem.is_empty() { assert std.sys.Fs.read("$path.damaged")? == bytes }
+        }
+        std.sys.Fs.write(path, [255, 254])?
+        assert load(path).1.contains("a copy is in")
+        assert std.sys.Fs.read("$path.damaged")? == [255, 254]
     }
 }

@@ -83,3 +83,17 @@ test "a field reads what it wrote and refuses the rest" {
         assert read_field(write_field(text, field, "") ?? "bad", field) == ""
     }
 }
+
+test "a new screen size leaves random other options as they were" (seed: u64, mut random: std.Tape) {
+    let words = ["-f", "--fsr-sharpness 3", "-O DP-1", "--hdr-enabled", "-r 60", "--odd value", "--mangoapp"]
+    for _ in 0..proton.core.random.TRIES {
+        let flags = "gamescope"
+        for _ in 0..random.pick(6) { flags.push(" ${words[random.pick(words.len())]}") }
+        let text = "A=\"x y\" $flags -- mangohud %command% -skip"
+        let wanted = "${random.pick(16384) + 1}x${random.pick(16384) + 1}"
+        let part = if random.bool() { Part.Output } else { Part.Nested }
+        let set = set_size(text, part, wanted) ?? ""
+        assert size(set, part) == wanted
+        assert set_size(set, part, "") == .Some(text)
+    }
+}

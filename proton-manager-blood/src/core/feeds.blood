@@ -77,6 +77,7 @@ fn entry(p: proton.core.releases.Provider, tag: str, body: str, prerelease: bool
     } else {
         for file in files.view_of() {
             if file.name.is_empty() || file.url.is_empty() || proton.core.versions.archive_extension(file.name) is .None { continue }
+            if p.added && !file.url.starts_with("https://") { continue }
             assets.push(proton.core.releases.Asset { name: file.name.clone(), url: file.url.clone(), size: file.size })
         }
     }
@@ -157,11 +158,12 @@ pub fn parse(p: proton.core.releases.Provider, text: str) -> Vec<Entry> fails { 
     out
 }
 
-/// One provider for each release list: several providers can share one.
-pub fn feeds() -> Vec<proton.core.releases.Provider> {
+/// One provider for each release list: several of the built-in providers can share one.
+pub fn feeds(all: Vec<proton.core.releases.Provider>) -> Vec<proton.core.releases.Provider> {
     let seen: Vec<str> = []
     let out: Vec<proton.core.releases.Provider> = []
-    for p in proton.core.releases.providers() {
+    for p in all {
+        if p.added { out.push(p.clone()); continue }
         if seen.contains(p.api.url) { continue }
         seen.push(p.api.url.clone())
         out.push(p.clone())
@@ -170,6 +172,7 @@ pub fn feeds() -> Vec<proton.core.releases.Provider> {
 }
 
 fn parse_shared(feed: proton.core.releases.Provider, text: str) -> Vec<Entry> fails { proton.core.archive.Failure } {
+    if feed.added { return parse(feed, text)? }
     let out: Vec<Entry> = []
     for p in proton.core.releases.providers() {
         if p.api.url != feed.api.url { continue }
@@ -248,18 +251,24 @@ pub fn is_newer(tag: str, own: str) -> bool {
 /// How long a release list is used without asking the host again.
 const FRESH_NS: i64 = 900000000000
 
-fn list_path(cache: str, p: proton.core.releases.Provider) -> str { proton.core.paths.join(cache, "${p.id}.json") }
-fn etag_path(cache: str, p: proton.core.releases.Provider) -> str { proton.core.paths.join(cache, "${p.id}.etag") }
+fn list_path(cache: str, p: proton.core.releases.Provider) -> str { proton.core.paths.join(cache, "${list_name(p)}.json") }
+fn etag_path(cache: str, p: proton.core.releases.Provider) -> str { proton.core.paths.join(cache, "${list_name(p)}.etag") }
+
+/// The list of another address must not pass for that of the built-in source.
+fn list_name(p: proton.core.releases.Provider) -> str {
+    if !p.added || p.id.starts_with("custom-") { return p.id.clone() }
+    "${p.id}-${proton.core.archive.sha256_hex(std.bytes.of_str(p.api.url))}"
+}
 
 fn saved(cache: str, feed: proton.core.releases.Provider) -> Option<Vec<Entry>> needs { std.sys.Fs } {
     try { parse_shared(feed, std.sys.Fs.read_text(list_path(cache, feed))?)? }
 }
 
 /// The release lists on this computer, however old, without asking the network.
-pub fn cached(cache: str) -> Vec<Entry> needs { std.sys.Fs } {
+pub fn cached(cache: str, all: Vec<proton.core.releases.Provider>) -> Vec<Entry> needs { std.sys.Fs } {
     let out: Vec<Entry> = []
-    for feed in feeds() {
-        for found in saved(cache, feed) ?? continue { out.push(found.clone()) }
+    for feed in feeds(all) {
+        for found in saved(cache, feed) ?? continue { if all.any({ p => p.id == found.provider && p.added == feed.added }) { out.push(found.clone()) } }
     }
     out
 }
@@ -295,36 +304,6 @@ pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.cor
         }
         let entries = parse_shared(feed, answer.text)?
         keep(cache, feed, answer) ?? ()
-        (entries, "")
-    } catch {
-        e => match old {
-            .Some(entries) => (entries.clone(), e.why)
-            .None => fail failure(e.why)
-        }
-    }
-}
-
-/// Reads a release list for one provider only (used for user catalogs).
-pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool, words: proton.i18n.Words) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
-    let old: Option<Vec<Entry>> = try { .Some(parse(p.clone(), std.sys.Fs.read_text(list_path(cache, p.clone()))?)?) } catch { _ => .None }
-    if !fresh && old is .Some(entries) {
-        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(list_path(cache, p.clone()))? }
-        if stat is .Some(stat) {
-            let age = std.sys.Clock.wall().ns - stat.modified.ns
-            if age >= 0 && age < FRESH_NS { return (entries.clone(), "") }
-        }
-    }
-    let etag = if old is .Some(_) { std.sys.Fs.read_text(etag_path(cache, p.clone())) ?? "" } else { "" }
-    let query = if p.api.kind == .Actions { "per_page=30&status=success&branch=master" } else { "per_page=100&page=1" }
-    try {
-        let answer = ask("${p.api.url}?$query", on_github(p.clone()), net, etag, words)?
-        if answer.same {
-            let entries = old ?? fail failure("the server sent no list")
-            std.sys.Fs.set_times(list_path(cache, p.clone()), .Now, .Now) ?? ()
-            return (entries.clone(), "")
-        }
-        let entries = parse(p.clone(), answer.text)?
-        keep(cache, p.clone(), answer) ?? ()
         (entries, "")
     } catch {
         e => match old {

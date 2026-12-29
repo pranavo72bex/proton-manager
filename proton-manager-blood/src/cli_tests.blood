@@ -1,0 +1,7 @@
+namespace proton.cli
+
+test "the package and the program have the same version" {
+    provide { std.sys.Host } {
+        assert std.sys.Fs.read_text("package.blood")?.contains("version: \"$VERSION\"")
+    }
+}

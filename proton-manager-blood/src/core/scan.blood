@@ -139,21 +139,29 @@ pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data:
 }
 
 /// The name an installed tool gives itself in `compatibilitytool.vdf`, or its folder name.
-pub fn tool_name(folder: str) -> str needs { std.sys.Fs } {
-    let text = read_opt("$folder/compatibilitytool.vdf") ?? ""
-    if !text.is_empty() {
-        for pair in proton.core.vdf.parse(text) {
-            let parts = pair.path.split("/")
-            let i: u64 = 0
-            while i + 1 < parts.len() {
-                if parts[i] == "compat_tools" {
-                    return parts[i + 1].clone()
-                }
-                i += 1
-            }
+/// Fails when the file is there and cannot be read, so that no change is made with a wrong name.
+pub fn read_name(folder: str) -> str needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let text = try { std.sys.Fs.read_text("$folder/compatibilitytool.vdf")? } catch {
+        std.sys.IoError { kind, path } => {
+            if kind != .NotFound && kind != .NotDir { fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
+            ""
+        }
+        std.Malformed { .. } => ""
+    }
+    for pair in proton.core.vdf.parse(text) {
+        let parts = pair.path.split("/")
+        let i: u64 = 0
+        while i + 1 < parts.len() {
+            if parts[i] == "compat_tools" { return parts[i + 1].clone() }
+            i += 1
         }
     }
     proton.core.paths.basename(folder)
+}
+
+/// The same name for showing it.
+pub fn tool_name(folder: str) -> str needs { std.sys.Fs } {
+    read_name(folder) ?? proton.core.paths.basename(folder)
 }
 
 fn lutris_folder(root: str, config: str, key: str, default: str) -> Option<str> {
@@ -283,6 +291,8 @@ pub fn installed_tools(launcher: proton.core.models.Launcher) -> Vec<proton.core
             })
         }
     }
+    // Two folders can have the same name: `uninstall` takes the first.
+    out.sort_by_key(|tool| (proton.core.paths.parent(tool.folder), proton.core.paths.basename(tool.folder)))
     if launcher.kind == .Steam {
         let system = "/usr/share/steam/compatibilitytools.d"
         for entry in list_opt(system) {

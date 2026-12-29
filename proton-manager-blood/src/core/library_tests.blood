@@ -131,3 +131,26 @@ test "a broken library file is named, a missing one is not" {
         assert unread_of(.EpicLinux) == ["/r/installations.jsonl line 2: not valid JSON"]
     }
 }
+
+test "damaged library files give no trap" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        let bottles = proton.core.models.Launcher { id: "bottles", name: "Bottles", kind: .Bottles, root: "/b", packaging: .System }
+        let installed = std.bytes.of_str("{\"Fox\": {\"app_name\": \"Fox\", \"title\": \"Fox\", \"install_path\": \"/g\", \"platform\": \"Windows\"}}")
+        let config = std.bytes.of_str("{\"Fox\": {\"winePrefix\": \"/p\", \"wineVersion\": {\"name\": \"GE\", \"type\": \"proton\"}}}")
+        let bottle = std.bytes.of_str("Name: Mine\nRunner: soda-9\nExternal_Programs:\n  a:\n    name: Fox\n    path: /x/fox.exe\n")
+        std.sys.Fs.make_dir_all("/h/legendaryConfig/legendary")?
+        std.sys.Fs.make_dir_all("/h/GamesConfig")?
+        std.sys.Fs.make_dir_all("/b/bottles/mine")?
+        for _ in 0..proton.core.random.TRIES {
+            std.sys.Fs.write("/h/legendaryConfig/legendary/installed.json", proton.core.random.damaged(mut random, installed.view_of()))?
+            std.sys.Fs.write("/h/GamesConfig/Fox.json", proton.core.random.damaged(mut random, config.view_of()))?
+            let bad = proton.core.random.damaged(mut random, bottle.view_of())
+            std.sys.Fs.write("/b/bottles/mine/bottle.yml", bad.clone())?
+            let problems: Vec<str> = []
+            let _ = heroic_games(heroic_launcher("/h"), "/home/u", mut problems)
+            let _ = bottles_games(bottles, "/home/u", mut problems)
+            assert std.sys.Fs.read("/b/bottles/mine/bottle.yml")? == bad
+        }
+    }
+}

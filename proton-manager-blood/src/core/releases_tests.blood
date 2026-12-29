@@ -1,51 +1,5 @@
 namespace proton.core.releases
 
-const SAMPLE: str = "[{\"tag_name\":\"GE-Proton9-20\",\"prerelease\":false,\"body\":\"fixes\",\"assets\":[{\"name\":\"GE-Proton9-20.sha256sum\",\"browser_download_url\":\"https://example.test/sums\",\"size\":10},{\"name\":\"GE-Proton9-20.tar.gz\",\"browser_download_url\":\"https://example.test/ge.tar.gz\",\"size\":1234,\"digest\":\"sha256:abcdef\"}]},{\"tag_name\":\"GE-Proton9-9\",\"draft\":false,\"assets\":[{\"name\":\"GE-Proton9-9.tar.gz\",\"browser_download_url\":\"https://example.test/old.tar.gz\",\"size\":1000}]},{\"tag_name\":\"draft-release\",\"draft\":true,\"assets\":[{\"name\":\"x.tar.gz\",\"browser_download_url\":\"u\",\"size\":1}]}]"
-
-test "parse picks the archive asset and its digest" {
-    let list = parse(SAMPLE)?
-    assert list.len() == 2
-    assert list[0].tag == "GE-Proton9-20"
-    assert list[0].version == "GE-Proton9-20"
-    assert list[0].url == "https://example.test/ge.tar.gz"
-    assert list[0].sha256 == "abcdef"
-    assert list[0].size == 1234
-    assert list[0].folder == "GE-Proton9-20"
-}
-
-test "draft releases are skipped and sorting is newest first" {
-    let list = parse(SAMPLE)?
-    assert list[1].tag == "GE-Proton9-9"
-    assert proton.core.versions.compare(list[0].version, list[1].version) > 0
-}
-
-test "bad JSON fails cleanly" {
-    let result: Option<Vec<Release>> = try { parse("{not json")? }
-    assert result.is_none()
-}
-
-test "safe folder is always one non-empty path component" (seed: u64, mut random: std.Tape) {
-    let chars = ["a", "Z", "0", ".", "-", "_", "+", "/", "\\", " ", ":"]
-    let raw = ""
-    let n = random.pick(24)
-    let i: u64 = 0
-    while i < n {
-        raw.push(chars[random.pick(chars.len())])
-        i += 1
-    }
-    let f = safe_folder(raw)
-    assert !f.is_empty()
-    assert f != "."
-    assert f != ".."
-    assert !f.contains("/")
-    assert !f.contains("\\")
-    assert !f.contains(" ")
-}
-
-test "api URLs name the repository" {
-    assert latest_api("GloriousEggroll/proton-ge-custom") == "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest"
-}
-
 test "provider lookup finds proton-ge" {
     let .Some(p) = provider("proton-ge") else { assert false }
     assert p.id == "proton-ge"
@@ -217,13 +171,6 @@ test "is_component rejects unsafe names" {
     assert !is_component("a\\b")
     assert is_component("Proton Experimental")
     assert is_component("GE-Proton11-14")
-}
-
-test "same_version ignores architecture suffixes" {
-    assert same_version("GE-Proton11-14", "GE-Proton11-14")
-    assert same_version("GE-Proton11-14-x86_64", "GE-Proton11-14")
-    assert same_version("proton-cachyos-11-x86_64_v3", "proton-cachyos-11")
-    assert !same_version("GE-Proton11-14", "GE-Proton11-15")
 }
 
 test "archive extension detects known extensions" {

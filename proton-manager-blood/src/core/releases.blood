@@ -1,117 +1,5 @@
 namespace proton.core.releases
 
-@derive(std.Json)
-struct WireAsset {
-    name: str
-    browser_download_url: str
-    size: u64 = 0
-    digest: Option<str> = .None
-}
-
-@derive(std.Json)
-struct WireRelease {
-    tag_name: str
-    body: str = ""
-    prerelease: bool = false
-    draft: bool = false
-    assets: Vec<WireAsset> = []
-}
-
-/// One installable compatibility-tool release.
-pub struct Release {
-    pub tag: str
-    pub name: str
-    pub version: str
-    pub url: str
-    pub sha256: str
-    pub size: u64
-    pub notes: str
-    pub prerelease: bool
-    pub folder: str
-}
-
-/// Turn a release tag into a folder name that is one safe path component.
-pub fn safe_folder(name: str) -> str {
-    let out = ""
-    for c in name.chars() {
-        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-            || c == '.' || c == '-' || c == '_' || c == '+'
-        if ok {
-            let one = ""
-            one = std.text.from_utf8([c.to_u8()]) ?? one
-            out.push(one)
-        } else if c == ' ' || c == '/' || c == '\\' {
-            out.push("_")
-        }
-    }
-    let trimmed = out.trim()
-    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
-        "unnamed"
-    } else {
-        out
-    }
-}
-
-/// The version text of a tag, without a leading `v`.
-fn version_of(tag: str) -> str {
-    (tag.strip_prefix("v") ?? tag).clone()
-}
-
-/// Read a GitHub releases JSON array into installable releases, newest first.
-pub fn parse(json: str) -> Vec<Release> fails { std.json.Bad } {
-    let wire = std.json.decode<Vec<WireRelease>>(json)?
-    let out: Vec<Release> = []
-    for item in wire {
-        if item.draft { continue }
-        let chosen_name = ""
-        let chosen_url = ""
-        let chosen_size: u64 = 0
-        let chosen_sha = ""
-        for asset in item.assets.view_of() {
-            match proton.core.versions.archive_extension(asset.name) {
-                .Some(_) => {
-                    chosen_name = asset.name.clone()
-                    chosen_url = asset.browser_download_url.clone()
-                    chosen_size = asset.size
-                    if asset.digest is .Some(d) {
-                        chosen_sha = (d.strip_prefix("sha256:") ?? d).clone()
-                    }
-                    break
-                }
-                .None => {}
-            }
-        }
-        if chosen_name.is_empty() { continue }
-        out.push(Release {
-            tag: item.tag_name.clone()
-            name: item.tag_name.clone()
-            version: version_of(item.tag_name)
-            url: chosen_url
-            sha256: chosen_sha
-            size: chosen_size
-            notes: item.body.clone()
-            prerelease: item.prerelease
-            folder: safe_folder(item.tag_name)
-        })
-    }
-    out.sort_by { a, b => match proton.core.versions.compare(b.version, a.version) {
-        0 => .Equal
-        x if x < 0 => .Less
-        _ => .Greater
-    } }
-    out
-}
-
-/// Build the download URL for a custom release: GitHub's latest-release API endpoint.
-pub fn latest_api(owner_repo: str) -> str {
-    "https://api.github.com/repos/$owner_repo/releases/latest"
-}
-
-/// Build the release-list URL for a project.
-pub fn releases_api(owner_repo: str) -> str {
-    "https://api.github.com/repos/$owner_repo/releases?per_page=30"
-}
-
 // =====================================================================
 // Provider catalog — ported from core/src/lib.rs (Phase 8)
 // =====================================================================
@@ -195,6 +83,8 @@ pub struct Provider {
     pub niche: bool
     pub legacy: bool
     pub tag: Option<str>
+    /// The user's catalog states where the files come from.
+    pub added: bool = false
 }
 
 /// One installable compatibility-tool release, resolved from a provider.
@@ -965,11 +855,6 @@ pub fn is_component(name: str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
 }
 
-/// Compares installed folders with a version, ignoring an architecture tag.
-pub fn same_version(folder: str, name: str) -> bool {
-    proton.core.versions.strip_tags(folder) == proton.core.versions.strip_tags(name)
-}
-
 /// Fills the placeholders of a provider string. Only these four exist.
 pub fn render(template: str, title: str, release_name: str, tag: Option<str>) -> str {
     let version = (release_name.strip_prefix("v") ?? release_name).clone()
@@ -1108,86 +993,4 @@ fn compose_for(arch: Arch, p: Provider, tag: str, body: str, preview: bool, asse
 /// The folder a release installs to.
 pub fn install_folder(p: Provider, release_name: str) -> str {
     render(p.layout.clone(), p.title.clone(), release_name, .None)
-}
-
-/// The quoted texts of a line in one of Steam's files, still escaped.
-pub fn quoted(line: str) -> Vec<str> {
-    let parts: Vec<str> = []
-    let open: Option<u64> = .None
-    let escaped = false
-    let bs: u32 = '\\'
-    let dq: u32 = '"'
-    let i: u64 = 0
-    while i < line.len() {
-        let c = line.byte(i)
-        let ch: u32 = c.to_u32()
-        if escaped {
-            escaped = false
-        } else if ch == bs {
-            escaped = true
-        } else if ch == dq {
-            match open {
-                .Some(start) => {
-                    parts.push(line[start..i].clone())
-                    open = .None
-                }
-                .None => open = .Some(i + 1)
-            }
-        }
-        i += 1
-    }
-    parts
-}
-
-/// Makes a text safe to put between quotes in one of Steam's files.
-pub fn escape_vdf(value: str) -> str {
-    let out = ""
-    let bs: u32 = '\\'
-    let dq: u32 = '"'
-    let i: u64 = 0
-    while i < value.len() {
-        let c = value.byte(i)
-        let ch: u32 = c.to_u32()
-        if ch == dq || ch == bs {
-            out.push("\\")
-        }
-        let one = ""
-        one = std.text.from_utf8([c]) ?? one
-        out.push(one)
-        i += 1
-    }
-    out
-}
-
-/// Reverses [`escape_vdf`].
-pub fn unescape_vdf(value: str) -> str {
-    let out = ""
-    let bs: u32 = '\\'
-    let dq: u32 = '"'
-    let i: u64 = 0
-    while i < value.len() {
-        let c = value.byte(i)
-        let ch: u32 = c.to_u32()
-        if ch == bs {
-            let ni = i + 1
-            if ni < value.len() {
-                let nc = value.byte(ni)
-                let nch: u32 = nc.to_u32()
-                if nch == dq || nch == bs {
-                    let one = ""
-                    one = std.text.from_utf8([nc]) ?? one
-                    out.push(one)
-                    i = ni + 1
-                    continue
-                }
-            }
-            out.push("\\")
-        } else {
-            let one = ""
-            one = std.text.from_utf8([c]) ?? one
-            out.push(one)
-        }
-        i += 1
-    }
-    out
 }

@@ -64,3 +64,71 @@ test "SteamTinkerLaunch becomes a tool that Steam reads" {
         assert proton.core.scan.tool_name(folder) == "Proton-stl"
     }
 }
+
+test "a damaged zip file is read or refused without a trap" (seed: u64, mut random: std.Tape) {
+    let good = bytes(SCRIPT)
+    for _ in 0..proton.core.random.TRIES {
+        let bad = proton.core.random.damaged(mut random, good.view_of())
+        let found = try { items(bad)? } catch { _ => continue }
+        for one in found { let _ = try contents(bad, one) }
+    }
+}
+
+test "an archive that gives a wrong size stops with a reason" {
+    let all = bytes(SCRIPT)
+    for size in [3u64, 3999999999, 4294967295] {
+        let one = items(all)?[0].clone()
+        one.size = size
+        assert (try contents(all, one)) is .Err(_)
+    }
+}
+
+/// Unpacks a file with a random name, and gives what is wrong outside its folder.
+fn named(mut random: std.Tape, base: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = proton.core.random.text(mut random, ["../", "/", "..", ".", "a", "\\", "tools", "\n", "C:"], 7)
+    while name.len() < 7 { name.push("b") }
+    let all = bytes(UNSAFE)
+    for i in 0u64..7 {
+        all[30 + i] = name.byte(i)
+        all[84 + i] = name.byte(i)
+    }
+    for dir in ["$base/t", "$base/deep/tools"] { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.Fs.write("$base/t/a.zip", all)?
+    let done = try { let _ = proton.core.archive.install("$base/t/a.zip", "a.zip", "$base/deep/tools", "x", { _, _ => true }, "steamtinkerlaunch")? }
+    let seen = "${std.sys.Fs.list(base)?.len()} ${std.sys.Fs.list("$base/t")?.len()} ${std.sys.Fs.list("$base/deep")?.len()}"
+    let kept = std.sys.Fs.list("$base/deep/tools")?.len()
+    if seen != "2 1 1" || kept > (if done is .Ok(_) { 1u64 } else { 0 }) {
+        let what = match done { .Ok(_) => "installed", .Err(e) => "refused, ${e.why}" }
+        "$name: $seen, $what, kept ${std.sys.Fs.list("$base/deep/tools")?[0].name}"
+    } else { "" }
+}
+
+test "a random name in an archive writes nothing outside its folder" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    for _ in 0..proton.core.random.TRIES {
+        // Not on the pretend disk: there a backslash also parts folders, which Linux does not do.
+        provide { std.sys.Host } {
+            let dir = std.r#test.TempDir.with_prefix("pm-names")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            assert named(mut random, dir.path())? == ""
+        }
+    }
+}
+
+test "a backslash in a name does not leave the folder" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-slash")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let all = bytes(UNSAFE)
+        let name = "..\\../b"
+        for i in 0u64..7 {
+            all[30 + i] = name.byte(i)
+            all[84 + i] = name.byte(i)
+        }
+        std.sys.Fs.make_dir_all("${dir.path()}/one/two/three")?
+        std.sys.Fs.write("${dir.path()}/a.zip", all)?
+        proton.core.archive.unzip("${dir.path()}/a.zip", "${dir.path()}/one/two/three", { _, _ => true })?
+        assert std.sys.Fs.list("${dir.path()}/one")?.len() == 1
+        assert std.sys.Fs.list("${dir.path()}/one/two/three")?[0].name == "..\\.."
+    }
+}

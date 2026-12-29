@@ -17,7 +17,7 @@ fn scaler_status(s: proton.state.State, e: proton.editor.Editor) -> str {
     }
 }
 
-fn optiscaler_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn optiscaler_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     hint(mut v, "about", proton.i18n.t(s.lang, "optiscaler_hint"))
     let .Some(programs) = e.programs else { hint(mut v, "waiting", proton.i18n.t(s.lang, "waiting")); return }
     if programs.is_empty() { hint(mut v, "none", proton.i18n.t(s.lang, "no_program")); return }
@@ -49,7 +49,7 @@ fn optiscaler_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.Vie
 
 fn store_msg(profile: proton.core.lsfg.Profile) -> proton.msg.Msg { on_editor(.StoreFrames { profile: profile.clone(), choose: false }) }
 
-fn frames_page(e: proton.editor.Editor, lang: proton.i18n.Words, game: str, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn frames_page(e: proton.editor.Editor, lang: proton.i18n.Words, game: str, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let program = match e.program { .Some(path) => proton.core.paths.basename(path), .None => "" }
     let choice = proton.core.lsfg.choice(e.draft)
     let automatic = proton.core.lsfg.matching(e.profiles, program)
@@ -86,7 +86,7 @@ fn frames_page(e: proton.editor.Editor, lang: proton.i18n.Words, game: str, mut 
     }
 }
 
-fn profile_controls(profile: proton.core.lsfg.Profile, lang: proton.i18n.Words, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
+fn profile_controls(profile: proton.core.lsfg.Profile, lang: proton.i18n.Words, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let multipliers: Vec<Chip> = []
     for one in 2..5 {
         let new = profile.clone()

@@ -82,9 +82,29 @@ pub fn show_pending(mut s: State) {
     }
 }
 
+/// True when an edit chooses a version that is being removed right now, or that could not be read.
+fn picks_doomed(s: State, edits: Vec<proton.core.changes.Edit>) -> bool needs { std.sys.Fs } {
+    let doomed: Vec<str> = []
+    if !s.removing.is_empty() { doomed.push(s.removing.clone()) }
+    for edit in s.writing { if edit.change is .Remove { path } { doomed.push(path.clone()) } }
+    for path in doomed {
+        for edit in edits {
+            if edit.change is .Tool { tool: .Some(name), .. } {
+                let names = try { proton.core.changes.names_for(edit.launcher, path)? } catch { _ => return true }
+                if names.contains(name) { return true }
+            }
+        }
+    }
+    false
+}
+
 /// Saves edits, now or once their launcher is closed. `done` is what to say then; with it, the edits can be undone.
 pub fn change_all(mut s: State, edits: Vec<proton.core.changes.Edit>, done: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     if edits.is_empty() { return }
+    if picks_doomed(s, edits) {
+        fail_with(mut s, "save_failed", "this version is being removed")
+        return
+    }
     for edit in edits {
         if edit.change is .Remove { .. } { continue }
         let problems = proton.core.help.config_problems(edit.launcher)
@@ -604,13 +624,17 @@ pub fn receive_editor(mut s: State, report: proton.jobs.Report) needs { std.sys.
         }
         .Chosen { purpose, path } => match purpose {
             .AddFolder => use_folder(mut s, path)
+            .InstallFile => install_files(mut s, [path.clone()])
             .RunProgram { launcher, game } => s.outbox.push(.RunProgram { launcher: launcher.clone(), game: game.clone(), exe: path.clone() })
             .ExportProfiles { profiles } => s.outbox.push(.ExportProfiles { profiles: profiles.clone(), path: path.clone() })
             // The user can look at another game by now.
             .ImportProfiles { launcher, app_id } => if shown(s, launcher.id, app_id) { s.outbox.push(.ImportProfiles { launcher: launcher.clone(), app_id: app_id, path: path.clone() }) }
         }
         // The launcher must have the request before this process ends.
-        .GameStarted => if s.settings.close_after_start { s.quit_ticks = 30 }
+        .GameStarted => {
+            s.game_ticks = GAME_TICKS
+            if s.settings.close_after_start { s.quit_ticks = 30 }
+        }
         .Said { text } => say(mut s, text)
         .Failed { what, why } => fail_with(mut s, what, why)
         _ => receive_scaler(mut s, report)
