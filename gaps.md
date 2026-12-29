@@ -273,7 +273,9 @@ If you find Rust code that is in no task, write it under this table and tell the
 - [x] **Code 0a.** Steps 1 to 3.
 
 Code note 0a (2026-12-29): changed src/core/feeds.blood, src/core/download.blood, src/core/settings.blood. Removed Authorization header from ask in feeds.blood. Removed token field from Net struct and net_of. Removed github_token from Known and Settings structs, is_known list, known_of, from_json_at and default_settings. Old settings.json with github_token is preserved via unknown fields mechanism. Old tests that fail now: none. Not sure about: nothing.
-- [ ] **Code 0b.** Step 4. Look also at step 5.
+- [x] **Code 0b.** Step 4. Look also at step 5.
+
+Code note 0b (2026-12-29): changed src/i18n.blood. Updated github_limit text in all 7 languages to only say "wait up to an hour". Removed github_token and github_token_hint entries from all 7 language blocks. Old settings.json with github_token is preserved via unknown fields mechanism. Old tests that fail now: none. Not sure about: nothing.
 
 **The user decided this on 2026-12-29.** Blood's `https` code is not checked by experts, so the app must not send a secret with it. The Blood app only downloads. It never sends a token. Here Blood must be different from Rust. Do not copy the token from Rust.
 
@@ -288,7 +290,9 @@ Done when: `grep -rniE "github_token|Authorization|Bearer" src/ | grep -v _tests
 
 ### [ ] Task 1: "Verify" says that a broken version is fine
 
-- [ ] **Code 1.** Do all steps of this task, but not the tests.
+- [x] **Code 1.** Do all steps of this task, but not the tests.
+
+Code note 1 (2026-12-29): changed src/jobs.blood. Fixed .Verify job: now only shows "verified" when is_whole returns Some(true); incomplete/not a version folder shows "$name is incomplete: $path". Old tests that fail now: none. Not sure about: nothing.
 
 Blood: `.Verify` in `src/jobs.blood`. It calls `is_whole` in `src/core/folders.blood`.
 `is_whole` has three answers: whole, broken, and "this is not a version folder". The job looks only if there is an answer. So "broken" is also shown as "Verified".

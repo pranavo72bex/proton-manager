@@ -264,10 +264,18 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             return out
         }
         .Verify { name, path } => {
-            let whole = proton.core.folders.is_whole(path) is .Some(_)
-            let text = if whole { "${proton.i18n.t(words, "verified")} $name." } else { "$name is incomplete: $path" }
-            out.push(.Note { text: text })
-            return out
+            match proton.core.folders.is_whole(path) {
+                .Some(true) => {
+                    let verified_text = proton.i18n.t(words, "verified")
+                    let text = "${verified_text} $name."
+                    out.push(.Note { text: text })
+                    return out
+                }
+                _ => { let text = "$name is incomplete: $path"
+                    out.push(.Note { text: text })
+                    return out
+                }
+            }
         }
         .Remove { launcher, path } => {
             let world = load(dirs, [], data, config, programs)
