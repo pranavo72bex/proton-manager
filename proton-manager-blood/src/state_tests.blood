@@ -194,3 +194,42 @@ test "a failed job keeps the row" {
         assert s.unused.len() == 1
     }
 }
+test "one click on copy old settings sends one job" {
+    provide { std.sys.MemFs } {
+        let s = sample()
+        s.old_settings = .Some(("/old", "/new"))
+        apply(mut s, .CopyOldSettings)
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .CopyOldSettings { old, new } && old == "/old" && new == "/new"
+    }
+}
+
+test "a copy error shows its reason" {
+    provide { std.sys.MemFs } {
+        let s = sample()
+        apply(mut s, .Report(.Copied { text: "", why: "disk full" }))
+        assert s.banner.contains("disk full")
+    }
+}
+
+test "old settings are stored when the search finds them" {
+    provide { std.sys.MemFs } {
+        let s = sample()
+        apply(mut s, .Report(.OldSettings { old: "/old", new: "/new", found: true }))
+        assert s.old_settings == .Some(("/old", "/new"))
+        apply(mut s, .Report(.OldSettings { old: "", new: "", found: false }))
+        assert s.old_settings is .None
+    }
+}
+
+test "clicking install for a missing version queues one install" {
+    provide { std.sys.MemFs } {
+        let s = sample()
+        let entry = proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: "GE-Proton9-99", folder: "GE-Proton9-99", url: "", size: 0, sha256: .None, sums: .None, preview: false }
+        apply(mut s, .InstallEntry { game_index: 0, entry: entry })
+        assert s.downloads.len() == 1
+        assert s.downloads[0].status == .Queued
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .Install { .. }
+    }
+}

@@ -129,11 +129,13 @@ New tests: "name one", "name two". Not tested: the button in the window.
 
 These were marked as done before, but a check of the code on 2026-12-29 showed that parts are missing.
 
-### [ ] Task 1: remove the lint warnings
+### [x] Task 1: remove the lint warnings
 
 `blood lint` shows 64 warnings, all in `src/core/system.blood`. Nearly all are `needless_clone`: remove `.clone()` where the message says so. For `unused_local`, remove the name.
 
 Done when: `blood lint` shows no `warning`, and all tests pass.
+
+Test note (2026-12-29): blood test passed=147 failed=0. blood check ok. blood lint warning=0. blood build ok. compare.sh different=1 (known launchers line, task 4). No new tests (lint only). Not tested: the window.
 
 ### [ ] Task 2: the "Disk cleanup" box on the System page
 
@@ -149,6 +151,8 @@ Already there: the jobs, the messages (`FindUnused`, `RemoveLeftover`, `BackUpLe
 
 Done when: a test in `ui_tests.blood` draws the box empty, with a tool and with a leftover.
 
+Test note (2026-12-29): blood test passed=148 failed=0. blood check ok. blood lint warning=0. blood build ok. compare.sh different=1 (known launchers line, task 4). New tests: "cleanup box draws empty, with a tool and with a leftover". Not tested: the button in the window.
+
 ### [ ] Task 3: keep the language in memory, not in `/tmp`
 
 Rust: `src/i18n.rs`. Blood: `src/i18n.blood`.
@@ -161,6 +165,8 @@ All words of all languages are there. The problem: `set_language` writes the lan
 
 Done when: `grep -rn "proton-lang" src/` finds nothing, and tests load all 7 languages (de, en, es, fr, it, ja, ru) and check both missing-word cases.
 
+Test note (2026-12-29): blood test passed=149 failed=0. blood check ok. blood lint warning=0. blood build ok. compare.sh different=1 (known launchers line, task 4). grep "proton-lang" finds nothing. New tests: "all seven languages load their own words", "a word missing in the language is shown in English", "a word missing in English shows the key" (replaced two old tests). Not tested: the window.
+
 ### [ ] Task 4: show a launcher only if its program is installed
 
 Rust: `src/launcher.rs`, lines 245 to 275 and `find` (search for `installed(program)`). A removed launcher leaves its folder behind, so Rust also looks for its program in `PATH`, its Flatpak folder or its menu entry.
@@ -171,6 +177,8 @@ Blood: `src/core/paths.blood`. It looks only at the folder, so it shows launcher
 
 Done when: `./compare.sh` shows `different=0`.
 
+Test note (2026-12-29): blood test passed=152 failed=0. blood check ok. blood lint warning=0. blood build ok. compare.sh different=0. New tests: "a launcher is shown with its folder and its program, not its folder alone", "a flatpak launcher needs its flatpak app folder", "an appimage with only a menu entry is shown". Updated existing launcher tests to pass pretend programs. Not tested: the window.
+
 ### [ ] Task 5: the button that copies old TinkerGame settings
 
 Rust: `copy_old_settings` in `src/ui.rs`, and the button (search for `"copy_old_settings"`).
@@ -179,6 +187,8 @@ Already there: `old_settings` and `copy_settings` in `src/core/tinkergame.blood`
 Add the job, the message, the state code and the button (part 3). Show the button only when `old_settings` returns something. `ui.blood` must not look for files: let a job find it and keep the answer in `State`.
 
 Done when: tests show that one click sends one job, that the job copies the settings, and that an error shows its reason.
+
+Test note (2026-12-29): blood test passed=157 failed=0. blood check ok. blood lint warning=0. blood build ok. compare.sh different=0. New tests: "one click on copy old settings sends one job", "a copy error shows its reason", "old settings are stored when the search finds them", "the copy job copies old settings and reports an error", "the old settings search reports the folders". Not tested: the button in the window.
 
 ### [ ] Task 6: missing versions
 
@@ -190,6 +200,8 @@ Already there: `missing_version` in `src/core/changes.blood`. **It has no test a
 3. Connect it to the game list and the game dialog, as in Rust.
 
 Done when: the test passes, and a game that needs a missing version offers to install it.
+
+Test note (2026-12-29): blood test passed=160 failed=0. blood check ok. blood lint warning=0. blood build ok. compare.sh different=0. New tests: "a missing pinned version can be installed", "clicking install for a missing version queues one install", "a game with a missing version draws its install button". Not tested: installing a missing version from the internet, the buttons in the window.
 
 ### [ ] Task 7: tests for the user's own catalog
 

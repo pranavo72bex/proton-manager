@@ -27,6 +27,11 @@ test "packaging badges come from the install folder" {
     assert packaging_for("/home/u/.local/share/Steam") == .Native
 }
 
+fn stub(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(parent(path.clone()))?
+    std.sys.Fs.write(path, std.bytes.of_str(""))?
+}
+
 test "candidate list covers native, flatpak, snap and additional launchers" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/home/u/.local/share/Steam")?
@@ -40,7 +45,19 @@ test "candidate list covers native, flatpak, snap and additional launchers" {
         std.sys.Fs.make_dir_all("/home/u/.var/app/com.usebottles.bottles/data/bottles")?
         std.sys.Fs.make_dir_all("/home/u/.local/share/winezgui")?
         std.sys.Fs.make_dir_all("/home/u/.config/proton-autogen")?
-        let list = candidates("/home/u")
+        stub("/work/bin/steam")?
+        stub("/snap/bin/steam")?
+        stub("/work/bin/lutris")?
+        stub("/work/bin/heroic")?
+        stub("/work/bin/bottles")?
+        stub("/work/bin/winezgui")?
+        stub("/work/bin/proton-autogen")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/com.valvesoftware.Steam")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/net.lutris.Lutris")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/com.heroicgameslauncher.hgl")?
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/com.usebottles.bottles")?
+        let programs = Programs { commands: ["/work/bin"], flatpaks: ["/var/lib/flatpak/app", "/home/u/.local/share/flatpak/app"] }
+        let list = candidates("/home/u", programs)
         assert list.len() == 11
         let flatpak: u64 = 0
         let snap: u64 = 0
@@ -50,6 +67,44 @@ test "candidate list covers native, flatpak, snap and additional launchers" {
         }
         assert flatpak == 4
         assert snap == 1
+    }
+}
+
+test "a launcher is shown with its folder and its program, not its folder alone" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/.local/share/Steam")?
+        assert candidates("/home/u", Programs {}).len() == 0
+        stub("/work/bin/steam")?
+        let programs = Programs { commands: ["/work/bin"] }
+        let list = candidates("/home/u", programs)
+        assert list.len() == 1
+        assert list[0].id == "steam"
+    }
+}
+
+test "a flatpak launcher needs its flatpak app folder" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/.var/app/com.valvesoftware.Steam/data/Steam")?
+        assert candidates("/home/u", Programs {}).len() == 0
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/com.valvesoftware.Steam")?
+        let programs = Programs { flatpaks: ["/var/lib/flatpak/app", "/home/u/.local/share/flatpak/app"] }
+        let list = candidates("/home/u", programs)
+        assert list.len() == 1
+        assert list[0].id == "steam-flatpak"
+    }
+}
+
+test "an appimage with only a menu entry is shown" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/work/bin")
+        std.sys.Env.Test.set("XDG_DATA_DIRS", "")
+        std.sys.Fs.make_dir_all("/home/u/.local/share/lutris")?
+        stub("/home/u/.local/share/applications/lutris.desktop")?
+        let programs = environment("/home/u/.local/share")
+        assert programs.menus.contains("lutris")
+        let list = candidates("/home/u", programs)
+        assert list.len() == 1
+        assert list[0].id == "lutris"
     }
 }
 

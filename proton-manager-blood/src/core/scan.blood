@@ -43,10 +43,10 @@ pub fn custom_launcher(folder: str) -> proton.core.models.Launcher needs { std.s
 }
 
 /// Launchers that exist on disk, de-duplicated by kind and canonical root.
-pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data: str = "", config: str = "") -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Launcher> = []
     let seen: Vec<(proton.core.models.LauncherKind, str)> = []
-    for candidate in proton.core.paths.candidates_xdg(home, if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }) {
+    for candidate in proton.core.paths.candidates_xdg(home, if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }, programs) {
         let canon = proton.core.paths.canonicalize(candidate.root.clone())
         let duplicate = false
         for old in seen.view_of() {

@@ -84,12 +84,18 @@ test "heroic and bottles tool folders are scanned" {
 }
 
 test "lutris, heroic and bottles folders join the detected list" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/work/bin")
         std.sys.Fs.make_dir_all("/home/u/.local/share/lutris")?
         std.sys.Fs.make_dir_all("/home/u/.config/heroic")?
         std.sys.Fs.make_dir_all("/home/u/.local/share/bottles")?
         std.sys.Fs.make_dir_all("/home/u/.var/app/net.lutris.Lutris/data/lutris")?
-        let found = proton.core.scan.detect_launchers("/home/u", [])
+        std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/net.lutris.Lutris")?
+        std.sys.Fs.make_dir_all("/work/bin")?
+        std.sys.Fs.write("/work/bin/lutris", std.bytes.of_str(""))?
+        std.sys.Fs.write("/work/bin/heroic", std.bytes.of_str(""))?
+        std.sys.Fs.write("/work/bin/bottles", std.bytes.of_str(""))?
+        let found = proton.core.scan.detect_launchers("/home/u", [], "", "", proton.core.paths.Programs { commands: ["/work/bin"], flatpaks: ["/var/lib/flatpak/app", "/home/u/.local/share/flatpak/app"] })
         assert found.len() == 4
         assert found[0].kind == .Lutris
         assert found[0].root == "/home/u/.local/share/lutris"

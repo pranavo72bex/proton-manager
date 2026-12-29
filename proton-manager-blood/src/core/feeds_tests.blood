@@ -16,7 +16,7 @@ fn load(move route: http.StubRoute, have: bool) -> (u64, str, str) fails { std.s
             std.sys.Fs.make_dir_all("/c")?
             if have { std.sys.Fs.write("/c/proton-ge.json", std.bytes.of_str(LIST))? }
             let none: Vec<Entry> = []
-            let (entries, why) = try { releases(ge(), "/c", proton.core.download.Net {}, true)? } catch { e => (none, "failed: ${e.why}") }
+            let (entries, why) = try { releases(ge(), "/c", proton.core.download.Net {}, true, proton.i18n.load(.None))? } catch { e => (none, "failed: ${e.why}") }
             (entries.len(), why, std.sys.Fs.read_text("/c/proton-ge.etag") ?? "")
         }
     }

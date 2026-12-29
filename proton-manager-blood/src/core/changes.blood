@@ -328,7 +328,7 @@ pub fn missing_version(launcher: proton.core.models.Launcher, installed: Vec<str
     for b in std.bytes.of_str(minor) { if b < '0' || b > '9' { return .None } }
     // Already installed.
     for folder in installed {
-        if proton.core.paths.basename(folder) == tool { return .None }
+        if proton.core.versions.same_version(proton.core.paths.basename(folder), tool.clone()) { return .None }
     }
     // System tools from the distribution count as installed.
     let system_dir = "/usr/share/steam/compatibilitytools.d"

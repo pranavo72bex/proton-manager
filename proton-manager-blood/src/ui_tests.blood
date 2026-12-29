@@ -108,6 +108,29 @@ test "populated state draws launcher badge, game, tool, download and diagnostic"
     }
 }
 
+test "cleanup box draws empty, with a tool and with a leftover" {
+    provide { std.sys.MemFs } {
+        let s = sample_state()
+        s.view = .System
+        let _ = frame(s.clone())
+        let s = sample_state()
+        s.view = .System
+        s.searched = true
+        let _ = frame(s.clone())
+        let s = sample_state()
+        s.view = .System
+        s.searched = true
+        s.unused.push(proton.jobs.Unused { path: "/tools/old", name: "GE-Proton9-1", size: 5000, is_build: true })
+        let _ = frame(s.clone())
+        let s = sample_state()
+        s.view = .System
+        s.searched = true
+        s.confirming = "/prefix/100"
+        s.unused.push(proton.jobs.Unused { path: "/prefix/100", name: "100", size: 7000, is_build: false })
+        let _ = frame(s)
+    }
+}
+
 test "modal adds extra drawn nodes over the base window" {
     provide { std.sys.MemFs } {
         let w1: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
@@ -123,5 +146,13 @@ test "modal adds extra drawn nodes over the base window" {
         s2.modal = .AddTarget
         let _ = ui.Scene.step_outline_with(mut w2, s2, mut shell2, text2, draw)
         assert ui.Scene.node_count(w2) > base_nodes
+    }
+}
+
+test "a game with a missing version draws its install button" {
+    provide { std.sys.MemFs } {
+        let s = sample_state()
+        s.games[0].runner = .Some("GE-Proton9-99")
+        let _ = frame(s)
     }
 }

@@ -1,17 +1,27 @@
 namespace proton.i18n
 
-test "language switching changes words" {
-    provide { std.sys.MemFs } {
-        proton.i18n.set_language(.None)
-        assert proton.i18n.t("sidebar_settings") == "Settings"
-        proton.i18n.set_language(.Some("de"))
-        assert proton.i18n.t("sidebar_settings") == "Einstellungen"
-    }
+test "all seven languages load their own words" {
+    assert t(load(.None), "sidebar_settings") == "Settings"
+    assert t(load(.Some("en")), "sidebar_settings") == "Settings"
+    assert t(load(.Some("de")), "sidebar_settings") == "Einstellungen"
+    assert t(load(.Some("es")), "sidebar_settings") == "Ajustes"
+    assert t(load(.Some("fr")), "sidebar_settings") == "Paramètres"
+    assert t(load(.Some("it")), "sidebar_settings") == "Impostazioni"
+    assert t(load(.Some("ja")), "sidebar_settings") == "設定"
+    assert t(load(.Some("ru")), "sidebar_settings") == "Настройки"
 }
 
-test "missing key returns the key" {
-    provide { std.sys.MemFs } {
-        proton.i18n.set_language(.None)
-        assert proton.i18n.t("nonexistent_key_xyz") == "nonexistent_key_xyz"
-    }
+test "a word missing in the language is shown in English" {
+    let local: Map<str, str> = Map.new()
+    let english: Map<str, str> = Map.new()
+    english.insert("hello", "Hello")
+    let words = Words { local: local, english: english }
+    assert t(words, "hello") == "Hello"
+}
+
+test "a word missing in English shows the key" {
+    let local: Map<str, str> = Map.new()
+    let english: Map<str, str> = Map.new()
+    let words = Words { local: local, english: english }
+    assert t(words, "nonexistent_key_xyz") == "nonexistent_key_xyz"
 }

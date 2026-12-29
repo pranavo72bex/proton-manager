@@ -183,7 +183,7 @@ struct Answer { text: str, etag: str, same: bool }
 /// No list or checksum file is near this size; a larger answer is not one.
 const MAX_ANSWER: u64 = 33554432
 
-fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str) -> Answer needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
+fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str, words: proton.i18n.Words) -> Answer needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let request = try {
         let request = proton.core.download.request(url, net)?.with_header("Accept", "application/vnd.github.v3+json")?
         if github && !net.token.is_empty() { request = request.with_header("Authorization", "Bearer ${net.token}")? }
@@ -197,7 +197,7 @@ fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str) -> Answ
     let (status, headers, body) = http.OpenedResponse.into_parts(move opened)
     defer http.Client.close_body_quiet(move body)
     if status == 304 { return Answer { text: "", etag: "", same: true } }
-    if github && (status == 403 || status == 429) { fail failure(proton.i18n.t("github_limit")) }
+    if github && (status == 403 || status == 429) { fail failure(proton.i18n.t(words, "github_limit")) }
     if status != 200 { fail failure("the server answered with status $status") }
     let bytes: Vec<u8> = []
     loop {
@@ -214,7 +214,7 @@ fn on_github(p: proton.core.releases.Provider) -> bool { p.api.kind == .GitHub |
 
 /// The text of a small file, such as a checksum list.
 pub fn small_file(url: str, net: proton.core.download.Net) -> str needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
-    ask(url, false, net, "")?.text
+    ask(url, false, net, "", proton.i18n.load(.None))?.text
 }
 
 /// How long a release list is used without asking the host again.
@@ -246,7 +246,7 @@ fn keep(cache: str, feed: proton.core.releases.Provider, answer: Answer) needs {
 
 /// Reads a release list, for every provider that shares it. When a new list cannot be
 /// loaded, the saved one comes with the reason; a reason without a list is a failure.
-pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
+pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool, words: proton.i18n.Words) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
     let old = saved(cache, feed)
     if !fresh && old is .Some(entries) {
         let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(list_path(cache, feed))? }
@@ -258,7 +258,7 @@ pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.cor
     let etag = if old is .Some(_) { std.sys.Fs.read_text(etag_path(cache, feed)) ?? "" } else { "" }
     let query = if feed.api.kind == .Actions { "per_page=30&status=success&branch=master" } else { "per_page=100&page=1" }
     try {
-        let answer = ask("${feed.api.url}?$query", on_github(feed), net, etag)?
+        let answer = ask("${feed.api.url}?$query", on_github(feed), net, etag, words)?
         if answer.same {
             let entries = old ?? fail failure("the server sent no list")
             // The saved list counts as new again.
@@ -277,7 +277,7 @@ pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.cor
 }
 
 /// Reads a release list for one provider only (used for user catalogs).
-pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
+pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool, words: proton.i18n.Words) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
     let old: Option<Vec<Entry>> = try { .Some(parse(p.clone(), std.sys.Fs.read_text(list_path(cache, p.clone()))?)?) } catch { _ => .None }
     if !fresh && old is .Some(entries) {
         let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(list_path(cache, p.clone()))? }
@@ -289,7 +289,7 @@ pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton
     let etag = if old is .Some(_) { std.sys.Fs.read_text(etag_path(cache, p.clone())) ?? "" } else { "" }
     let query = if p.api.kind == .Actions { "per_page=30&status=success&branch=master" } else { "per_page=100&page=1" }
     try {
-        let answer = ask("${p.api.url}?$query", on_github(p.clone()), net, etag)?
+        let answer = ask("${p.api.url}?$query", on_github(p.clone()), net, etag, words)?
         if answer.same {
             let entries = old ?? fail failure("the server sent no list")
             std.sys.Fs.set_times(list_path(cache, p.clone()), .Now, .Now) ?? ()
@@ -307,7 +307,7 @@ pub fn releases_single(p: proton.core.releases.Provider, cache: str, net: proton
 }
 
 /// One release by its tag, for those too old for the release list.
-pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.download.Net) -> Entry needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
+pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.download.Net, words: proton.i18n.Words) -> Entry needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let plain = proton.core.paths.is_component(tag)
     for b in std.bytes.of_str(tag) {
         let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
@@ -319,7 +319,7 @@ pub fn by_tag(p: proton.core.releases.Provider, tag: str, net: proton.core.downl
         .GitLab => "${p.api.url}/$tag"
         .Actions => fail failure("no version $tag")
     }
-    let answer = try { ask(url, on_github(p), net, "")? } catch { e => fail failure("no version $tag (${e.why})") }
+    let answer = try { ask(url, on_github(p), net, "", words)? } catch { e => fail failure("no version $tag (${e.why})") }
     let found = parse(p, "[${answer.text}]")?
     if found.is_empty() { fail failure("$tag has no archive for this computer") }
     found[0].clone()

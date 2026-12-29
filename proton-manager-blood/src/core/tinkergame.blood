@@ -53,9 +53,8 @@ pub fn prepare(provider: str, folder: str) needs { std.sys.Fs } fails { proton.c
     std.sys.Fs.rename(fresh, program)?
 }
 
-/// The settings folders of SteamTinkerLaunch and TinkerGame, when there is something to copy.
-pub fn old_settings() -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
-    let config = proton.core.paths.xdg("XDG_CONFIG_HOME", std.sys.Env.var("HOME") ?? "", ".config")
+/// The settings folders of SteamTinkerLaunch and TinkerGame under one config folder, when there is something to copy.
+pub fn old_settings_in(config: str) -> Option<(str, str)> needs { std.sys.Fs } {
     let old = proton.core.paths.join(config, "steamtinkerlaunch")
     let new = proton.core.paths.join(config, "tinkergame")
     if is_kind(proton.core.paths.join(old.clone(), "global.conf"), .File) {
@@ -63,6 +62,12 @@ pub fn old_settings() -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
     } else {
         .None
     }
+}
+
+/// The settings folders of SteamTinkerLaunch and TinkerGame, when there is something to copy.
+pub fn old_settings() -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
+    let config = proton.core.paths.xdg("XDG_CONFIG_HOME", std.sys.Env.var("HOME") ?? "", ".config")
+    old_settings_in(config)
 }
 
 /// Copies the settings of SteamTinkerLaunch over those of TinkerGame. The old folder stays as

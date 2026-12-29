@@ -1,47 +1,27 @@
 namespace proton.i18n
 
-/// Stores the chosen language code in a temp file so that `t` can read it.
-pub fn set_language(choice: Option<str>) needs { std.sys.Fs } {
-    let _ = try { std.sys.Fs.make_dir_all("/tmp")? } catch {
-        std.sys.IoError { .. } => {}
+/// The words of one language and the English words kept as a fallback.
+pub struct Words {
+    pub local: Map<str, str>
+    pub english: Map<str, str>
+}
+
+pub fn load(choice: Option<str>) -> Words {
+    let code = match choice {
+        .Some(c) => c.clone()
+        .None => "en"
     }
-    match choice {
-        .Some(c) => {
-            let _ = try { std.sys.Fs.write("/tmp/proton-lang.txt", std.bytes.of_str(c.clone()))? } catch {
-                std.sys.IoError { .. } => {}
-            }
-        }
-        .None => {
-            let _ = try { std.sys.Fs.remove("/tmp/proton-lang.txt")? } catch {
-                std.sys.IoError { .. } => {}
-            }
-        }
-    }
+    Words { local: catalog(code.clone()), english: catalog("en") }
 }
 
 /// Translation function. Returns the translated string for the given key,
-/// or the key itself if no translation is found.
-pub fn t(key: str) -> str needs { std.sys.Fs } {
-    let lang = try { std.sys.Fs.read_text("/tmp/proton-lang.txt")? } catch {
-        std.sys.IoError { .. } => ""
-        std.Malformed { .. } => ""
-    }
-    let code = if lang.is_empty() { "en" } else { lang.clone() }
-    let translations = catalog(code.clone())
-    let got = translations.lookup(key)
-    match got {
+/// or the English word, or the key itself when no translation is found.
+pub fn t(words: Words, key: str) -> str {
+    match words.local.lookup(key) {
         .Some(v) => v.clone()
-        .None => {
-            if code != "en" {
-                let english = catalog("en")
-                let got2 = english.lookup(key)
-                match got2 {
-                    .Some(v) => v.clone()
-                    .None => key.clone()
-                }
-            } else {
-                key.clone()
-            }
+        .None => match words.english.lookup(key) {
+            .Some(v) => v.clone()
+            .None => key.clone()
         }
     }
 }

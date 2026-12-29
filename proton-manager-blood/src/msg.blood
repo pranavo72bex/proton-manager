@@ -32,4 +32,6 @@ pub enum Msg {
     FindUnused
     BackUpLeftover { path: str }
     RemoveCleanupTool { path: str }
+    CopyOldSettings
+    InstallEntry { game_index: u64, entry: proton.core.feeds.Entry }
 }

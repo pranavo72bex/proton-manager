@@ -8,6 +8,10 @@ fn acf(id: str, name: str, dir: str) -> str {
     "\"AppState\"\n{\n\t\"appid\"\t\t\"$id\"\n\t\"name\"\t\t\"$name\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"$dir\"\n}\n"
 }
 
+fn fake_programs() -> proton.core.paths.Programs {
+    proton.core.paths.Programs { commands: ["/work/bin"], flatpaks: ["/var/lib/flatpak/app", "/home/u/.local/share/flatpak/app"] }
+}
+
 fn setup_steam() -> () needs { std.sys.Fs } fails { std.sys.IoError } {
     let root = "/home/u/.local/share/Steam"
     std.sys.Fs.make_dir_all("$root/steamapps/common/Dota 2 beta")?
@@ -15,6 +19,9 @@ fn setup_steam() -> () needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
     std.sys.Fs.make_dir_all("/games/steam/steamapps/common/Portal")?
     std.sys.Fs.make_dir_all("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps")?
+    std.sys.Fs.make_dir_all("/home/u/.local/share/flatpak/app/com.valvesoftware.Steam")?
+    std.sys.Fs.make_dir_all("/work/bin")?
+    std.sys.Fs.write("/work/bin/steam", std.bytes.of_str(""))?
     std.sys.Fs.write("$root/steamapps/libraryfolders.vdf", std.bytes.of_str(LIB))?
     std.sys.Fs.write("$root/config/config.vdf", std.bytes.of_str(CFG))?
     std.sys.Fs.write("$root/steamapps/appmanifest_570.acf", std.bytes.of_str(acf("570", "Dota 2", "Dota 2 beta")))?
@@ -23,9 +30,10 @@ fn setup_steam() -> () needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "detect finds steam and flatpak steam and ignores missing folders" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/work/bin")
         setup_steam()?
-        let found = detect_launchers("/home/u", [])
+        let found = detect_launchers("/home/u", [], "", "", fake_programs())
         assert found.len() == 2
         assert found[0].kind == .Steam
         assert found[1].packaging == .Flatpak
@@ -33,9 +41,10 @@ test "detect finds steam and flatpak steam and ignores missing folders" {
 }
 
 test "steam reads both libraries and per-game tools" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/work/bin")
         setup_steam()?
-        let found = detect_launchers("/home/u", [])
+        let found = detect_launchers("/home/u", [], "", "", fake_programs())
         let games = steam_games(found[0])
         assert games.len() == 2
         assert games[0].name == "Dota 2"
@@ -48,10 +57,11 @@ test "steam reads both libraries and per-game tools" {
 }
 
 test "installed tools use their internal name and skip broken links" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/work/bin")
         setup_steam()?
         std.sys.Fs.symlink("/does/not/exist", "/home/u/.local/share/Steam/compatibilitytools.d/broken")?
-        let found = detect_launchers("/home/u", [])
+        let found = detect_launchers("/home/u", [], "", "", fake_programs())
         let tools = installed_tools(found[0])
         assert tools.len() == 1
         assert tools[0].name == "GE-Proton9-20"
@@ -60,7 +70,7 @@ test "installed tools use their internal name and skip broken links" {
 }
 
 test "custom targets join the detected list and dedupe" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Fs.make_dir_all("/opt/my-games")?
         let custom = proton.core.models.Launcher {
             id: "custom-1"
@@ -69,10 +79,10 @@ test "custom targets join the detected list and dedupe" {
             root: "/opt/my-games"
             packaging: .System
         }
-        let found = detect_launchers("/home/u", [custom])
+        let found = detect_launchers("/home/u", [custom], "", "", fake_programs())
         assert found.len() == 1
         assert found[0].id == "custom-1"
-        let again = detect_launchers("/home/u", [found[0].clone(), found[0].clone()])
+        let again = detect_launchers("/home/u", [found[0].clone(), found[0].clone()], "", "", fake_programs())
         assert again.len() == 1
     }
 }

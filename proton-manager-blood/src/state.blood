@@ -84,6 +84,10 @@ pub struct State {
     pub searched: bool = false
     /// The path whose delete button was clicked once. The second click acts.
     pub confirming: str = ""
+    /// The words of the chosen language, loaded once.
+    pub lang: proton.i18n.Words = proton.i18n.load(.None)
+    /// The SteamTinkerLaunch and TinkerGame settings folders, when there is something to copy.
+    pub old_settings: Option<(str, str)> = .None
 }
 
 pub fn initial() -> State {
@@ -220,12 +224,18 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
         .Note { text } => { s.banner = text.clone() }
         .Tidied { text, why } => {
             s.tidying = false
-            s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t("cleanup_failed")}: $why" }
+            s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t(s.lang, "cleanup_failed")}: $why" }
         }
         .Unused { items } => {
             s.unused = items.clone()
             s.searched = true
             s.tidying = false
+        }
+        .OldSettings { old, new, found } => {
+            s.old_settings = if found { .Some((old.clone(), new.clone())) } else { .None }
+        }
+        .Copied { text, why } => {
+            s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t(s.lang, "copy_failed")}: $why" }
         }
     }
 }
@@ -331,14 +341,14 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             let name = s.target_name.trim().clone()
             let path = s.target_path.trim().clone()
             if name.is_empty() || path.is_empty() {
-                s.error = proton.i18n.t("target_needs_name")
+                s.error = proton.i18n.t(s.lang, "target_needs_name")
             } else {
                 // The same id as the one that reading the settings gives this folder.
                 let root = proton.core.paths.normalize(path)
                 let launcher = proton.core.models.Launcher { id: "folder:$root", name: name.clone(), kind: .Custom, root: root.clone(), packaging: proton.core.paths.packaging_for(path) }
                 s.outbox.push(.AddFolder { folder: launcher.root.clone() })
                 s.launchers.push(launcher)
-                s.banner = "${proton.i18n.t("added_target")} $name."
+                s.banner = "${proton.i18n.t(s.lang, "added_target")} $name."
                 s.target_name = ""
                 s.target_path = ""
                 s.modal = .None
@@ -366,13 +376,13 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             } else if !names.is_empty() {
                 next = .Some(names[0].clone())
             } else {
-                s.banner = proton.i18n.t("no_installed_runner")
+                s.banner = proton.i18n.t(s.lang, "no_installed_runner")
                 return
             }
             s.games[game_index].runner = next.clone()
             match next {
-                .Some(name) => s.banner = "${proton.i18n.t("assigned")} $name."
-                .None => s.banner = proton.i18n.t("default_runner")
+                .Some(name) => s.banner = "${proton.i18n.t(s.lang, "assigned")} $name."
+                .None => s.banner = proton.i18n.t(s.lang, "default_runner")
             }
             edit(mut s, game_index, [.Tool { app_id: s.games[game_index].app_id, tool: next }])
         }
@@ -381,7 +391,7 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             let app_id = s.games[idx].app_id
             s.games[idx].runner = new_runner.clone()
             s.games[idx].launch_options = new_launch_options.clone()
-            s.banner = proton.i18n.t("game_updated")
+            s.banner = proton.i18n.t(s.lang, "game_updated")
             edit(mut s, idx, [.Tool { app_id: app_id, tool: new_runner.clone() }, .LaunchOptions { app_id: app_id, value: new_launch_options.clone() }])
         }
         .OpenGame(idx) => {
@@ -427,16 +437,54 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             if !confirmed(mut s, path) { return }
             start_tidy(mut s, .BackUpLeftover { root: launcher.root.clone(), path: path.clone() })
         }
+        .CopyOldSettings => {
+            if s.old_settings is .Some((old, new)) {
+                s.outbox.push(.CopyOldSettings { old: old.clone(), new: new.clone() })
+            }
+        }
+        .InstallEntry { game_index, entry } => {
+            if game_index >= s.games.len() { return }
+            let launcher = launcher_of(s, s.games[game_index].launcher_id.clone()) ?? return
+            let runner_id = "release:${entry.provider}:${entry.folder}"
+            for item in s.downloads.view_of() {
+                if item.runner_id == runner_id && proton.core.models.download_active(item.status) {
+                    s.modal = .DownloadDrawer
+                    return
+                }
+            }
+            let known = false
+            for e in s.releases.view_of() {
+                if e.provider == entry.provider && e.folder == entry.folder { known = true }
+            }
+            if !known { s.releases.push(entry.clone()) }
+            let file_name = if entry.url.is_empty() { entry.folder.clone() } else { proton.core.paths.basename(entry.url.split("?")[0]) }
+            s.downloads.push(proton.core.models.DownloadItem {
+                id: "dl-${s.downloads.len()}"
+                runner_id: runner_id
+                url: entry.url.clone()
+                file_name: file_name
+                sha256: entry.sha256.clone() ?? ""
+                received: 0
+                total: entry.size
+                status: .Queued
+                error: ""
+                checksum_ok: false
+                launcher_id: launcher.id.clone()
+            })
+            queue(mut s, s.downloads.len() - 1)
+            s.modal = .DownloadDrawer
+            s.banner = "${proton.i18n.t(s.lang, "queued_download")} ${entry.name}."
+        }
         .RemoveCleanupTool { path } => {
             let t = target(s) ?? return
             let launcher = launcher_of(s, t.id.clone()) ?? return
             s.outbox.push(.Remove { launcher: launcher, path: path.clone() })
-            s.banner = "${proton.i18n.t("removed")} ${proton.core.paths.basename(path)}."
+            s.banner = "${proton.i18n.t(s.lang, "removed")} ${proton.core.paths.basename(path)}."
         }
         .InstallTool(idx) => {
             if idx >= s.tools.len() { return }
             if s.tools[idx].installed {
-                s.banner = proton.i18n.t("already_installed")
+                s.banner = proton.i18n.t(s.lang, "already_installed")
                 return
             }
             let existing = false
@@ -466,14 +514,14 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             })
             queue(mut s, s.downloads.len() - 1)
             s.modal = .DownloadDrawer
-            s.banner = "${proton.i18n.t("queued_download")} ${tool.name}."
+            s.banner = "${proton.i18n.t(s.lang, "queued_download")} ${tool.name}."
         }
         .RemoveTool(idx) => {
             if idx < s.tools.len() && s.tools[idx].installed {
                 let tool = s.tools[idx].clone()
                 let launcher = launcher_of(s, tool.launcher_id) ?? return
                 s.outbox.push(.Remove { launcher: launcher, path: tool.folder.clone() })
-                s.banner = "${proton.i18n.t("removed")} ${tool.name}."
+                s.banner = "${proton.i18n.t(s.lang, "removed")} ${tool.name}."
             }
         }
         .VerifyTool(idx) => {
@@ -485,7 +533,7 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             if idx < s.downloads.len() {
                 if proton.core.models.download_active(s.downloads[idx].status) {
                     s.downloads[idx].status = .Cancelled
-                    s.banner = proton.i18n.t("download_cancelled")
+                    s.banner = proton.i18n.t(s.lang, "download_cancelled")
                 }
             }
         }
@@ -499,7 +547,7 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
                     s.downloads[idx].status = .Queued
                     s.downloads[idx].error = ""
                     s.downloads[idx].received = 0
-                    s.banner = proton.i18n.t("retrying_download")
+                    s.banner = proton.i18n.t(s.lang, "retrying_download")
                     queue(mut s, idx)
                 }
             }
@@ -508,7 +556,7 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
         .DismissBanner => { s.banner = "" }
         .Refresh => {
             s.outbox.push(.Load)
-            s.banner = proton.i18n.t("refreshed")
+            s.banner = proton.i18n.t(s.lang, "refreshed")
         }
         .Report(report) => { receive(mut s, move report) }
         // The window loop reads the progress of its tasks on each tick.

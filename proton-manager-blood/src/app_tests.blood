@@ -5,7 +5,10 @@ fn acf(id: str, name: str, dir: str) -> str {
 }
 
 test "bootstrap builds state from a steam folder in memory" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("PATH", "/work/bin")
+        std.sys.Fs.make_dir_all("/work/bin")?
+        std.sys.Fs.write("/work/bin/steam", std.bytes.of_str(""))?
         let root = "/home/u/.local/share/Steam"
         std.sys.Fs.make_dir_all("$root/steamapps/common/Portal")?
         std.sys.Fs.make_dir_all("$root/config")?

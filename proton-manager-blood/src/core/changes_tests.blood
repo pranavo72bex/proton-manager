@@ -103,3 +103,24 @@ test "sets the tool of a game in the other launchers" {
 fn tool_edit(launcher: proton.core.models.Launcher, app_id: u64, tool: str) -> Edit {
     edit(launcher, .Tool { app_id: app_id, tool: .Some(tool.clone()) })
 }
+
+test "a missing pinned version can be installed" {
+    provide { std.sys.MemFs } {
+        let steam = launcher(.Steam, "steam", "/home/u/.local/share/Steam")
+        let installed: Vec<str> = []
+        match missing_version(steam.clone(), installed.clone(), "GE-Proton9-20") {
+            .Some(entry) => {
+                assert entry.provider == "proton-ge"
+                assert entry.name == "GE-Proton9-20"
+                assert entry.folder == "GE-Proton9-20"
+            }
+            .None => assert false
+        }
+        for other in ["proton_9", "GE-Proton9", "GE-Proton9-20/../..", "GE-Proton-1"] {
+            assert missing_version(steam.clone(), installed.clone(), other) is .None
+        }
+        let tools_dir = "/home/u/.local/share/Steam/compatibilitytools.d/GE-Proton9-20"
+        installed.push(tools_dir)
+        assert missing_version(steam, installed, "GE-Proton9-20") is .None
+    }
+}

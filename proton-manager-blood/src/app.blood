@@ -1,12 +1,14 @@
 namespace proton.app
 
 /// The first state, from what is on this computer. Releases are asked for by the window loop.
-pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> proton.state.State needs { std.sys.Fs } {
+pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> proton.state.State needs { std.sys.Fs, std.sys.Env } {
     let s = proton.state.initial()
     let (loaded, problem) = proton.jobs.settings(dirs)
     s.settings = loaded
-    proton.i18n.set_language(s.settings.language.clone())
-    let world = proton.jobs.load(dirs, customs, data, config)
+    s.lang = proton.i18n.load(s.settings.language.clone())
+    let data_root = if data.is_empty() { proton.core.paths.join(dirs.home.clone(), ".local/share") } else { data.clone() }
+    let programs = proton.core.paths.environment(data_root)
+    let world = proton.jobs.load(dirs, customs, data, config, programs)
     s.launchers = world.launchers.clone()
     s.games = world.games.clone()
     s.tools = world.tools.clone()
@@ -15,17 +17,20 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
     if !problem.is_empty() {
         s.banner = problem
     } else if s.launchers.is_empty() {
-        s.banner = "${proton.i18n.t("no_launcher")} ${proton.i18n.t("add_target")}."
+        s.banner = "${proton.i18n.t(s.lang, "no_launcher")} ${proton.i18n.t(s.lang, "add_target")}."
     } else {
-        s.banner = "${proton.i18n.t("detected")} ${s.launchers.len()} ${proton.i18n.t("launcher_folders")}."
+        s.banner = "${proton.i18n.t(s.lang, "detected")} ${s.launchers.len()} ${proton.i18n.t(s.lang, "launcher_folders")}."
     }
     if proton.state.target(s) is .Some(launcher) { s.outbox.push(.Releases { launcher: launcher.clone() }) }
+    s.outbox.push(.FindOldSettings)
     s
 }
 
 /// Runs the window. Local changes run on one task, downloads and release lists on two more.
-pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     let state = bootstrap(dirs, [], data, config)
+    let data_root = if data.is_empty() { proton.core.paths.join(dirs.home.clone(), ".local/share") } else { data.clone() }
+    let programs = proton.core.paths.environment(data_root)
     let files: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let net: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let reports: std.sync.Channel<proton.jobs.Report> = std.sync.Channel.unbounded()
@@ -33,7 +38,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     let second = proton.core.download.Progress {}
     let code: u8 = 0
     scope {
-        let a = fork { files_task(files, reports, dirs, data, config) }
+        let a = fork { files_task(files, reports, dirs, data, config, programs) }
         let b = fork { net_task(net, reports, dirs, 0, first) }
         let c = fork { net_task(net, reports, dirs, 1, second) }
         dispatch(mut state, files, net)
@@ -104,10 +109,10 @@ fn stop_cancelled(s: proton.state.State, slot: u64, progress: proton.core.downlo
     }
 }
 
-fn files_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, data: str, config: str) needs { std.sys.Fs, std.sys.Process } {
+fn files_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, data: str, config: str, programs: proton.core.paths.Programs) needs { std.sys.Fs, std.sys.Process } {
     loop {
         let job = jobs.recv() ?? break
-        for report in proton.jobs.files(job, dirs, data, config) { let _ = reports.send(report.clone()) }
+        for report in proton.jobs.files(job, dirs, data, config, programs) { let _ = reports.send(report.clone()) }
     }
 }
 

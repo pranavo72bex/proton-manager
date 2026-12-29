@@ -142,14 +142,73 @@ pub fn canonicalize(path: str) -> str needs { std.sys.Fs } {
     normalize(resolved)
 }
 
+fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    st.kind == .File
+}
+
+/// Where launcher programs can be: folders of PATH, menu entry names and Flatpak app folders.
+pub struct Programs {
+    pub commands: Vec<str> = []
+    pub menus: Vec<str> = []
+    pub flatpaks: Vec<str> = []
+}
+
+/// Reads the places where launcher programs are looked up.
+pub fn environment(data: str) -> Programs needs { std.sys.Env, std.sys.Fs } {
+    let commands: Vec<str> = []
+    let path = std.sys.Env.var("PATH") ?? ""
+    for dir in path.split(":") {
+        if !dir.is_empty() { commands.push(dir.clone()) }
+    }
+    let wanted_dirs = std.sys.Env.var("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share"
+    let roots: Vec<str> = []
+    for dir in wanted_dirs.split(":") {
+        if !dir.is_empty() { roots.push(dir.clone()) }
+    }
+    roots.push(data.clone())
+    let menus: Vec<str> = []
+    for dir in roots {
+        let is_flatpak = false
+        for part in dir.split("/") {
+            if part == "flatpak" { is_flatpak = true }
+        }
+        if is_flatpak { continue }
+        let entries = std.sys.Fs.list(join(dir, "applications")) ?? []
+        for e in entries {
+            if !e.name.ends_with(".desktop") { continue }
+            menus.push(e.name[..e.name.len() - 8].lower())
+        }
+    }
+    let flatpaks: Vec<str> = ["/var/lib/flatpak/app", join(data, "flatpak/app")]
+    Programs { commands: commands, menus: menus, flatpaks: flatpaks }
+}
+
+/// True when the launcher program is still installed: in PATH, as a Flatpak app, or as a menu entry.
+pub fn is_installed(program: str, programs: Programs) -> bool needs { std.sys.Fs } {
+    if program.contains(".") {
+        for dir in programs.flatpaks {
+            if dir_exists(join(dir, program.clone())) { return true }
+        }
+        return false
+    }
+    for dir in programs.commands {
+        if file_exists(join(dir, program.clone())) { return true }
+    }
+    for menu in programs.menus {
+        if menu.ends_with(program) { return true }
+    }
+    false
+}
+
 /// The standard launcher folders under one home folder, in the order the app lists them.
-/// A launcher is present when one of its known data folders exists.
-pub fn candidates(home: str) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
-    candidates_xdg(home, join(home, ".local/share"), join(home, ".config"))
+/// A launcher is present when its program is installed and one of its known data folders exists.
+pub fn candidates(home: str, programs: Programs) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+    candidates_xdg(home, join(home, ".local/share"), join(home, ".config"), programs)
 }
 
 /// The standard launchers using explicit XDG data and config roots.
-pub fn candidates_xdg(home: str, data: str, config: str) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+pub fn candidates_xdg(home: str, data: str, config: str, programs: Programs) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Launcher> = []
     let defs: [(proton.core.models.LauncherKind, str, str, [str; 4]); 14] = [
         (.Steam, "Steam", "steam", [join(home, ".steam/root"), join(home, ".steam/steam"), join(data, "Steam"), join(home, ".steam/debian-installation")]),
@@ -167,6 +226,15 @@ pub fn candidates_xdg(home: str, data: str, config: str) -> Vec<proton.core.mode
         (.Faugus, "Faugus (Flatpak)", "faugus-flatpak", [join(join(home, ".var/app"), "io.github.Faugus.faugus-launcher/data/faugus-launcher"), join(join(home, ".var/app"), "io.github.Faugus.faugus-launcher/config/faugus-launcher"), "", ""]),
         (.ProtonAutogen, "Proton-Autogen", "proton-autogen", [join(config, "proton-autogen"), "", "", ""]),
     ]
+    let programs_names: [str; 14] = [
+        "steam", "com.valvesoftware.Steam", "/snap/bin/steam",
+        "lutris", "net.lutris.Lutris",
+        "heroic", "com.heroicgameslauncher.hgl",
+        "bottles", "com.usebottles.bottles",
+        "winezgui", "io.github.fastrizwaan.WineZGUI",
+        "faugus-launcher", "io.github.Faugus.faugus-launcher",
+        "proton-autogen",
+    ]
     let seen: Vec<(proton.core.models.LauncherKind, str)> = []
     let di: u64 = 0
     while di < defs.len() {
@@ -175,12 +243,14 @@ pub fn candidates_xdg(home: str, data: str, config: str) -> Vec<proton.core.mode
         let name = def.1.clone()
         let id = def.2.clone()
         let roots = def.3
+        let program = programs_names[di].clone()
+        di += 1
+        if !is_installed(program, programs) { continue }
         let found: Option<str> = .None
         for root in roots {
             if root.is_empty() { continue }
             if dir_exists(root.clone()) { found = .Some(root.clone()); break }
         }
-        di += 1
         if found is .None { continue }
         let root = match found { .Some(value) => value, .None => continue }
         let canon = canonicalize(root.clone())

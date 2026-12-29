@@ -19,6 +19,8 @@ pub enum Job {
     RemoveLeftover { root: str, path: str }
     FindUnused { launcher: proton.core.models.Launcher }
     BackUpLeftover { root: str, path: str }
+    FindOldSettings
+    CopyOldSettings { old: str, new: str }
 }
 
 /// Everything that was read from the launchers.
@@ -42,19 +44,23 @@ pub enum Report {
     Tidied { text: str, why: str }
     /// The result of a search for unused files.
     Unused { items: Vec<Unused> }
+    /// The old and new settings folders of TinkerGame, when the old one exists.
+    OldSettings { old: str, new: str, found: bool }
+    /// The end of a copy of the old settings. An empty `why` means that it worked.
+    Copied { text: str, why: str }
 }
 
 pub fn settings(dirs: proton.core.paths.Dirs) -> (proton.core.settings.Settings, str) needs { std.sys.Fs } {
     proton.core.settings.load(proton.core.paths.join(dirs.config, "settings.json"))
 }
 
-pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> World needs { std.sys.Fs } {
+pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher>, data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> World needs { std.sys.Fs } {
     let (saved, _) = settings(dirs)
     let customs: Vec<proton.core.models.Launcher> = []
     for folder in saved.custom_folders { customs.push(proton.core.scan.custom_launcher(folder)) }
     for one in extra { customs.push(one.clone()) }
     let world = World {
-        launchers: proton.core.scan.detect_launchers(dirs.home, customs.view_of(), data, config)
+        launchers: proton.core.scan.detect_launchers(dirs.home, customs.view_of(), data, config, programs)
         games: []
         tools: []
         diagnostics: []
@@ -107,13 +113,14 @@ pub fn available(launcher: proton.core.models.Launcher, entries: Vec<proton.core
 /// The release lists of every tool, as `Available` and any problems.
 pub fn releases(launcher: proton.core.models.Launcher, dirs: proton.core.paths.Dirs) -> Vec<Report> needs { http.Client, std.sys.Fs, std.sys.Clock } {
     let (saved, _) = settings(dirs)
+    let words = proton.i18n.load(saved.language.clone())
     let net = proton.core.download.net_of(saved)
     let entries: Vec<proton.core.feeds.Entry> = []
     let problems: Vec<str> = []
     for feed in proton.core.feeds.feeds() {
         // One list that cannot be read must not stop the others.
         try {
-            let (found, problem) = proton.core.feeds.releases(feed, dirs.cache, net, false)?
+            let (found, problem) = proton.core.feeds.releases(feed, dirs.cache, net, false, words)?
             for entry in found { entries.push(entry.clone()) }
             if !problem.is_empty() && !problems.contains(problem) { problems.push(problem.clone()) }
         } catch {
@@ -128,7 +135,7 @@ pub fn releases(launcher: proton.core.models.Launcher, dirs: proton.core.paths.D
         }
         for p in added {
             try {
-                let (found, problem) = proton.core.feeds.releases_single(p, dirs.cache, net, false)?
+                let (found, problem) = proton.core.feeds.releases_single(p, dirs.cache, net, false, words)?
                 for entry in found { entries.push(entry.clone()) }
                 if !problem.is_empty() && !problems.contains(problem) { problems.push(problem.clone()) }
             } catch {
@@ -143,9 +150,25 @@ pub fn releases(launcher: proton.core.models.Launcher, dirs: proton.core.paths.D
 
 pub fn install(id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
     let (saved, _) = settings(dirs)
+    let net = proton.core.download.net_of(saved.clone())
+    let words = proton.i18n.load(saved.language.clone())
     let why = ""
-    try { let _ = proton.core.install.install(launcher, entry, dirs, proton.core.download.net_of(saved), progress)? } catch {
-        e => why = e.why.clone()
+    let target = entry.clone()
+    // A missing version has no address yet. Ask its provider for the release with this name.
+    if target.url.is_empty() {
+        match proton.core.releases.provider(target.provider.clone()) {
+            .Some(provider) => {
+                try { target = proton.core.feeds.by_tag(provider, target.folder.clone(), net, words)? } catch {
+                    e => why = e.why.clone()
+                }
+            }
+            .None => why = "this version has no download"
+        }
+    }
+    if why.is_empty() {
+        try { let _ = proton.core.install.install(launcher, target, dirs, net, progress)? } catch {
+            e => why = e.why.clone()
+        }
     }
     .Finished { id: id.clone(), why: why, unverified: progress.unverified.load(.Relaxed) }
 }
@@ -161,19 +184,19 @@ fn find_game(world: World, app_id: u64, launcher_id: str) -> proton.core.models.
 }
 
 /// Runs one cleanup job and returns the text for the banner. All paths are read again here, not taken from the window.
-fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
-    let world = load(dirs, [], data, config)
+fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: proton.i18n.Words, programs: proton.core.paths.Programs) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let world = load(dirs, [], data, config, programs)
     match job {
         .BackUp { app_id, launcher_id } => {
             let game = find_game(world, app_id, launcher_id)?
             let path = proton.core.cleanup.back_up(game.name, game.prefix, proton.core.cleanup.backup_dir(dirs, data))?
-            "${proton.i18n.t("backup_saved")}: $path"
+            "${proton.i18n.t(words, "backup_saved")}: $path"
         }
         .Reset { app_id, launcher_id } => {
             let game = find_game(world, app_id, launcher_id)?
             if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
             proton.core.cleanup.reset(game.prefix)?
-            proton.i18n.t("prefix_was_reset")
+            proton.i18n.t(words, "prefix_was_reset")
         }
         .Restore { app_id, launcher_id, backup } => {
             let game = find_game(world, app_id, launcher_id)?
@@ -181,7 +204,7 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str) -> str n
             for one in world.backups {
                 if one.path == backup && proton.core.cleanup.is_of(one, game) {
                     proton.core.cleanup.restore(backup, game.prefix)?
-                    return proton.i18n.t("backup_restored")
+                    return proton.i18n.t(words, "backup_restored")
                 }
             }
             fail refused("the backup was not found")
@@ -190,14 +213,14 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str) -> str n
             for one in world.backups {
                 if one.path == path {
                     std.sys.Fs.remove(path) catch { _ => fail refused("the backup could not be deleted") }
-                    return proton.i18n.t("backup_deleted")
+                    return proton.i18n.t(words, "backup_deleted")
                 }
             }
             fail refused("the backup was not found")
         }
         .RemoveLeftover { root, path } => {
             proton.core.cleanup.remove_leftover(root, path)?
-            proton.i18n.t("prefix_deleted")
+            proton.i18n.t(words, "prefix_deleted")
         }
         .BackUpLeftover { root, path } => {
             let leftovers = proton.core.cleanup.leftovers(root)?
@@ -205,30 +228,55 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str) -> str n
             for l in leftovers { if l == path { found = true } }
             if !found { fail refused("not a leftover") }
             let result = proton.core.cleanup.back_up(proton.core.paths.basename(path), path, proton.core.cleanup.backup_dir(dirs, data))?
-            "${proton.i18n.t("backup_saved")}: $result"
+            "${proton.i18n.t(words, "backup_saved")}: $result"
         }
         _ => fail refused("not a cleanup job")
     }
 }
 
-pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str = "") -> Vec<Report> needs { std.sys.Fs, std.sys.Process } {
+pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> Vec<Report> needs { std.sys.Fs, std.sys.Process } {
     let out: Vec<Report> = []
+    let (words_settings, _) = settings(dirs)
+    let words = proton.i18n.load(words_settings.language.clone())
     match job {
         .Load => ()
+        .FindOldSettings => {
+            let config_root = proton.core.paths.parent(dirs.config.clone())
+            match proton.core.tinkergame.old_settings_in(config_root) {
+                .Some((old, new)) => out.push(.OldSettings { old: old, new: new, found: true })
+                .None => out.push(.OldSettings { old: "", new: "", found: false })
+            }
+            return out
+        }
+        .CopyOldSettings { old, new } => {
+            let why = ""
+            let backup: Option<str> = try { proton.core.tinkergame.copy_settings(old.clone(), new.clone())? } catch {
+                e => { why = e.why.clone(); .None }
+            }
+            let text = if !why.is_empty() {
+                ""
+            } else if backup is .Some(b) {
+                "${proton.i18n.t(words, "settings_copied")}. ${proton.i18n.t(words, "earlier_settings_in")} $b"
+            } else {
+                proton.i18n.t(words, "settings_copied")
+            }
+            out.push(.Copied { text: text, why: why })
+            return out
+        }
         .Verify { name, path } => {
             let whole = proton.core.folders.is_whole(path) is .Some(_)
-            let text = if whole { "${proton.i18n.t("verified")} $name." } else { "$name is incomplete: $path" }
+            let text = if whole { "${proton.i18n.t(words, "verified")} $name." } else { "$name is incomplete: $path" }
             out.push(.Note { text: text })
             return out
         }
         .Remove { launcher, path } => {
-            let world = load(dirs, [], data, config)
+            let world = load(dirs, [], data, config, programs)
             try { proton.core.install.remove(world.launchers, launcher, path, dirs)? } catch {
                 e => out.push(.Note { text: e.why.clone() })
             }
         }
         .Edit { edits } => {
-            let world = load(dirs, [], data, config)
+            let world = load(dirs, [], data, config, programs)
             try { proton.core.history.save_closed(edits, world.launchers, dirs)? } catch {
                 e => out.push(.Note { text: e.why.clone() })
             }
@@ -246,14 +294,14 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
         .BackUp { .. } | .Reset { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } => {
             let text = ""
             let why = ""
-            try { text = tidy(job, dirs, data, config)? } catch {
+            try { text = tidy(job, dirs, data, config, words, programs)? } catch {
                 e => { why = e.why.clone() }
             }
             out.push(.Tidied { text: text, why: why })
         }
         .FindUnused { launcher } => {
             let items: Vec<Unused> = []
-            let world = load(dirs, [], data, config)
+            let world = load(dirs, [], data, config, programs)
             // Every game file of this launcher must have been read.
             let unread = false
             for diag in world.diagnostics {
@@ -310,9 +358,9 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             out.push(.Unused { items: items })
             return out
         }
-        // Network jobs run on other tasks.
+        // Jobs handled above and network jobs run on other tasks.
         .Releases { .. } | .Install { .. } => return out
     }
-    out.push(.Loaded { world: load(dirs, [], data, config) })
+    out.push(.Loaded { world: load(dirs, [], data, config, programs) })
     out
 }

@@ -46,6 +46,7 @@ struct Session {
     launchers: Vec<proton.core.models.Launcher>
     net: proton.core.download.Net
     wanted: Option<str>
+    words: proton.i18n.Words
 }
 
 fn launcher(s: Session) -> proton.core.models.Launcher fails { proton.core.archive.Failure } {
@@ -72,9 +73,9 @@ fn releases(s: Session, p: proton.core.releases.Provider) -> Vec<proton.core.fee
         }
     }
     let (entries, problem) = if p.id.starts_with("custom-") {
-        proton.core.feeds.releases_single(p.clone(), s.dirs.cache, s.net, false)?
+        proton.core.feeds.releases_single(p.clone(), s.dirs.cache, s.net, false, s.words)?
     } else {
-        proton.core.feeds.releases(feed, s.dirs.cache, s.net, false)?
+        proton.core.feeds.releases(feed, s.dirs.cache, s.net, false, s.words)?
     }
     if !problem.is_empty() { std.sys.Stdio.eprintln("${p.title}: showing the saved list: $problem") }
     let found: Vec<proton.core.feeds.Entry> = []
@@ -294,8 +295,12 @@ fn session(wanted: Option<str>) -> Session needs { std.sys.Env, std.sys.Fs, std.
     if !problem.is_empty() { std.sys.Stdio.eprintln("proton-manager: the settings could not be read, so the defaults apply: $problem") }
     let customs: Vec<proton.core.models.Launcher> = []
     for folder in settings.custom_folders { customs.push(proton.core.scan.custom_launcher(folder)) }
-    let launchers = proton.core.scan.detect_launchers(dirs.home, customs.view_of(), std.sys.Env.var("XDG_DATA_HOME") ?? "", std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
-    Session { dirs: dirs, net: proton.core.download.net_of(settings), settings: settings.clone(), launchers: launchers, wanted: wanted.clone() }
+    let data_root = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    let config_root = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let programs = proton.core.paths.environment(if data_root.is_empty() { proton.core.paths.join(dirs.home, ".local/share") } else { data_root.clone() })
+    let launchers = proton.core.scan.detect_launchers(dirs.home, customs.view_of(), data_root, config_root, programs)
+    let words = proton.i18n.load(settings.language.clone())
+    Session { dirs: dirs, net: proton.core.download.net_of(settings), settings: settings.clone(), launchers: launchers, wanted: wanted.clone(), words: words }
 }
 
 /// Runs one command; `args` are those after the program's name.
@@ -370,7 +375,7 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
             if pick is .None && !found.is_empty() { pick = .Some(found[0].clone()) }
         } else {
             for entry in found { if pick is .None && (entry.name == rest[2] || entry.folder == rest[2]) { pick = .Some(entry.clone()) } }
-            if pick is .None { pick = .Some(proton.core.feeds.by_tag(p, rest[2], s.net)?) }
+            if pick is .None { pick = .Some(proton.core.feeds.by_tag(p, rest[2], s.net, s.words)?) }
         }
         let entry = pick ?? fail failure("no release found")
         let _ = install(s, entry)?
