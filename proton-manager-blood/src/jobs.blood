@@ -48,6 +48,10 @@ pub enum Report {
     OldSettings { old: str, new: str, found: bool }
     /// The end of a copy of the old settings. An empty `why` means that it worked.
     Copied { text: str, why: str }
+    /// The edit job succeeded. `text` is a success message, `why` is empty on success.
+    Edited { text: str, why: str }
+    /// The remove job succeeded. `text` is a success message, `why` is empty on success.
+    Removed { text: str, why: str }
 }
 
 pub fn settings(dirs: proton.core.paths.Dirs) -> (proton.core.settings.Settings, str) needs { std.sys.Fs } {
@@ -279,14 +283,30 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
         }
         .Remove { launcher, path } => {
             let world = load(dirs, [], data, config, programs)
+            // A folder that takes no files cannot hold a removed version; refuse with a reason.
+            try { proton.core.store.takes_files(proton.core.paths.parent(path.clone()))? } catch {
+                e => { out.push(.Note { text: e.why.clone() }); return out }
+            }
+            let why = ""
             try { proton.core.install.remove(world.launchers, launcher, path, dirs)? } catch {
-                e => out.push(.Note { text: e.why.clone() })
+                e => { why = e.why.clone() }
+            }
+            if why.is_empty() {
+                out.push(.Removed { text: proton.i18n.t(words, "uninstalled"), why: "" })
+            } else {
+                out.push(.Note { text: why.clone() })
             }
         }
         .Edit { edits } => {
             let world = load(dirs, [], data, config, programs)
+            let why = ""
             try { proton.core.history.save_closed(edits, world.launchers, dirs)? } catch {
-                e => out.push(.Note { text: e.why.clone() })
+                e => { why = e.why.clone() }
+            }
+            if why.is_empty() {
+                out.push(.Edited { text: proton.i18n.t(words, "game_updated"), why: "" })
+            } else {
+                out.push(.Note { text: why.clone() })
             }
         }
         .AddFolder { folder } => {

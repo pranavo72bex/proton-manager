@@ -1,0 +1,40 @@
+namespace proton.core.overlay
+
+/// Short name, long name and older name of each option of Gamescope that this app sets.
+const FLAGS: [(str, str, str); 11] = [
+    ("-W", "--output-width", ""),
+    ("-H", "--output-height", ""),
+    ("-w", "--nested-width", ""),
+    ("-h", "--nested-height", ""),
+    ("-r", "--nested-refresh", ""),
+    ("-F", "--filter", ""),
+    ("", "--sharpness", "--fsr-sharpness"),
+    ("-f", "--fullscreen", ""),
+    ("", "--adaptive-sync", ""),
+    ("", "--hdr-enabled", ""),
+    ("", "--mangoapp", ""),
+]
+
+/// Other options of Gamescope with a value in the next word.
+const VALUED: [str; 11] = ["-o", "-m", "-S", "-s", "-O", "-R", "-T", "-C", "--backend", "--prefer-output", "--prefer-vk-device"]
+
+/// ScopeBuddy fits Gamescope to the screen by itself.
+const ADAPTIVE: [(str, str); 4] = [
+    ("scope_auto_resolution", "SCB_AUTO_RES=1"),
+    ("scope_auto_refresh", "SCB_AUTO_REFRESH=1"),
+    ("scope_auto_hdr", "SCB_AUTO_HDR=1"),
+    ("scope_auto_vrr", "SCB_AUTO_VRR=1"),
+]
+
+const HUD: str = "MANGOHUD_CONFIG"
+
+/// True when the word names the given program.
+fn is(word: str, program: str) -> bool {
+    let base = proton.core.paths.basename(word)
+    base == program
+}
+
+/// True when the word names gamescope, scopebuddy or scb.
+fn is_scope(word: str) -> bool {
+    is(word, "gamescope") || is(word, "scopebuddy") || is(word, "scb")
+}

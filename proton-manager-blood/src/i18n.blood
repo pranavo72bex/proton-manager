@@ -250,7 +250,7 @@ fn en_catalog() -> Map<str, str> {
     m.insert("game_help", "Game won't start?")
     m.insert("game_updated", "Game updated.")
     m.insert("gamemoderun", "Gives the game more CPU priority through GameMode.")
-    m.insert("games", "games")
+    m.insert("games", "Games")
     m.insert("games_lose_tool", "These games lose their version")
     m.insert("games_updated", "Games changed")
     m.insert("gamescope_flags", "Gamescope options")

@@ -18,7 +18,6 @@ pub enum Place {
 /// Top-level view, matching the Rust app's View enum.
 @derive(Copy, Eq, Show)
 pub enum View {
-    All
     Tools
     Games
     System
@@ -27,20 +26,18 @@ pub enum View {
 
 pub fn view_index(v: View) -> u64 {
     match v {
-        .All => 0
-        .Tools => 1
-        .Games => 2
-        .System => 3
-        _ => 4
+        .Tools => 0
+        .Games => 1
+        .System => 2
+        _ => 3
     }
 }
 
 pub fn view_from_index(i: u64) -> View {
     match i {
-        0 => .All
-        1 => .Tools
-        2 => .Games
-        3 => .System
+        0 => .Tools
+        1 => .Games
+        2 => .System
         _ => .Settings
     }
 }
@@ -52,6 +49,12 @@ pub enum Modal {
     DownloadDrawer
     ConfirmRemove(u64)
     EditGame { game_index: u64, new_runner: Option<str>, new_launch_options: Option<str> }
+}
+
+/// The picker overlay that lets the user choose a Proton version for a game.
+pub struct Picker {
+    pub game_index: u64
+    pub options: Vec<(str, Option<str>)>
 }
 
 /// The whole window state. Everything here is plain data; no file or network handles.
@@ -88,6 +91,26 @@ pub struct State {
     pub lang: proton.i18n.Words = proton.i18n.load(.None)
     /// The SteamTinkerLaunch and TinkerGame settings folders, when there is something to copy.
     pub old_settings: Option<(str, str)> = .None
+    /// The open version picker, if any.
+    pub picker: Option<proton.state.Picker> = .None
+    /// Changes waiting for their launcher to close before they are saved.
+    pub pending: Vec<proton.core.changes.Edit> = []
+    /// Ticks since the last attempt to save pending changes.
+    pub pending_ticks: u64 = 0
+    /// Whether the user has been warned about closing with pending changes.
+    pub close_warned: bool = false
+    /// Missing versions for each game, found by the Load job.
+    pub missing: Vec<Option<proton.core.feeds.Entry>> = []
+    /// System info, read once on Load.
+    pub system: proton.core.system.System = proton.core.system.default_system()
+    /// Problems found for each game, found by the Load job.
+    pub problems: Vec<Vec<proton.core.status.Problem>> = []
+    /// The launch options editor, if open.
+    pub editor_open: bool = false
+    pub editor_game: u64 = 0
+    pub editor_page: u64 = 0
+    pub editor_text: str = ""
+    pub editor_saved: str = ""
 }
 
 pub fn initial() -> State {
@@ -135,6 +158,29 @@ pub fn target(s: State) -> Option<proton.core.models.Launcher> {
 fn launcher_of(s: State, id: str) -> Option<proton.core.models.Launcher> {
     for launcher in s.launchers { if launcher.id == id { return .Some(launcher.clone()) } }
     target(s)
+}
+
+/// Finds the missing version of a game, using the installed tools in State. Needs the disk.
+fn missing_for_game(s: State, game: proton.core.models.Game) -> Option<proton.core.feeds.Entry> needs { std.sys.Fs } {
+    let tool = match game.runner {
+        .Some(name) => name.clone()
+        .None => return .None
+    }
+    let launcher: Option<proton.core.models.Launcher> = .None
+    for one in s.launchers.view_of() {
+        if one.id == game.launcher_id { launcher = .Some(one.clone()); break }
+    }
+    let found_launcher = match launcher {
+        .Some(one) => one
+        .None => return .None
+    }
+    let folders: Vec<str> = []
+    for t in s.tools.view_of() {
+        if t.installed && (t.launcher_id.is_empty() || t.launcher_id == found_launcher.id) {
+            folders.push(t.folder.clone())
+        }
+    }
+    proton.core.changes.missing_version(found_launcher, folders, tool)
 }
 
 fn ask_releases(mut s: State) {
@@ -185,12 +231,57 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
                 let same = game_index < s.games.len() && game_index < world.games.len() && s.games[game_index].app_id == world.games[game_index].app_id && s.games[game_index].launcher_id == world.games[game_index].launcher_id
                 if !same { s.modal = .None }
             }
+            // Close the picker if its game is no longer there.
+            if s.picker is .Some(p) {
+                let same = p.game_index < s.games.len() && p.game_index < world.games.len() && s.games[p.game_index].app_id == world.games[p.game_index].app_id && s.games[p.game_index].launcher_id == world.games[p.game_index].launcher_id
+                if !same { s.picker = .None }
+            }
             s.launchers = world.launchers.clone()
             s.backups = world.backups.clone()
             s.games = world.games.clone()
             s.diagnostics = world.diagnostics.clone()
             s.tools = world.tools.clone()
             for tool in offered { s.tools.push(tool.clone()) }
+            // Find missing versions for each game.
+            s.missing = []
+            for game in s.games.view_of() {
+                s.missing.push(missing_for_game(s, game.clone()))
+            }
+            // Read the system once.
+            let available: Vec<str> = []
+            let libraries: Vec<str> = []
+            s.system = proton.core.system.look("/".clone(), available, .None, libraries)
+            // Find problems for each game.
+            s.problems = []
+            for game in s.games.view_of() {
+                let tool = game.runner.clone()
+                let set = match game.launch_options.clone() {
+                    .Some(s) => s
+                    .None => "".clone()
+                }
+                let launcher: Option<proton.core.models.Launcher> = .None
+                for one in s.launchers.view_of() {
+                    if one.id == game.launcher_id { launcher = .Some(one.clone()); break }
+                }
+                let found_launcher = match launcher {
+                    .Some(one) => one
+                    .None => {
+                        s.problems.push([])
+                        continue
+                    }
+                }
+                // Installed folders and names for this launcher.
+                let installed: Vec<str> = []
+                let names: Vec<(str, str)> = []
+                for t in s.tools.view_of() {
+                    if t.installed && (t.launcher_id.is_empty() || t.launcher_id == found_launcher.id) {
+                        installed.push(t.folder.clone())
+                        names.push((t.folder.clone(), t.name.clone()))
+                    }
+                }
+                let all = proton.core.status.problems(found_launcher, set, tool, installed, names, s.system)
+                s.problems.push(all)
+            }
             ask_releases(mut s)
         }
         .Available { tools, entries } => {
@@ -252,6 +343,22 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
         .Copied { text, why } => {
             s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t(s.lang, "copy_failed")}: $why" }
         }
+        .Edited { text, why } => {
+            if why.is_empty() {
+                s.banner = text.clone()
+                s.outbox.push(.Load)
+            } else {
+                s.banner = why.clone()
+            }
+        }
+        .Removed { text, why } => {
+            if why.is_empty() {
+                s.banner = text.clone()
+                s.outbox.push(.Load)
+            } else {
+                s.banner = why.clone()
+            }
+        }
     }
 }
 
@@ -296,11 +403,16 @@ pub fn active_downloads(s: State) -> u64 {
     n
 }
 
-fn edit(mut s: State, game_index: u64, changes: Vec<proton.core.changes.Change>) {
+    fn edit(mut s: State, game_index: u64, changes: Vec<proton.core.changes.Change>) needs { std.sys.Fs } {
     let launcher = launcher_of(s, s.games[game_index].launcher_id) ?? return
     let edits: Vec<proton.core.changes.Edit> = []
     for change in changes { edits.push(proton.core.changes.Edit { launcher: launcher.clone(), change: change.clone() }) }
-    s.outbox.push(.Edit { edits: edits })
+    // If the launcher is running, queue the changes instead of sending them.
+    if proton.core.processes.running(launcher.clone()) {
+        for edit in edits { s.pending.push(edit.clone()) }
+    } else {
+        s.outbox.push(.Edit { edits: edits })
+    }
 }
 
 /// Apply one message to the state. No filesystem, network or clock calls: work goes to `outbox`.
@@ -336,8 +448,10 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
                 .PickPlace(i) => {
             if i == 0 {
                 s.place = .Overview
+                s.view = .Tools
             } else if i == 1 {
                 s.place = .Installed
+                s.view = .Tools
             }
 }
         .PickView(i) => { s.view = view_from_index(i) }
@@ -349,7 +463,9 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
         .CloseModal => {
             s.modal = .None
             s.confirming = ""
+            s.picker = .None
         }
+        .ClosePicker => { s.picker = .None }
         .TargetName(n) => { s.target_name = n }
         .TargetPath(p) => { s.target_path = p }
         .SaveTarget => {
@@ -373,46 +489,54 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
         .SwitchRunner(game_index) => {
             if game_index >= s.games.len() { return }
             let launcher_id = s.games[game_index].launcher_id.clone()
+            let launcher = launcher_of(s, launcher_id.clone())
+            let is_bottles = match launcher {
+                .Some(l) => l.kind == .Bottles
+                .None => false
+            }
+            let options: Vec<(str, Option<str>)> = []
+            if !is_bottles {
+                let default_label = match launcher {
+                    .Some(l) => if l.kind == .Steam { proton.i18n.t(s.lang, "steam_default") } else { proton.i18n.t(s.lang, "launcher_default") }
+                    .None => proton.i18n.t(s.lang, "steam_default")
+                }
+                options.push((default_label, .None))
+            }
             let names: Vec<str> = []
             for tool in s.tools {
                 if tool.installed && (tool.launcher_id.is_empty() || tool.launcher_id == launcher_id) && !names.contains(tool.name) {
                     names.push(tool.name.clone())
+                    options.push((tool.name.clone(), .Some(tool.name.clone())))
                 }
             }
-            // After the last tool comes the launcher's default.
-            let next: Option<str> = .None
-            if s.games[game_index].runner is .Some(now) {
-                let i: u64 = 0
-                while i + 1 < names.len() {
-                    if names[i] == now { next = .Some(names[i + 1].clone()) }
-                    i += 1
-                }
-                if !names.contains(now) && !names.is_empty() { next = .Some(names[0].clone()) }
-            } else if !names.is_empty() {
-                next = .Some(names[0].clone())
-            } else {
-                s.banner = proton.i18n.t(s.lang, "no_installed_runner")
-                return
-            }
-            s.games[game_index].runner = next.clone()
-            match next {
-                .Some(name) => s.banner = "${proton.i18n.t(s.lang, "assigned")} $name."
-                .None => s.banner = proton.i18n.t(s.lang, "default_runner")
-            }
-            edit(mut s, game_index, [.Tool { app_id: s.games[game_index].app_id, tool: next }])
+            s.picker = .Some(Picker { game_index: game_index, options: options })
+        }
+        .ChooseRunner { game_index, version } => {
+            if game_index >= s.games.len() { return }
+            s.picker = .None
+            let app_id = s.games[game_index].app_id
+            edit(mut s, game_index, [.Tool { app_id: app_id, tool: version }])
         }
         .EditGame { game_index: idx, new_runner, new_launch_options } => {
             if idx >= s.games.len() { return }
             let app_id = s.games[idx].app_id
-            s.games[idx].runner = new_runner.clone()
-            s.games[idx].launch_options = new_launch_options.clone()
-            s.banner = proton.i18n.t(s.lang, "game_updated")
             edit(mut s, idx, [.Tool { app_id: app_id, tool: new_runner.clone() }, .LaunchOptions { app_id: app_id, value: new_launch_options.clone() }])
         }
         .OpenGame(idx) => {
             if idx >= s.games.len() { return }
             s.confirming = ""
             s.modal = .EditGame { game_index: idx, new_runner: s.games[idx].runner.clone(), new_launch_options: s.games[idx].launch_options.clone() }
+        }
+        .OpenEditor(idx) => {
+            if idx >= s.games.len() { return }
+            s.editor_open = true
+            s.editor_game = idx
+            s.editor_page = 0
+            s.editor_text = match s.games[idx].launch_options.clone() {
+                .Some(t) => t
+                .None => "".clone()
+            }
+            s.editor_saved = s.editor_text.clone()
         }
         .BackupPrefix { game_index: idx } => {
             if idx >= s.games.len() || s.tidying { return }
@@ -491,10 +615,11 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             s.banner = "${proton.i18n.t(s.lang, "queued_download")} ${entry.name}."
         }
         .RemoveCleanupTool { path } => {
+            if s.tidying { return }
             let t = target(s) ?? return
             let launcher = launcher_of(s, t.id.clone()) ?? return
+            if !confirmed(mut s, path.clone()) { return }
             s.outbox.push(.Remove { launcher: launcher, path: path.clone() })
-            s.banner = "${proton.i18n.t(s.lang, "removed")} ${proton.core.paths.basename(path)}."
         }
         .InstallTool(idx) => {
             if idx >= s.tools.len() { return }
@@ -532,12 +657,11 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             s.banner = "${proton.i18n.t(s.lang, "queued_download")} ${tool.name}."
         }
         .RemoveTool(idx) => {
-            if idx < s.tools.len() && s.tools[idx].installed {
-                let tool = s.tools[idx].clone()
-                let launcher = launcher_of(s, tool.launcher_id) ?? return
-                s.outbox.push(.Remove { launcher: launcher, path: tool.folder.clone() })
-                s.banner = "${proton.i18n.t(s.lang, "removed")} ${tool.name}."
-            }
+            if idx >= s.tools.len() || !s.tools[idx].installed { return }
+            let tool = s.tools[idx].clone()
+            if !confirmed(mut s, tool.folder.clone()) { return }
+            let launcher = launcher_of(s, tool.launcher_id) ?? return
+            s.outbox.push(.Remove { launcher: launcher, path: tool.folder.clone() })
         }
         .VerifyTool(idx) => {
             if idx < s.tools.len() {
@@ -569,12 +693,33 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
         }
         .OpenDownloads => { s.modal = .DownloadDrawer }
         .DismissBanner => { s.banner = "" }
+        .CloseWindow => {
+            if !s.pending.is_empty() && !s.close_warned {
+                s.close_warned = true
+                s.banner = proton.i18n.t(s.lang, "close_waiting")
+            } else {
+                s.pending = []
+                s.close_warned = false
+            }
+        }
         .Refresh => {
             s.outbox.push(.Load)
             s.banner = proton.i18n.t(s.lang, "refreshed")
         }
         .Report(report) => { receive(mut s, move report) }
         // The window loop reads the progress of its tasks on each tick.
-        .Tick => ()
+        .Tick => {
+            s.pending_ticks += 1
+            if s.pending_ticks >= 20 && !s.pending.is_empty() {
+                s.pending_ticks = 0
+                let still_running = false
+                for edit in s.pending { if proton.core.processes.running(edit.launcher) { still_running = true } }
+                if !still_running {
+                    let edits = s.pending.clone()
+                    s.pending = []
+                    s.outbox.push(.Edit { edits: edits })
+                }
+            }
+        }
     }
 }

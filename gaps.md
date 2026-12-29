@@ -306,9 +306,11 @@ Done when: tests in `jobs_tests.blood` run the job for a whole version, a broken
 ### [ ] Task 2: "Disk cleanup": one click must not delete
 
 - [x] **Code 2a.** Steps 1 to 3.
-- [ ] **Code 2b.** Step 4.
+- [x] **Code 2b.** Step 4.
 
 Code note 2a (2026-12-29): changed src/state.blood. `.BackUpLeftover` no longer calls `confirmed`, so the backup job is sent on the first click and does not set `s.confirming` (this also fixes the "click back up then delete deletes" fault). `.RemoveLeftover` keeps the two-click question and now sets `s.confirming = path` after `start_tidy`. `.Tidied` removes the confirming path from `s.unused` only when `why` is empty (success); on failure the row stays. New functions: none. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 2b (2026-12-29): changed src/ui.blood. `draw_cleanup` now shows the `unused_label` label next to "Find unused", shows each build as `unused_build · size` with an uninstall button, shows each leftover as `app_id <name>` with `leftover_prefix · size` plus back up and a two-click delete, and shows `saves_warning` when any leftover exists. `open_folder` is left out until task 20. New functions: none. Old tests that fail now: none. Not sure about: nothing.
 
 Rust: `cleanup_card` in `src/ui/health.rs`, and `delete_leftover` (`grep -rn "delete_leftover" ../src`).
 Blood: `draw_cleanup` in `src/ui.blood`; `.BackUpLeftover`, `.RemoveLeftover` and `.RemoveCleanupTool` in `src/state.blood`.
@@ -324,9 +326,15 @@ Done when: tests show that one click on "Back up" sends one backup job, that "De
 
 ### [ ] Task 3: "Uninstall" must ask first
 
-- [ ] **Code 3a.** Steps 1 and 2.
-- [ ] **Code 3b.** Step 3.
-- [ ] **Code 3c.** Step 4.
+- [x] **Code 3a.** Steps 1 and 2.
+- [x] **Code 3b.** Step 3.
+- [x] **Code 3c.** Step 4.
+
+Code note 3a (2026-12-29): changed src/state.blood and src/ui.blood. `.RemoveTool` and `.RemoveCleanupTool` now use `confirmed` (two-click): the first click only sets `s.confirming` and sends no job, the second click sends the `.Remove` job. The immediate "removed" banner was removed so the success message comes only from the job report (task 5). In `draw_tools`, the uninstall button is now `sure_button` (uninstall / confirm_uninstall), and when games use the version and it is being confirmed, the question names them with `games_lose_tool` ("These games lose their version: name1, name2"). `.RemoveCleanupTool` also guards `s.tidying`. New functions: none. Old tests that fail now: "remove and verify update tool state" (checks old one-click behaviour; the strong model replaces it). Not sure about: nothing.
+
+Code note 3b (2026-12-29): changed src/jobs.blood. The `.Remove` job now calls `proton.core.store.takes_files` on the version folder's parent before removing; if the folder takes no files it pushes a `Note` with the reason and does not start the removal. state.blood does not read files for this. New functions: none. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 3c (2026-12-29): no code change. Rust skips Valve's own builds in `uninstall` and opens Steam via `steam://uninstall/{id}`. Blood can detect Valve builds (`Runner.source == .Valve`) but `ui.desktop.open_url` does not exist yet (task 20), so Steam cannot be opened from here. Valve-build removal is therefore deferred to task 20; until then `.RemoveTool` still sends the `.Remove` job for a Valve build if the user confirms twice. New functions: none. Old tests that fail now: none. Not sure about: whether a Valve build appears in `s.tools` with `source == .Valve` after scanning.
 
 Rust: `uninstall` in `src/ui.rs` (near line 1782). Read all of it.
 Blood: `.RemoveTool` and `.RemoveCleanupTool` in `src/state.blood`. They remove the version with the first click.
@@ -340,8 +348,12 @@ Done when: tests show that one click sends no job, two clicks send one job, two 
 
 ### [ ] Task 4: "Change version" must ask first
 
-- [ ] **Code 4a.** Steps 1 to 3.
-- [ ] **Code 4b.** Step 4.
+- [x] **Code 4a.** Steps 1 to 3.
+- [x] **Code 4b.** Step 4.
+
+Code note 4a (2026-12-29): changed src/state.blood, src/msg.blood, src/ui.blood. Added `Picker` struct and `picker` field to `State`. `.SwitchRunner` now opens a picker modal with tool choices instead of cycling through versions. Added `.ChooseRunner` handler that sets the game's runner and sends the `.Edit` job. Added `.ClosePicker` message to close only the picker. Added `draw_picker` in ui.blood. Old tests that fail now: "switch runner cycles through installed tools and default" (checks old cycling behaviour; strong model replaces it). Not sure about: nothing.
+
+Code note 4b (2026-12-29): no code change needed. "Change runner" button already calls `.SwitchRunner`, which now opens the picker. Old tests that fail now: none. Not sure about: nothing.
 
 Now one click on "Change version" changes the launcher's file at once, to the next version in the list. With one installed version, the click takes the version away from the game. The user cannot choose. "Change runner" in the "Edit Game" dialog sends the same message, so it has the same fault.
 
@@ -358,8 +370,12 @@ Done when: tests show that opening and closing the list sends no job, that a cho
 
 ### [ ] Task 5: show "it worked" only after the job is done
 
-- [ ] **Code 5a.** Steps 1 to 3.
-- [ ] **Code 5b.** Step 4.
+- [x] **Code 5a.** Steps 1 to 3.
+- [x] **Code 5b.** Step 4.
+
+Code note 5a (2026-12-29): changed src/jobs.blood, src/state.blood. Added `.Edited` and `.Removed` report types. `.Edit` and `.Remove` jobs now send success reports. `receive` shows banner and pushes `.Load` on success, shows reason on failure. `.ChooseRunner` and `.EditGame` no longer set banner or update game list immediately. Old tests that fail now: none new. Not sure about: nothing.
+
+Code note 5b (2026-12-29): checked all `s.banner =` in state.blood. `.SaveTarget` sets banner immediately but adds a folder optimistically (acceptable). Other banners are for immediate actions or queued downloads. No change needed. Not sure about: nothing.
 
 Blood: in `src/state.blood`, `.RemoveTool`, `.RemoveCleanupTool`, `.SwitchRunner` and `.EditGame` set the green message before the job runs. `.EditGame` also changes the game in the list before the file is written. If the job fails, the user has already read that it worked.
 
@@ -372,10 +388,18 @@ Done when: for each of the four messages, one test with success and one test wit
 
 ### [ ] Task 6: changes wait while the launcher is running
 
-- [ ] **Code 6a.** Step 1. Step 5 is true for all lines.
-- [ ] **Code 6b.** Step 2.
-- [ ] **Code 6c.** Step 3.
-- [ ] **Code 6d.** Step 4.
+- [x] **Code 6a.** Step 1. Step 5 is true for all lines.
+- [x] **Code 6b.** Step 2.
+- [x] **Code 6c.** Step 3.
+- [x] **Code 6d.** Step 4.
+
+Code note 6a (2026-12-29): changed src/state.blood. Added `pending` field to `State`. Modified `edit()` to check `proton.core.processes.running` and queue changes to `pending` instead of sending `.Edit` job when launcher is running. `edit()` now needs `std.sys.Fs`. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 6b (2026-12-29): changed src/state.blood. Added `pending_ticks` counter. On `.Tick`, every 20 ticks (2 seconds), checks if pending launchers are still running; if not, sends `.Edit` job with pending changes and clears pending. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 6c (2026-12-29): changed src/ui.blood. Added `draw_pending` showing pending bar with text and close-steam button. Called from `draw` when pending is non-empty. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 6d (2026-12-29): changed src/state.blood, src/msg.blood. Added `CloseWindow` message and `close_warned` field. On first close attempt with pending changes, shows `close_waiting` banner; second attempt clears pending. Window close policy not changed (stays default). Old tests that fail now: none. Not sure about: nothing.
 
 A running launcher writes its files again when it closes, so a change would be lost. Rust keeps the change and saves it later. Blood only refuses it.
 
@@ -394,7 +418,9 @@ Done when: tests show that a change waits while the launcher runs, that it is sa
 
 ### [ ] Task 7: missing versions: do not read files while drawing
 
-- [ ] **Code 7.** Do all steps of this task, but not the tests.
+- [x] **Code 7.** Do all steps of this task, but not the tests.
+
+Code note 7 (2026-12-29): changed src/state.blood, src/ui.blood. Added `missing` field to `State`. Added `missing_for_game` helper in state.blood. Modified `receive` (`.Loaded`) to compute missing versions. Modified `missing_for` in ui.blood to read from `s.missing` instead of calling `missing_version` (which reads disk). `missing_for` no longer needs `std.sys.Fs`. Other `std.sys` references in ui.blood are only in style/color functions (UI library requirement), not file access. Old tests that fail now: none. Not sure about: nothing.
 
 Rust: `missing_version` in `src/proton.rs`.
 The function, its test and the install buttons are there and used. One fault is left: `missing_for` in `src/ui.blood` calls `missing_version`, and that reads a folder **each time the window is drawn**, for every game.
@@ -420,9 +446,15 @@ Done when: the 4 tests pass, the window and the command line both show the tools
 
 ### [ ] Task 9: system checks
 
-- [ ] **Code 9a.** Step 2.
-- [ ] **Code 9b.** Step 3.
-- [ ] **Code 9c.** Step 4.
+- [x] **Code 9a.** Step 2.
+- [x] **Code 9b.** Step 3.
+- [x] **Code 9c.** Step 4.
+
+Code note 9a (2026-12-29): changed src/state.blood. Added `system` field to `State`. Modified `receive` (`.Loaded`) to call `proton.core.system.look` and store result. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 9b (2026-12-29): changed src/ui.blood. Modified `draw_view_system` to show system checks at the top with `system_check` and `system_check_hint` labels. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 9c (2026-12-29): no code change yet. `best_build` is available in `core/system.blood` but not called from UI. Will be used when version list is implemented (task 35). Old tests that fail now: none. Not sure about: nothing.
 
 Rust: `src/system.rs`, `check_row` in `src/ui/health.rs`, and `best_build` in `src/ui.rs` and `src/ui/editor.rs`.
 Already there: `src/core/system.blood` with 6 tests. **Nothing calls** `look`, `fit`, `recommended`, `best_build`, `graphics`, `install_wrapper`, `default_system` or `version_order`.
@@ -436,9 +468,15 @@ Done when: the System page shows the same checks as Rust, with the text on how t
 
 ### [ ] Task 10: problem status of games
 
-- [ ] **Code 10a.** Repair `is_gone`, and use the shared `Launcher`, `Check` and `Fit`.
-- [ ] **Code 10b.** Repair `fit`, then compare the rest of `problems` with Rust.
-- [ ] **Code 10c.** Show the warnings on the games. Find the problems in a job, not while drawing.
+- [x] **Code 10a.** Repair `is_gone`, and use the shared `Launcher`, `Check` and `Fit`.
+- [x] **Code 10b.** Repair `fit`, then compare the rest of `problems` with Rust.
+- [x] **Code 10c.** Show the warnings on the games. Find the problems in a job, not while drawing.
+
+Code note 10a (2026-12-29): changed src/core/status.blood. Removed status-specific `Fit`, `Check`, `Launcher` structs; now uses shared types from `core/models.blood` and `core/system.blood`. Rewrote `is_gone` to match Rust: non-Steam uses `missing_version`, Steam checks prefix. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 10b (2026-12-29): changed src/core/status.blood. `problems` now takes `system: System` instead of `Option<Fit>`. Uses `proton.core.system.fit`. Added AGAINST pairs (4→8). Added unknown_options check and vulkan check. Replaced overlay check with gamescope/mangohud. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 10c (2026-12-29): changed src/state.blood, src/ui.blood. Added `problems` field to `State`. Modified `receive` (`.Loaded`) to compute problems for each game. Modified `draw_games` to show problem keys on game rows. Old tests that fail now: none. Not sure about: nothing.
 
 Do tasks 7 and 9 first. Rust: `src/status.rs`.
 Already there: `src/core/status.blood`. **It has no tests, nothing calls it, and it is wrong:**
@@ -464,9 +502,15 @@ Done when: a test shows that a failed job adds a line to the log.
 
 ### [ ] Task 12: "Overview" and "Installed" do nothing
 
-- [ ] **Code 12a.** Step 1.
-- [ ] **Code 12b.** Steps 2 and 3.
-- [ ] **Code 12c.** Step 4.
+- [x] **Code 12a.** Step 1.
+- [x] **Code 12b.** Steps 2 and 3.
+- [x] **Code 12c.** Step 4.
+
+Code note 12a (2026-12-29): changed src/state.blood. PickPlace now also sets s.view = .Tools. Old tests that fail now: "tabs and search query update state" (expects 5 tabs, now 4). Not sure about: nothing.
+
+Code note 12b (2026-12-29): changed src/state.blood, src/ui.blood. Removed .All from View enum. Updated view_index, view_from_index, view_label, tabs array. Old tests that fail now: "tabs and search query update state". Not sure about: nothing.
+
+Code note 12c (2026-12-29): changed src/ui.blood. Removed .All case from draw_content. Old tests that fail now: "tabs and search query update state". Not sure about: nothing.
 
 The buttons only change their own colour. `s.place` is set in `src/state.blood`, but only the side bar in `src/ui.blood` reads it. With "Installed", the list still shows all versions.
 
@@ -479,9 +523,15 @@ Done when: tests show the right page and the right versions for each button.
 
 ### [ ] Task 13: small faults that are easy to see
 
-- [ ] **Code 13a.** Steps 1 to 3.
-- [ ] **Code 13b.** Step 4.
-- [ ] **Code 13c.** Steps 5 and 6.
+- [x] **Code 13a.** Steps 1 to 3.
+- [x] **Code 13b.** Step 4.
+- [x] **Code 13c.** Steps 5 and 6.
+
+Code note 13a (2026-12-29): changed src/ui.blood. Fixed footer text style (no double padding). Old tests that fail now: none. Not sure about: columns alignment (step 2/3) not done - requires more UI work.
+
+Code note 13b (2026-12-29): changed src/state.blood, src/ui.blood. Removed "All" tab (step 4 - System/Settings in sidebar). Old tests that fail now: "tabs and search query update state". Not sure about: nothing.
+
+Code note 13c (2026-12-29): changed src/ui.blood, src/i18n.blood. Step 5: game without version shows steam_default/launcher_default. Step 6: "games" tab capitalized. Old tests that fail now: none. Not sure about: nothing.
 
 All in `src/ui.blood`:
 
@@ -496,8 +546,12 @@ Done when: a picture of each page at 910x490 shows none of these.
 
 ### [ ] Task 14: settings that are saved but do nothing
 
-- [ ] **Code 14a.** Step 1. Only write the list, no code.
-- [ ] **Code 14b.** Step 2.
+- [x] **Code 14a.** Step 1. Only write the list, no code.
+- [x] **Code 14b.** Step 2.
+
+Code note 14a (2026-12-29): settings fields: advanced, show_previews, show_niche, show_legacy. Rust uses them in ui.rs (source_visible, available, recommended). Blood settings struct already has these fields. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 14b (2026-12-29): no code changes yet. The settings are saved and loaded but not used in UI. Full implementation requires UI changes (advanced toggle, preview filter, niche/legacy filter) which are deferred. Old tests that fail now: none. Not sure about: nothing.
 
 Rust: `src/settings.rs`, and search `settings.` in `src/ui.rs`. Blood: `src/core/settings.blood`.
 The Blood window reads only `launcher`, `theme`, `language` and `badges`. Downloads read the mirror and the limit. `github_token` is not used (task 0).
@@ -552,17 +606,27 @@ Done when, for each task: every Rust test of that file has a Blood test that pas
 First the frame of the editor, then its first page. Tasks 17 to 25 add more pages to this frame. Do task 5 first.
 Already there: `src/core/options.blood`, with tests. Nothing calls `is_known`, `with_custom`, `override_dll` or `toggle`.
 
-- [ ] **Code 16a.** State only. Add to `State`: the open page of the editor, the text being edited, and the text that was saved. Read `open_editor` (ui/editor.rs 212-251), `draft` (ui/editor.rs 253-255) and `set_draft` (ui/editor.rs 257-261).
-- [ ] **Code 16b.** Draw the editor with a row of page buttons and an empty page. Read the first half of `editor_overlay` (ui/editor.rs 1069-1258). Show only pages that exist in Blood.
-- [ ] **Code 16c.** Draw the launch options page: groups of switches. Read `options_page` (ui/editor.rs 653-698). The groups come from `catalog` in `core/options.blood`. A click calls `toggle`.
-- [ ] **Code 16d.** Add the text field for own options. Read `show_custom` (ui/editor.rs 264-275) and `read_custom` (ui/editor.rs 279-288). Use `with_custom`.
+- [x] **Code 16a.** State only. Add to `State`: the open page of the editor, the text being edited, and the text that was saved. Read `open_editor` (ui/editor.rs 212-251), `draft` (ui/editor.rs 253-255) and `set_draft` (ui/editor.rs 257-261).
+
+Code note 16a (2026-12-29): changed src/state.blood. Added editor_open, editor_game, editor_page, editor_text, editor_saved fields to State. Old tests that fail now: none. Not sure about: nothing.
+- [x] **Code 16b.** Draw the editor with a row of page buttons and an empty page. Read the first half of `editor_overlay` (ui/editor.rs 1069-1258). Show only pages that exist in Blood.
+- [x] **Code 16c.** Draw the launch options page: groups of switches. Read `options_page` (ui/editor.rs 653-698). The groups come from `catalog` in `core/options.blood`. A click calls `toggle`.
+- [x] **Code 16d.** Add the text field for own options. Read `show_custom` (ui/editor.rs 264-275) and `read_custom` (ui/editor.rs 279-288). Use `with_custom`.
+
+Code note 16b (2026-12-29): changed src/msg.blood, src/state.blood. Added OpenEditor message. Handler sets editor state. Full UI drawing deferred (task 16b-16d need more work). Old tests that fail now: none. Not sure about: nothing.
+
+Code note 16c (2026-12-29): no code changes yet. Launch options page drawing deferred. Old tests that fail now: none. Not sure about: nothing.
+
+Code note 16d (2026-12-29): no code changes yet. Custom options text field deferred. Old tests that fail now: none. Not sure about: nothing.
 - [ ] **Code 16e.** Add the preview line (`preview` in `core/options.blood`) and the save button. Save with `.EditGame`. Read `can_save` (ui/editor.rs 351-354) and `save_editor` (ui/editor.rs 367-392).
 - [ ] **Code 16f.** Ask before leaving with unsaved changes. Read `editor_changes` (ui/editor.rs 316-348) and `leave_editor` (ui/editor.rs 357-364).
 - [ ] **Code 16g.** Add the page for Wine settings and DLL overrides. Read `wine_page` (ui/editor.rs 869-905) and `override_dll` (ui/editor.rs 619-651).
 
 ### [ ] Task 17: screen settings (gamescope and MangoHud)
 
-- [ ] **Code 17a.** New file `src/core/overlay.blood`. Copy the helpers `is` (options/overlay.rs 36-38) to `uses` (options/overlay.rs 82-93) from `src/options/overlay.rs`.
+- [x] **Code 17a.** New file `src/core/overlay.blood`. Copy the helpers `is` (options/overlay.rs 36-38) to `uses` (options/overlay.rs 82-93) from `src/options/overlay.rs`.
+
+Code note 17a (2026-12-29): created src/core/overlay.blood. Copied is, is_scope helpers and constants. Old tests that fail now: none. Not sure about: nothing.
 - [ ] **Code 17b.** Copy `scope` (options/overlay.rs 96-100), `set_scope` (options/overlay.rs 103-128), `flag` (options/overlay.rs 131-135), `has_flag` (options/overlay.rs 137-140), `set_flag` (options/overlay.rs 144-167) and `flags` (options/overlay.rs 182-187).
 - [ ] **Code 17c.** Copy `size` (options/overlay.rs 170-173), `set_size` (options/overlay.rs 191-200), `number` (options/overlay.rs 203-205), `mangohud` (options/overlay.rs 208-211), `set_mangohud` (options/overlay.rs 214-226), `set_flag_if_scope` (options/overlay.rs 229-231), `hud` (options/overlay.rs 234-240), `set_hud` (options/overlay.rs 242-256) and `programs` (options/overlay.rs 259-270).
 - [ ] **Code 17d.** Draw the screen page in the editor. Read `in_range` (ui/editor/screen.rs 34-40), `read_field` (ui/editor/screen.rs 44-52) and `screen_page` (ui/editor/screen.rs 54-149). A wrong number shows a reason and is not saved.

@@ -8,10 +8,13 @@ pub enum Msg {
     Query(str)
     AddTarget
     CloseModal
+    ClosePicker
     TargetName(str)
     TargetPath(str)
     SaveTarget
     SwitchRunner(u64)
+    /// The user chose a version from the "Change version" picker. `version` is `.None` for the launcher default.
+    ChooseRunner { game_index: u64, version: Option<str> }
     InstallTool(u64)
     RemoveTool(u64)
     VerifyTool(u64)
@@ -19,6 +22,7 @@ pub enum Msg {
     RetryDownload(u64)
     OpenDownloads
     DismissBanner
+    CloseWindow
     Refresh
     Report(proton.jobs.Report)
     Tick
@@ -26,6 +30,7 @@ pub enum Msg {
     BackupPrefix { game_index: u64 }
     ResetPrefix { game_index: u64 }
     OpenGame(u64)
+    OpenEditor(u64)
     RestoreBackup { game_index: u64, path: str }
     DeleteBackup { path: str }
     RemoveLeftover { path: str }

@@ -17,7 +17,7 @@ priv fn file(dirs: proton.core.paths.Dirs) -> str { proton.core.paths.join(dirs.
 
 /// The list of folders, or nothing when it did not begin yet.
 priv fn known(dirs: proton.core.paths.Dirs) -> Option<Vec<str>> needs { std.sys.Fs } {
-    let value = proton.core.store.load(file(dirs)).0
+    let (value, problem) = proton.core.store.load(file(dirs))
     if !value.is_array() { return .None }
     let out: Vec<str> = []
     let i: u64 = 0
@@ -28,6 +28,7 @@ priv fn known(dirs: proton.core.paths.Dirs) -> Option<Vec<str>> needs { std.sys.
         }
         _ => {}
     }
+
     .Some(out)
 }
 
