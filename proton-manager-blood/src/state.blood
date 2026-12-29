@@ -224,7 +224,22 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
         .Note { text } => { s.banner = text.clone() }
         .Tidied { text, why } => {
             s.tidying = false
-            s.banner = if why.is_empty() { text.clone() } else { "${proton.i18n.t(s.lang, "cleanup_failed")}: $why" }
+            if why.is_empty() {
+                if !s.confirming.is_empty() {
+                    let gone = s.confirming.clone()
+                    s.confirming = ""
+                    let kept: Vec<proton.jobs.Unused> = []
+                    let i: u64 = 0
+                    while i < s.unused.len() {
+                        if s.unused[i].path != gone { kept.push(s.unused[i].clone()) }
+                        i += 1
+                    }
+                    s.unused = kept
+                }
+                s.banner = text.clone()
+            } else {
+                s.banner = "${proton.i18n.t(s.lang, "cleanup_failed")}: $why"
+            }
         }
         .Unused { items } => {
             s.unused = items.clone()
@@ -425,6 +440,7 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
             let launcher = target(s) ?? return
             if !confirmed(mut s, path) { return }
             start_tidy(mut s, .RemoveLeftover { root: launcher.root.clone(), path: path.clone() })
+            s.confirming = path.clone()
         }
         .FindUnused => {
             if s.tidying { return }
@@ -434,7 +450,6 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
         .BackUpLeftover { path } => {
             if s.tidying { return }
             let launcher = target(s) ?? return
-            if !confirmed(mut s, path) { return }
             start_tidy(mut s, .BackUpLeftover { root: launcher.root.clone(), path: path.clone() })
         }
         .CopyOldSettings => {

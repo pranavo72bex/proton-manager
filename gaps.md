@@ -305,8 +305,10 @@ Done when: tests in `jobs_tests.blood` run the job for a whole version, a broken
 
 ### [ ] Task 2: "Disk cleanup": one click must not delete
 
-- [ ] **Code 2a.** Steps 1 to 3.
+- [x] **Code 2a.** Steps 1 to 3.
 - [ ] **Code 2b.** Step 4.
+
+Code note 2a (2026-12-29): changed src/state.blood. `.BackUpLeftover` no longer calls `confirmed`, so the backup job is sent on the first click and does not set `s.confirming` (this also fixes the "click back up then delete deletes" fault). `.RemoveLeftover` keeps the two-click question and now sets `s.confirming = path` after `start_tidy`. `.Tidied` removes the confirming path from `s.unused` only when `why` is empty (success); on failure the row stays. New functions: none. Old tests that fail now: none. Not sure about: nothing.
 
 Rust: `cleanup_card` in `src/ui/health.rs`, and `delete_leftover` (`grep -rn "delete_leftover" ../src`).
 Blood: `draw_cleanup` in `src/ui.blood`; `.BackUpLeftover`, `.RemoveLeftover` and `.RemoveCleanupTool` in `src/state.blood`.
