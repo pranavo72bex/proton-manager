@@ -2,14 +2,13 @@ namespace proton.core.download
 
 /// Network options from Settings. An empty text means unset.
 pub struct Net {
-    pub token: str = ""
     pub proxy: str = ""
     pub mirror: str = ""
     pub limit_kb: u64 = 0
 }
 
 pub fn net_of(s: proton.core.settings.Settings) -> Net {
-    Net { token: s.github_token.trim(), proxy: s.proxy.trim(), mirror: s.github_mirror.trim(), limit_kb: s.download_limit_kb }
+    Net { proxy: s.proxy.trim(), mirror: s.github_mirror.trim(), limit_kb: s.download_limit_kb }
 }
 
 /// What a running job reports, and how it is stopped. Shared between the window and the worker.

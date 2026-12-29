@@ -270,7 +270,9 @@ If you find Rust code that is in no task, write it under this table and tell the
 
 ### [ ] Task 0: remove the GitHub token
 
-- [ ] **Code 0a.** Steps 1 to 3.
+- [x] **Code 0a.** Steps 1 to 3.
+
+Code note 0a (2026-12-29): changed src/core/feeds.blood, src/core/download.blood, src/core/settings.blood. Removed Authorization header from ask in feeds.blood. Removed token field from Net struct and net_of. Removed github_token from Known and Settings structs, is_known list, known_of, from_json_at and default_settings. Old settings.json with github_token is preserved via unknown fields mechanism. Old tests that fail now: none. Not sure about: nothing.
 - [ ] **Code 0b.** Step 4. Look also at step 5.
 
 **The user decided this on 2026-12-29.** Blood's `https` code is not checked by experts, so the app must not send a secret with it. The Blood app only downloads. It never sends a token. Here Blood must be different from Rust. Do not copy the token from Rust.
