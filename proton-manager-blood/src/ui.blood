@@ -948,6 +948,6 @@ pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.s
 }
 
 /// Apply a UI message to the state through the pure reducer.
-pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut _cmds: ui.Cmds<proton.msg.Msg>) needs { std.sys.Fs } {
+pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut _cmds: ui.Cmds<proton.msg.Msg>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     proton.state.apply(mut s, move msg)
 }

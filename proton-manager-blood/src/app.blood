@@ -27,7 +27,7 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
 }
 
 /// Runs the window. Local changes run on one task, downloads and release lists on two more.
-pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {
+pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio } {
     let state = bootstrap(dirs, [], data, config)
     let data_root = if data.is_empty() { proton.core.paths.join(dirs.home.clone(), ".local/share") } else { data.clone() }
     let programs = proton.core.paths.environment(data_root)

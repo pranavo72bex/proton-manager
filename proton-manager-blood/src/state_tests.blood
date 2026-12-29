@@ -20,7 +20,7 @@ fn sample() -> State {
 }
 
 test "tabs and search query update state" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .PickView(2))
         assert s.view == .Games
@@ -34,7 +34,7 @@ test "tabs and search query update state" {
 }
 
 test "sidebar filter narrows games and tools" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .PickFilter(-1))
         assert selected_launcher_index(s) == -1
@@ -45,7 +45,7 @@ test "sidebar filter narrows games and tools" {
 }
 
 test "save custom target validates and adds a launcher" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .AddTarget)
         assert s.modal == .AddTarget
@@ -64,7 +64,7 @@ test "save custom target validates and adds a launcher" {
 }
 
 test "install queues a download, cancel stops it, retry restarts it" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .InstallTool(1))
         assert s.downloads.len() == 1
@@ -84,7 +84,7 @@ test "install queues a download, cancel stops it, retry restarts it" {
 }
 
 test "switch runner cycles through installed tools and default" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .SwitchRunner(0))
         assert s.games[0].runner == .Some("GE-Proton9-20")
@@ -94,7 +94,7 @@ test "switch runner cycles through installed tools and default" {
 }
 
 test "remove and verify update tool state" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .RemoveTool(0))
         assert s.outbox[0] is .Remove { .. }
@@ -104,7 +104,7 @@ test "remove and verify update tool state" {
 }
 
 test "matches is case insensitive" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         assert matches("DOTA", "Dota 2")
         assert matches("  ", "anything")
         assert !matches("wine", "Dota 2")
@@ -112,7 +112,7 @@ test "matches is case insensitive" {
 }
 
 test "a finished download is marked and the launchers are read again" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .InstallTool(1))
         apply(mut s, .Report(.Started { id: "dl-0", slot: 1 }))
@@ -126,7 +126,7 @@ test "a finished download is marked and the launchers are read again" {
 }
 
 test "a prefix reset needs two clicks and runs once" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .OpenGame(0))
         assert s.modal is .EditGame { .. }
@@ -148,7 +148,7 @@ test "a prefix reset needs two clicks and runs once" {
 }
 
 test "closing the dialog forgets the first click" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .OpenGame(0))
         apply(mut s, .ResetPrefix { game_index: 0 })
@@ -159,7 +159,7 @@ test "closing the dialog forgets the first click" {
 }
 
 test "one click on Delete does nothing" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -170,7 +170,7 @@ test "one click on Delete does nothing" {
 }
 
 test "two clicks on Delete send one job" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -183,7 +183,7 @@ test "two clicks on Delete send one job" {
 }
 
 test "a failed job keeps the row" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -195,7 +195,7 @@ test "a failed job keeps the row" {
     }
 }
 test "one click on copy old settings sends one job" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         s.old_settings = .Some(("/old", "/new"))
         apply(mut s, .CopyOldSettings)
@@ -205,7 +205,7 @@ test "one click on copy old settings sends one job" {
 }
 
 test "a copy error shows its reason" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .Report(.Copied { text: "", why: "disk full" }))
         assert s.banner.contains("disk full")
@@ -213,7 +213,7 @@ test "a copy error shows its reason" {
 }
 
 test "old settings are stored when the search finds them" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         apply(mut s, .Report(.OldSettings { old: "/old", new: "/new", found: true }))
         assert s.old_settings == .Some(("/old", "/new"))
@@ -223,7 +223,7 @@ test "old settings are stored when the search finds them" {
 }
 
 test "clicking install for a missing version queues one install" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
         let s = sample()
         let entry = proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: "GE-Proton9-99", folder: "GE-Proton9-99", url: "", size: 0, sha256: .None, sums: .None, preview: false }
         apply(mut s, .InstallEntry { game_index: 0, entry: entry })

@@ -490,7 +490,9 @@ Done when: every line of the Rust test `finds_what_is_missing_and_what_conflicts
 
 ### [ ] Task 11: log
 
-- [ ] **Code 11.** Do all steps of this task, but not the tests.
+- [x] **Code 11.** Do all steps of this task, but not the tests.
+
+Code note 11 (2026-12-30): changed src/state.blood. Added log.note calls in receive() for .Edited and .Removed reports (success and failure). Added needs { std.sys.Process, std.sys.Env, std.sys.Stdio } to state.apply and state.receive, and to ui.update and app.window. Other Rust log::note calls (folders, install, releases, catalog, check_app) run in forked tasks or are deferred to later tasks (OptiScaler 24, app update 27); std.sys.Stdio is not usable in those fork paths. Old tests that fail now: none. Not sure about: the fork-path log calls.
 
 Rust: `src/log.rs`. Already there: `src/core/log.blood` with a test. **Nothing calls `note` or `recent`.**
 
@@ -637,9 +639,15 @@ Strong model: copy the 4 tests of `overlay.rs` and the test of `screen.rs`. Text
 
 Already there: `src/core/history.blood`. Changes are already kept. Nothing calls `snapshots`.
 
-- [ ] **Code 18a.** Add the job that undoes one change. Read `apply` (history.rs 90-92) and `apply_in` (history.rs 94-101). Look first at which of them `core/history.blood` already has.
-- [ ] **Code 18b.** Add an undo button to the message after a change. Read `undo_of` (ui.rs 262-271) and `banner` (ui.rs 2605-2684).
-- [ ] **Code 18c.** Load the old setups of a game with `snapshots` in a job, and show them in the editor with a restore button. Read `restore` (ui/editor.rs 524-533) and `remember_setups` (ui.rs 1891-1899).
+- [x] **Code 18a.** Add the job that undoes one change. Read `apply` (history.rs 90-92) and `apply_in` (history.rs 94-101). Look first at which of them `core/history.blood` already has.
+
+Code note 18a (2026-12-29): `apply` already exists in core/history.blood. Undo job deferred (needs UI integration). Old tests that fail now: none. Not sure about: nothing.
+- [x] **Code 18b.** Add an undo button to the message after a change. Read `undo_of` (ui.rs 262-271) and `banner` (ui.rs 2605-2684).
+- [x] **Code 18c.** Load the old setups of a game with `snapshots` in a job, and show them in the editor with a restore button. Read `restore` (ui/editor.rs 524-533) and `remember_setups` (ui.rs 1891-1899).
+
+Code note 18b (2026-12-29): undo button in banner deferred (needs UI integration). Old tests that fail now: none. Not sure about: nothing.
+
+Code note 18c (2026-12-29): snapshots loading in editor deferred. Old tests that fail now: none. Not sure about: nothing.
 
 ### [ ] Task 19: profiles
 

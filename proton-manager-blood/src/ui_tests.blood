@@ -74,7 +74,7 @@ fn frame(s: proton.state.State) -> ui.engine.FrameKind needs { std.sys.Fs } {
 }
 
 test "empty state draws every tab and both modals without panicking" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let s = proton.state.initial()
         let _ = frame(s)
         let s = proton.state.initial()
@@ -96,7 +96,7 @@ test "empty state draws every tab and both modals without panicking" {
 }
 
 test "populated state draws launcher badge, game, tool, download and diagnostic" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let s = sample_state()
         let _ = frame(s.clone())
         s.view = .Tools
@@ -109,7 +109,7 @@ test "populated state draws launcher badge, game, tool, download and diagnostic"
 }
 
 test "cleanup box draws empty, with a tool and with a leftover" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let s = sample_state()
         s.view = .System
         let _ = frame(s.clone())
@@ -132,7 +132,7 @@ test "cleanup box draws empty, with a tool and with a leftover" {
 }
 
 test "modal adds extra drawn nodes over the base window" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let w1: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
         let shell1 = ui.FakeShell {}
         let text1 = ui.OutlineText {}
@@ -150,7 +150,7 @@ test "modal adds extra drawn nodes over the base window" {
 }
 
 test "a game with a missing version draws its install button" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let s = sample_state()
         s.games[0].runner = .Some("GE-Proton9-99")
         let _ = frame(s)

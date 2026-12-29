@@ -221,7 +221,7 @@ fn start_tidy(mut s: State, move job: proton.jobs.Job) {
     s.outbox.push(job)
 }
 
-fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
+fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     match report {
         .Loaded { world } => {
             let offered: Vec<proton.core.models.Runner> = []
@@ -345,17 +345,21 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs } {
         }
         .Edited { text, why } => {
             if why.is_empty() {
+                proton.core.log.note(text)
                 s.banner = text.clone()
                 s.outbox.push(.Load)
             } else {
+                proton.core.log.note(why)
                 s.banner = why.clone()
             }
         }
         .Removed { text, why } => {
             if why.is_empty() {
+                proton.core.log.note(text)
                 s.banner = text.clone()
                 s.outbox.push(.Load)
             } else {
+                proton.core.log.note(why)
                 s.banner = why.clone()
             }
         }
@@ -416,7 +420,7 @@ pub fn active_downloads(s: State) -> u64 {
 }
 
 /// Apply one message to the state. No filesystem, network or clock calls: work goes to `outbox`.
-pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
+pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     match msg {
         .PickFilter(i) => {
             if i < 0 {
