@@ -428,13 +428,6 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             let store = try { std.sys.Process.run(ask)?.stdout } catch { _ => "" }
             return files(.Open { what: if store.trim().is_empty() { "https://flathub.org/apps/com.valvesoftware.Steam" } else { "appstream://com.valvesoftware.Steam" } }, dirs)
         }
-        .RunProgram { launcher, game, exe } => {
-            try {
-                proton.core.runner.start(proton.core.runner.command(launcher, game, exe)?)?
-                out.push(.Said { text: "${proton.i18n.t(words, "run_started")}: ${proton.core.paths.basename(exe)}" })
-            } catch { e => out.push(.Failed { what: "run_failed", why: e.why.clone() }) }
-            return out
-        }
         .FindOldSettings => {
             let config_root = proton.core.paths.parent(dirs.config.clone())
             match proton.core.tinkergame.old_settings_in(config_root) {
@@ -601,7 +594,7 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             return out
         }
         // Jobs handled above and network jobs run on other tasks.
-        .Releases { .. } | .Catalog { .. } | .Install { .. } | .CheckApp | .ReadBadges { .. } | .Rate { .. } | .ReadCommunity { .. } | .GetCommunity { .. } | .FindPrograms { .. } | .ReadProgram { .. } | .LatestScaler | .ChangeScaler { .. } | .Choose { .. } => return out
+        .Releases { .. } | .Catalog { .. } | .Install { .. } | .CheckApp | .ReadBadges { .. } | .Rate { .. } | .ReadCommunity { .. } | .GetCommunity { .. } | .FindPrograms { .. } | .ReadProgram { .. } | .LatestScaler | .ChangeScaler { .. } | .RunProgram { .. } | .Choose { .. } => return out
     }
     out.push(.Loaded { world: load(dirs, [], data, config, programs) })
     out
@@ -689,6 +682,11 @@ pub linear struct Dialog {
 }
 
 /// The translation key for a file dialog that fails.
+pub fn run_started(dirs: proton.core.paths.Dirs, name: str) -> Report needs { std.sys.Fs, std.sys.Env } {
+    let (known, _) = settings(dirs)
+    .Said { text: "${proton.i18n.t(proton.i18n.chosen(known.language.clone()), "run_started")}: $name" }
+}
+
 pub fn dialog_error(purpose: Purpose) -> str { match purpose { .RunProgram { .. } => "run_failed", .AddFolder => "add_folder_failed", _ => "profile_failed" } }
 
 pub fn open_dialog(ask: proton.core.portal.Ask, purpose: Purpose) -> Dialog needs { std.sys.Env, std.sys.Unix } fails { proton.core.archive.Failure } {

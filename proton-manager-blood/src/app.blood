@@ -54,6 +54,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     let reports: std.sync.Channel<proton.jobs.Report> = std.sync.Channel.unbounded()
     let lists: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let counts: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
+    let runs: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let progress = proton.core.download.Progress {}
     let scalers: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let counting = proton.core.download.Progress {}
@@ -72,9 +73,10 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let c4 = fork { lists_task(lists, reports, dirs, env) }
         let c5 = fork { counts_task(counts, reports, dirs, counting) }
         let c6 = fork { counts_task(scalers, reports, dirs, scaling) }
+        let c7 = fork { runs_task(runs, reports, dirs, env) }
         let d = fork { ask_task(asks, reports, dialog) }
         let e = fork { theme_task(dialog, dark, env) }
-        dispatch(mut state, files, net, lists, counts, scalers, asks, reports)
+        dispatch(mut state, files, net, lists, counts, runs, scalers, asks, reports)
         let r = ui.app.Runner.open<ui.app.Main, proton.msg.Msg>()
         if family(installed_fonts()) is .Some(name) {
             let fonts = ui.app.FontSet.new()
@@ -90,6 +92,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let height = std.f32.max(if known.len() == 2 { known[1] } else { 680.0 }, 480.0)
         while r.next(mut state, { _: proton.state.State, mut sh: ui.app.Shell<ui.app.Main, proton.msg.Msg> =>
             sh.window(ui.app.MAIN, "Proton Manager", width, height)
+            sh.on_change({ now => proton.msg.Msg.Active(now.focused) })
             sh.every("jobs", std.time.millis(100), proton.msg.Msg.Tick)
         }, { _: ui.app.Main, s: proton.state.State, mut v: ui.View<proton.msg.Msg> => proton.ui.draw(s, mut v) }, { mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg> =>
             if msg is .Tick {
@@ -101,7 +104,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             }
             proton.ui.update(mut s, move msg, mut cmds)
             if s.quit { cmds.quit() }
-            dispatch(mut s, files, net, lists, counts, scalers, asks, reports)
+            dispatch(mut s, files, net, lists, counts, runs, scalers, asks, reports)
             if s.stopping { progress.cancelled.store(true, .Relaxed) }
         }) {
             // A window that cannot open would otherwise be asked for again and again.
@@ -133,6 +136,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         counting.cancelled.store(true, .Relaxed)
         scaling.cancelled.store(true, .Relaxed)
         counts.close()
+        runs.close()
         scalers.close()
         files.close()
         asks.close()
@@ -146,6 +150,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         std.tasks.Task.join(move c4)
         std.tasks.Task.join(move c5)
         std.tasks.Task.join(move c6)
+        std.tasks.Task.join(move c7)
         std.tasks.Task.join(move d)
         std.tasks.Task.join(move e)
     }
@@ -154,18 +159,21 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     net.release()
     lists.release()
     counts.release()
+    runs.release()
     scalers.release()
     asks.close_drain({ move dialog => proton.jobs.drop_dialog(move dialog) })
     reports.release()
     code
 }
 
-fn dispatch(mut s: proton.state.State, files: std.sync.Channel<proton.jobs.Job>, net: std.sync.Channel<proton.jobs.Job>, lists: std.sync.Channel<proton.jobs.Job>, counts: std.sync.Channel<proton.jobs.Job>, scalers: std.sync.Channel<proton.jobs.Job>, asks: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>) needs { std.sys.Fs, std.sys.Env, std.sys.Unix } {
+fn dispatch(mut s: proton.state.State, files: std.sync.Channel<proton.jobs.Job>, net: std.sync.Channel<proton.jobs.Job>, lists: std.sync.Channel<proton.jobs.Job>, counts: std.sync.Channel<proton.jobs.Job>, runs: std.sync.Channel<proton.jobs.Job>, scalers: std.sync.Channel<proton.jobs.Job>, asks: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>) needs { std.sys.Fs, std.sys.Env, std.sys.Unix } {
     for job in s.outbox {
         if job is .Install { .. } {
             let _ = net.send(job.clone())
         } else if job is .GetCommunity { .. } {
             let _ = counts.send(job.clone())
+        } else if job is .RunProgram { .. } {
+            let _ = runs.send(job.clone())
         } else if job is .ChangeScaler { .. } {
             let _ = scalers.send(job.clone())
         } else if job is .Releases { .. } || job is .CheckApp || job is .ReadBadges { .. } || job is .Rate { .. } || job is .ReadCommunity { .. } || job is .Catalog { .. } || job is .FindPrograms { .. } || job is .ReadProgram { .. } || job is .LatestScaler {
@@ -206,6 +214,38 @@ fn files_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel
             for report in proton.jobs.files(job, dirs, data, config, programs) { let _ = reports.send(report.clone()) }
         }
     }
+}
+
+/// Starts programs in the prefix of a game and tells how they ended. They go on when this app closes.
+fn runs_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, env: std.sys.EnvMap) needs { std.sys.Fs, std.sys.Process } {
+    let going: Vec<(str, std.sys.IoChild)> = []
+    provide { std.sys.Env.Fixed(env.clone()) } {
+        loop {
+            match jobs.recv_timeout(1000000000) {
+                .Ok(job) => if job is .RunProgram { launcher, game, exe } {
+                    let name = proton.core.paths.basename(exe)
+                    let _ = reports.send(proton.jobs.run_started(dirs, name))
+                    try { going.push((name, proton.core.runner.spawn(proton.core.runner.command(launcher, game, exe)?)?)) } catch { e => { let _ = reports.send(.Failed { what: "run_failed", why: "$name: ${e.why}" }) } }
+                }
+                .Err(.Timeout) => {}
+                .Err(.Closed) => break
+            }
+            let at: u64 = 0
+            while at < going.len() {
+                let ended = try { std.sys.IoChild.try_wait(mut going[at].1)? } catch { _ => .Some(.Unknown) }
+                if ended is .Some(exit) {
+                    let (name, child) = try { going.swap_remove(at)? } catch { _ => break }
+                    let why = proton.core.runner.exit_problem(exit)
+                    if !why.is_empty() { let _ = reports.send(.Failed { what: "run_failed", why: "$name: $why" }) }
+                    try { let _ = std.sys.IoChild.close_exit(move child)? } catch { _ => {} }
+                } else { at += 1 }
+            }
+        }
+    }
+    going.drain_with({ move one =>
+        let (_, child) = move one
+        proton.core.runner.let_go(move child)
+    })
 }
 
 fn net_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, progress: proton.core.download.Progress, env: std.sys.EnvMap) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } {

@@ -90,26 +90,25 @@ fn chip(mut v: ui.View<proton.msg.Msg>, one: Chip) needs { std.sys.Fs, Paint } {
 }
 
 /// Chips in as many rows as they need.
-// shortcut: widths are guessed from the count of letters, use a wrapping row when ui has one
-fn chips(mut v: ui.View<proton.msg.Msg>, key: str, all: Vec<Chip>, width: f32, right: bool = false) needs { std.sys.Fs, Paint } {
+fn chips(mut v: ui.View<proton.msg.Msg>, key: str, all: Vec<Chip>, width: f32, right: bool = false, gap: f32 = 8.0) needs { std.sys.Fs, Paint } {
     let rows: Vec<Vec<Chip>> = []
     let used: f32 = 0.0
     for one in all {
-        let wide = std.text.char_count(one.word).to_f32() * 6.6 + 26.0
-        if rows.is_empty() || used + 8.0 + wide > width {
+        let wide = v.measure_text(one.word, font(12.0, if one.look == .Main { SEMIBOLD } else { SANS })) + 26.0
+        if rows.is_empty() || used + gap + wide > width {
             rows.push([])
             used = wide
         } else {
-            used += 8.0 + wide
+            used += gap + wide
         }
         let last = rows.len() - 1
         rows[last].push(one.clone())
     }
-    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: if right { .End } else { .Start } }) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: gap, align: if right { .End } else { .Start } }) {
         mut v => {
             for nth in 0..rows.len() {
                 let row = rows[nth].clone()
-                v.row("row-${nth}", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) {
+                v.row("row-${nth}", ui.Box { w: .Hug, h: .Hug, gap: gap, align: .Center }) {
                     mut v => { for one in row { chip(mut v, one) } }
                 }
             }

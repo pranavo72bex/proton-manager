@@ -10,23 +10,6 @@ fn input(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, value:
     v.field("input", proton.i18n.t(s.lang, key), value, ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 34.0 }, style: style }, { move text => make(text) })
 }
 
-/// The field shows a dot for each letter of a secret; the text it sends back holds the dots that stayed and the new letters.
-fn unmask(old: str, typed: str) -> str {
-    let kept: Vec<str> = []
-    for c in old.chars() { kept.push(std.text.from_scalar(c)) }
-    let now: Vec<str> = []
-    for c in typed.chars() { now.push(std.text.from_scalar(c)) }
-    let front: u64 = 0
-    while front < now.len() && front < kept.len() && now[front] == "•" { front += 1 }
-    let back: u64 = 0
-    while back < now.len() - front && back < kept.len() - front && now[now.len() - 1 - back] == "•" { back += 1 }
-    let out = ""
-    for idx in 0..front { out = "$out${kept[idx]}" }
-    for idx in front..now.len() - back { if now[idx] != "•" { out = "$out${now[idx]}" } }
-    for idx in kept.len() - back..kept.len() { out = "$out${kept[idx]}" }
-    out
-}
-
 fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {
     let set = s.settings.clone()
     page_column(mut v, "settings", { mut v =>
@@ -50,10 +33,6 @@ fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { 
         })
         launcher_part(s, mut v)
         part(mut v, "network", proton.i18n.t(s.lang, "settings_network"), "", { mut v =>
-            let dots = ""
-            for _c in set.github_token.chars() { dots = "$dots•" }
-            let token = set.github_token.clone()
-            hint_row(mut v, "github_token", proton.i18n.t(s.lang, "github_token"), proton.i18n.t(s.lang, "github_token_hint"), { mut v => input(s, mut v, "github_token", dots, { text => .Set(.Token(unmask(token, text))) }) })
             hint_row(mut v, "proxy", proton.i18n.t(s.lang, "proxy"), proton.i18n.t(s.lang, "proxy_hint"), { mut v => input(s, mut v, "proxy", set.proxy, { text => .Set(.Proxy(text.clone())) }) })
             hint_row(mut v, "github_mirror", proton.i18n.t(s.lang, "github_mirror"), proton.i18n.t(s.lang, "github_mirror_hint"), { mut v => input(s, mut v, "github_mirror", set.github_mirror, { text => .Set(.Mirror(text.clone())) }) })
             hint_row(mut v, "catalog", proton.i18n.t(s.lang, "catalog"), proton.i18n.t(s.lang, "catalog_hint"), { mut v =>
@@ -77,7 +56,8 @@ fn theme_pills(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { st
     let all: Vec<(str, str)> = [("system", proton.i18n.t(s.lang, "theme_system")), ("light", proton.i18n.t(s.lang, "theme_light")), ("dark", proton.i18n.t(s.lang, "theme_dark")), ("adwaita", "Adwaita"), ("breeze", "Breeze"), ("steamos", "SteamOS"), ("oled", "OLED")]
     let chips_all: Vec<Chip> = []
     for (id, name) in all { chips_all.push(Chip { key: "theme-$id", word: name.clone(), look: if s.settings.theme == id { .Main } else { .Plain }, ready: true, tip: "", msg: .Set(.Theme(id.clone())) }) }
-    chips(mut v, "themes", chips_all, 440.0, true)
+    // The label keeps 30 % of the row, as in the Rust app.
+    chips(mut v, "themes", chips_all, 381.0, true, 4.0)
 }
 
 fn launcher_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std.sys.Fs, Paint } {

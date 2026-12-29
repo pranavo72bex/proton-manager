@@ -372,3 +372,19 @@ test "a tip shows after half a second, stays in place, and goes after a click" {
         assert s.tip.text == ""
     }
 }
+
+test "coming back to the window reads the folders again and keeps the page" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.query = "ge"
+        s.outbox = []
+        apply(mut s, .Active(false))
+        assert !s.active && s.outbox.is_empty()
+        apply(mut s, .Active(true))
+        assert s.active && s.outbox.len() == 1 && s.outbox[0] is .Load
+        assert s.query == "ge"
+        // The size of the window changed, not the focus.
+        apply(mut s, .Active(true))
+        assert s.outbox.len() == 1
+    }
+}

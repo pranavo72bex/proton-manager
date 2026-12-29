@@ -65,7 +65,6 @@ pub enum Setting {
     CheckUpdates(bool)
     Badges(bool)
     CloseAfterStart(bool)
-    Token(str)
     Proxy(str)
     Mirror(str)
     Catalog(str)
@@ -516,6 +515,8 @@ fn close_list(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, st
 }
 
 /// Closes what lies on top: a list, then the panel of a game.
+pub fn in_overlay(s: State) -> bool { s.picker is .Some(_) || s.list != .None || s.editor is .Some(_) }
+
 fn escape(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     if s.picker is .Some(_) || s.list != .None { close_list(mut s); return }
     let leaving = (s.editor.clone() ?? return).leaving
@@ -552,7 +553,6 @@ fn set(mut s: State, one: Setting) needs { std.sys.Fs, std.sys.Process, std.sys.
             ask_badges(mut s)
         }
         .CloseAfterStart(on) => s.settings.close_after_start = on
-        .Token(text) => s.settings.github_token = text.trim().clone()
         .Proxy(text) => s.settings.proxy = text.trim().clone()
         .Mirror(text) => s.settings.github_mirror = text.trim().clone()
         .Catalog(text) => s.settings.catalog = text.trim().clone()
@@ -809,10 +809,12 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             s.query = ""
         }
         .Escape => { escape(mut s) }
-        .WindowChanged { active, w, h } => {
-            s.active = active
-            if w > 0.0 && h > 0.0 { s.settings.window = .Some([w, h]) }
+        .Active(on) => {
+            // Steam installs Valve's builds itself: see what it did when the user comes back.
+            if on && !s.active { s.outbox.push(.Load) }
+            s.active = on
         }
+        .FocusSearch => {}
         .DismissBanner => { say(mut s, "") }
         .CloseWindow => {
             if !s.pending.is_empty() && !s.close_warned {

@@ -198,11 +198,28 @@ test "every page draws in every theme, wide and narrow" {
     }
 }
 
-test "a secret keeps its hidden letters while it is edited" {
-    assert unmask("", "a") == "a"
-    assert unmask("abc", "•••d") == "abcd"
-    assert unmask("abc", "••") == "ab"
-    assert unmask("abc", "•x••") == "axbc"
-    assert unmask("abc", "") == ""
-    assert unmask("abc", "new") == "new"
+fn bound(s: proton.state.State, ch: u32) -> bool needs { std.sys.Fs } {
+    let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+    ui.bound_key_slot(w, .Char { ch: ch }, ui.Mods { cmd: true }) is .Some(_)
+}
+
+test "the Ctrl keys work on the pages that have them" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let s = sample_state()
+        s.list = .None
+        s.view = .All
+        s.loading = 0
+        let keys: Vec<u32> = ['f', 'r', 'b', ',']
+        for ch in keys { assert bound(s, ch) }
+        // Settings has no search field.
+        s.view = .Settings
+        assert !bound(s, 'f')
+        assert bound(s, 'b')
+        // A dialog keeps the keys for itself.
+        s.list = .Welcome
+        for ch in keys { assert !bound(s, ch) }
+    }
 }

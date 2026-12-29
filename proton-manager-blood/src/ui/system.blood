@@ -3,7 +3,7 @@ namespace proton.ui
 /// The middle column of a page of cards.
 fn page_column(mut v: ui.View<proton.msg.Msg>, key: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
     v.scroll(key, ui.Box { w: .Fill, h: .Fill, align: .Center }) {
-        mut v => v.col("column", ui.Box { w: .Fill, h: .Hug, max_w: 688.0, gap: 20.0, style: v.style(ui.Style.plain().with_pad_all(24.0)) }) { mut v => body(mut v) }
+        mut v => v.col("column", ui.Box { w: .Fill, h: .Hug, max_w: 640.0, gap: 20.0, style: v.style(ui.Style.plain().with_pad_all(24.0)) }) { mut v => body(mut v) }
     }
 }
 
@@ -11,7 +11,7 @@ fn page_column(mut v: ui.View<proton.msg.Msg>, key: str, body: |mut ui.View<prot
 fn part(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { std.sys.Fs, Paint } {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) {
         mut v => {
-            card_heading(mut v, "heading", title)
+            v.text_box("heading", title, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 4.0 }, ..ui.Style.plain().with_color(muted_color()).with_font(font(12.0, SEMIBOLD)) }))
             if !words.is_empty() { v.text_box("about", words, .Fill, .Hug, v.style(ui.Style.plain().with_color(muted_color()).with_font(muted_text()).with_pad_xy(8.0, 0.0))) }
             v.col("card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) { mut v => body(mut v) }
         }
@@ -42,7 +42,7 @@ fn check_row(s: proton.state.State, nth: u64, check: proton.core.system.Check, m
                     v.col("words", ui.Box { w: .Fill, h: .Hug }) {
                         mut v => {
                             v.text_box("name", proton.i18n.t(s.lang, check.name), .Fill, .Hug, plain_text_style(mut v, text_color()))
-                            v.text_box("found", check.found, .Fill, .Hug, tiny_text_style(mut v, muted_color()))
+                            if !check.found.is_empty() { v.text_box("found", check.found, .Fill, .Hug, tiny_text_style(mut v, muted_color())) }
                         }
                     }
                     tag_label(mut v, "state", proton.i18n.t(s.lang, if check.ok { "check_ok" } else { "check_fix" }), if check.ok { success_color() } else { warning_color() })
@@ -60,7 +60,6 @@ fn check_row(s: proton.state.State, nth: u64, check: proton.core.system.Check, m
             }
         }
     }
-    line(mut v, "check-$nth-line")
 }
 
 fn delete_word(s: proton.state.State, path: str) -> str { proton.i18n.t(s.lang, if s.confirming == path { "delete_saves" } else { "delete" }) }

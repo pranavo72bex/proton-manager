@@ -80,3 +80,17 @@ test "damaged settings are backed up and reported" {
         assert std.sys.Fs.read_text("${path}.damaged")? == "{\"theme\": "
     }
 }
+
+test "a token of the Rust app stays in the file" {
+    provide { std.sys.MemFs } {
+        let path = "/home/u/.config/proton-manager/settings.json"
+        std.sys.Fs.make_dir_all("/home/u/.config/proton-manager")?
+        std.sys.write_text(path, "{\"theme\":\"dark\",\"github_token\":\"abc\"}")?
+        let (s, problem) = load(path)
+        assert problem == ""
+        s.theme = "light"
+        save(path, s)?
+        let text = std.sys.Fs.read_text(path)?
+        assert text.contains("github_token") && text.contains("abc") && text.contains("light")
+    }
+}

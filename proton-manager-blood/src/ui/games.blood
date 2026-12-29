@@ -158,11 +158,11 @@ fn games_bar(s: proton.state.State, launcher: proton.core.models.Launcher, mut v
 /// A word in the header that sorts the games.
 fn sort_word(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, word: str, by_tool: bool) needs { std.sys.Fs, Paint } {
     let chosen = s.sort_by_tool == by_tool
-    let style = v.style(ui.Style.plain().with_color(if chosen { accent_text() } else { muted_color() }).with_hover_color(text_color()).with_font(muted_text()))
+    let style = v.style(ui.Style.plain().with_bg(ui.Color.clear()).with_color(if chosen { accent_text() } else { muted_color() }).with_hover_color(text_color()).with_font(muted_text()))
     v.stack("sort-${word}-box", ui.Box { w: .Hug, h: .Hug }) {
         mut v => {
             let name = proton.i18n.t(s.lang, word)
-            v.button_styled("sort-${word}", if chosen { "$name ↓" } else { name }, style, .SortGames(by_tool))
+            v.button_box("sort-${word}", if chosen { "$name ↓" } else { name }, .Hug, .Hug, style, .SortGames(by_tool))
         }
     }
     tip(mut v, "${proton.i18n.t(s.lang, "sort_by")} ${proton.i18n.t(s.lang, word)}")
@@ -198,7 +198,7 @@ fn draw_games(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { std
     games_bar(s, launcher, mut v)
     let compact = is_compact(s, mut v)
     let actions = game_actions_width(s, launcher)
-    v.row("games-head", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_color(muted_color()).with_font(muted_text()).with_pad_xy(12.0, 0.0)) }) {
+    v.row("games-head", ui.Box { w: .Fill, h: .Fixed { pt: 37.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_color(muted_color()).with_font(muted_text()).with_pad_xy(12.0, 0.0)) }) {
         mut v => {
             let (some, all) = proton.state.all_selected(s, shown)
             if some { tick(mut v, "select-all", proton.i18n.t(s.lang, "select_all"), all, .SelectShown) } else { v.spacer("no-select-all", .Fixed { pt: 18.0 }, .Fixed { pt: 18.0 }) }

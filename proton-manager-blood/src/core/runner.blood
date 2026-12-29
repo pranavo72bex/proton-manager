@@ -100,6 +100,32 @@ fn flatpak(root: str) -> Option<str> {
 
 /// Starts a program that goes on when this app closes.
 pub fn start(run: Run) needs { std.sys.Process, std.sys.Env } fails { proton.core.archive.Failure } {
+    let_go(spawn(run)?)
+}
+
+/// Lets a program go on without this app.
+pub fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
+    let left = std.sys.IoChild.detach(move child)
+    match move left {
+        .Ok { .. } => {}
+        .Err { error } => {
+            let std.sys.IoDetachError { child, error: _ } = move error
+            std.sys.IoChild.abort(move child)
+        }
+    }
+}
+
+/// Why a program that ended did not run properly, or nothing.
+pub fn exit_problem(exit: std.sys.Exit) -> str {
+    match exit {
+        .Code { code } => if code == 0 { "" } else { "exit status: $code" }
+        .Signal { number } => "signal: $number"
+        .Unknown => "it ended without a status"
+    }
+}
+
+/// Starts a program that `let_go` or its end must follow.
+pub fn spawn(run: Run) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { proton.core.archive.Failure } {
     let command = std.sys.command(run.program.clone())
     command.args = run.args.clone()
     command.cwd = run.cwd.clone()
@@ -112,15 +138,5 @@ pub fn start(run: Run) needs { std.sys.Process, std.sys.Env } fails { proton.cor
         command.env = .Some(env)
     }
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
-    try {
-        let child = std.sys.spawn_io(command, options)?
-        let left = std.sys.IoChild.detach(move child)
-        match move left {
-            .Ok { .. } => {}
-            .Err { error } => {
-                let std.sys.IoDetachError { child, error: _ } = move error
-                std.sys.IoChild.abort(move child)
-            }
-        }
-    } catch { e => fail refused("${run.program}: ${proton.core.archive.io_failure(e).why}") }
+    try { std.sys.spawn_io(command, options)? } catch { e => fail refused("${run.program}: ${proton.core.archive.io_failure(e).why}") }
 }

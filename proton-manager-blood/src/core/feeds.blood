@@ -186,7 +186,6 @@ const MAX_ANSWER: u64 = 33554432
 fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str, words: proton.i18n.Words) -> Answer needs { http.Client, std.sys.Fs } fails { proton.core.archive.Failure } {
     let request = try {
         let request = proton.core.download.request(url, net)?.with_header("Accept", "application/vnd.github.v3+json")?
-        if github && !net.token.is_empty() && url.starts_with("https://api.github.com/") { request = request.with_header("Authorization", "Bearer ${net.token}")? }
         if !etag.is_empty() { request = request.with_header("If-None-Match", etag)? }
         request
     } catch {

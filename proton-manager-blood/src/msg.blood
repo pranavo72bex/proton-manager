@@ -79,7 +79,9 @@ pub enum Msg {
     DropFiles(Vec<str>)
     BrowseTools
     Escape
-    WindowChanged { active: bool, w: f32, h: f32 }
+    Active(bool)
+    /// Puts the cursor in the search field.
+    FocusSearch
 }
 
 /// What the user does in the panel of a game.

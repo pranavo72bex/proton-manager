@@ -15,7 +15,7 @@ Code note 16e to 44d (2026-12-29): the ticked `Code` lines are written and the a
 - 20e: the result of the program is not shown. 22c: it is not checked that badges load at the start.
 - 25d to 25f, 29c, 31a, 32a and 32b: gamepad, file drop, load on focus and proxy are missing.
 - 36c, 39a and 40a: the look differs from Rust (title words, page width, lines between rows). 37a: not compared.
-- 40f: the Settings page has a `github_token` field, but task 0 says there must be none. The user must decide.
+- 40f: only `proxy` is missing (task 32).
 - 41b: the focus in dialogs is not checked. 41d: the list does not close when the downloads end.
 - 42a and 42c: the Ctrl keys are missing, and Tab is not checked.
 
@@ -1231,7 +1231,7 @@ Fix each one, or ask the user if it may stay. Write the answer here.
 - [ ] If `HOME` is not set, Rust still finds the home folder. Blood does not.
 - [ ] The old Rust app restores only the first part of a backup made by the Blood app. Blood and `tar xzf` read all of it. Write this in `README.md`.
 - [ ] **Security.** The user decided on 2026-12-29: no GitHub token (task 0), only downloads. The makers of Blood say that its encryption and `https` code is not checked by experts and is not for production. The app still downloads programs with it, so the SHA-256 check is important: every download with a known SHA-256 is checked, and a download without one shows a warning. Tick this when task 0 is done and both are tested.
-- [ ] Rust has a GitHub token in Settings, Blood has none. This may stay. `github_limit` has another text in Blood.
+- [x] Rust has a GitHub token in Settings, Blood has none. The user decided on 2026-12-29 that this stays. `github_limit` has another text in Blood.
 - [ ] Gamepad: no function found in Blood (task 25).
 - [ ] Dropping a file on the window: no function found in Blood (task 29).
 

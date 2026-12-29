@@ -55,3 +55,9 @@ test "uses wine for a wine game" {
         assert run.env[0] == ("WINEPREFIX", "/z/prefix")
     }
 }
+
+test "a program that ends badly says how" {
+    assert exit_problem(.Code { code: 0 }) == ""
+    assert exit_problem(.Code { code: 3 }) == "exit status: 3"
+    assert exit_problem(.Signal { number: 9 }) == "signal: 9"
+}
