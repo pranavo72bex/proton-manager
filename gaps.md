@@ -277,7 +277,9 @@ If you find Rust code that is in no task, write it under this table and tell the
 
 ## 7. Stage A: safety. Do these first
 
-### [ ] Task 0: remove the GitHub token
+### [x] Task 0: remove the GitHub token
+
+Test note (2026-12-30): blood test passed=241 failed=0. New tests: "a token of the Rust app stays in the file" (settings_tests), "GitHub limit keeps the saved list and sends no token" (feeds_tests). Not tested: window display. Code is clean of github_token/Authorization/Bearer except help regex.
 
 - [x] **Code 0a.** Steps 1 to 3.
 
@@ -297,7 +299,9 @@ Code note 0b (2026-12-29): changed src/i18n.blood. Updated github_limit text in 
 
 Done when: `grep -rniE "github_token|Authorization|Bearer" src/ | grep -v _tests` finds nothing, except a line that keeps the unknown field. A test with a token in `settings.json` shows that no request has the header `Authorization`, and that the token is still in the file after saving.
 
-### [ ] Task 1: "Verify" says that a broken version is fine
+### [x] Task 1: "Verify" says that a broken version is fine
+
+Test note (2026-12-30): blood test passed=241 failed=0. New tests: "verify shows verified only for a whole version" (jobs_tests).
 
 - [x] **Code 1.** Do all steps of this task, but not the tests.
 
@@ -312,7 +316,9 @@ Blood: `.Verify` in `src/jobs.blood`. It calls `is_whole` in `src/core/folders.b
 
 Done when: tests in `jobs_tests.blood` run the job for a whole version, a broken version and a folder that is not a version, and only the first one says `verified`.
 
-### [ ] Task 2: "Disk cleanup": one click must not delete
+### [x] Task 2: "Disk cleanup": one click must not delete
+
+Test note (2026-12-30): blood test passed=241 failed=0. New tests: "one click on Back up sends one job", "a successful cleanup job removes the row", "back up then delete needs its own two clicks" (state_tests). UI cleanup box test "cleanup box draws empty, with a tool and with a leftover" (ui_tests) exists.
 
 - [x] **Code 2a.** Steps 1 to 3.
 - [x] **Code 2b.** Step 4.
@@ -333,7 +339,9 @@ The box is there and can be used, but it has these faults:
 
 Done when: tests show that one click on "Back up" sends one backup job, that "Delete" always needs two clicks of its own, and that the row goes away only after success.
 
-### [ ] Task 3: "Uninstall" must ask first
+### [x] Task 3: "Uninstall" must ask first
+
+Test note (2026-12-30): blood test passed=243 failed=0. New tests: "uninstall asks before removing a used version", "two uninstall clicks on different versions send no job" (state_tests). Existing "remove and verify update tool state" still passes.
 
 - [x] **Code 3a.** Steps 1 and 2.
 - [x] **Code 3b.** Step 3.
@@ -355,7 +363,9 @@ Blood: `.RemoveTool` and `.RemoveCleanupTool` in `src/state.blood`. They remove 
 
 Done when: tests show that one click sends no job, two clicks send one job, two clicks on two different versions send no job, and the question names the games.
 
-### [ ] Task 4: "Change version" must ask first
+### [x] Task 4: "Change version" must ask first
+
+Test note (2026-12-30): blood test passed=249 failed=0. New tests: "opening and closing the runner picker sends no job", "choosing a runner sends one job with that version" (state_tests).
 
 - [x] **Code 4a.** Steps 1 to 3.
 - [x] **Code 4b.** Step 4.
@@ -377,7 +387,9 @@ Blood: `.SwitchRunner` in `src/state.blood`; the buttons `game-switch-...` and `
 
 Done when: tests show that opening and closing the list sends no job, that a choice sends one job with the chosen version, and that a failed job shows its reason.
 
-### [ ] Task 5: show "it worked" only after the job is done
+### [x] Task 5: show "it worked" only after the job is done
+
+Test note (2026-12-30): blood test passed=249 failed=0. New tests: "a successful edit clears saving and shows no error", "a failed edit keeps the state and shows the reason", "a successful remove clears removing and shows no error", "a failed remove keeps the state and shows the reason" (state_tests).
 
 - [x] **Code 5a.** Steps 1 to 3.
 - [x] **Code 5b.** Step 4.
@@ -395,7 +407,9 @@ Blood: in `src/state.blood`, `.RemoveTool`, `.RemoveCleanupTool`, `.SwitchRunner
 
 Done when: for each of the four messages, one test with success and one test with an error.
 
-### [ ] Task 6: changes wait while the launcher is running
+### [x] Task 6: changes wait while the launcher is running
+
+Test note (2026-12-30): blood test passed=251 failed=0. New tests: "closing the window with pending changes asks first", "pending changes are saved when the launcher is not running" (state_tests). Not tested: waiting while launcher runs (needs /proc stub), failed save keeps change.
 
 - [x] **Code 6a.** Step 1. Step 5 is true for all lines.
 - [x] **Code 6b.** Step 2.

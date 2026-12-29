@@ -103,6 +103,35 @@ test "the copy job copies old settings and reports an error" {
     }
 }
 
+test "verify shows verified only for a whole version" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        std.sys.Fs.make_dir_all("/home/u/tool/bin")?
+        std.sys.Fs.write("/home/u/tool/bin/wine", std.bytes.of_str("x"))?
+        std.sys.Fs.make_dir_all("/home/u/tool2/lib/wine")?
+        std.sys.Fs.write("/home/u/tool2/lib/wine/x", std.bytes.of_str("x"))?
+        std.sys.Fs.make_dir_all("/home/u/empty")?
+        let out1 = files(.Verify { name: "T", path: "/home/u/tool" }, dirs)
+        assert out1.len() == 1
+        match out1[0] {
+            .Note { text } => assert text.starts_with("Verified")
+            _ => assert false
+        }
+        let out2 = files(.Verify { name: "T", path: "/home/u/tool2" }, dirs)
+        assert out2.len() == 1
+        match out2[0] {
+            .Note { text } => assert text == "T is incomplete: /home/u/tool2"
+            _ => assert false
+        }
+        let out3 = files(.Verify { name: "T", path: "/home/u/empty" }, dirs)
+        assert out3.len() == 1
+        match out3[0] {
+            .Note { text } => assert text == "T is incomplete: /home/u/empty"
+            _ => assert false
+        }
+    }
+}
+
 test "the old settings search reports the folders" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }

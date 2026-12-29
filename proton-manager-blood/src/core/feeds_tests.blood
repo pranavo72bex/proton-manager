@@ -51,6 +51,24 @@ test "a workflow offers only successful builds of its own branch" {
     assert found[0].preview
 }
 
+test "GitHub limit keeps the saved list and sends no token" {
+    provide { std.sys.MemFs, std.tasks.SimClock } {
+        let route = http.StubRoute.ok(.Get, .Any, 403, http.ClientHeaders.new(), std.bytes.of_str(""))
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(route)) } {
+            std.sys.Fs.make_dir_all("/c")?
+            std.sys.Fs.write("/c/proton-ge.json", std.bytes.of_str(LIST))?
+            let words = proton.i18n.load(.None)
+            let (entries, why) = releases(ge(), "/c", proton.core.download.Net {}, true, words)?
+            assert entries.len() == 1
+            assert why == "GitHub allows no more requests for now. Wait up to an hour."
+            for req in http.ClientStubCtrl.requests() {
+                assert !req.headers.contains("Authorization")
+            }
+            assert http.ClientStubCtrl.request_count() >= 1
+        }
+    }
+}
+
 test "a list is saved, kept when unchanged, and used when the host fails" {
     let (count, why, etag) = load(stub(200, "\"v1\"", LIST)?, false)?
     assert why == ""
