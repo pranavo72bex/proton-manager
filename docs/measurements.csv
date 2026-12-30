@@ -13,3 +13,4 @@ round,date,change,size_mb,ram_mb,cpu_ms,start_ms
 11,2026-12-27,Keep Save in view in a low window,48.1,152,0.36,4.0
 12,2026-12-30,Rewrite in Blood,19.7,161,1.67,5.9
 13,2026-12-30,Load no OpenGL drivers and wake less often,19.5,120,0.56,5.9
+14,2026-12-30,Build for size and wait without a clock,16.0,117,0.35,4.8

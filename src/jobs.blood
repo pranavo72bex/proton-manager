@@ -696,7 +696,7 @@ pub fn drop_dialog(move dialog: Dialog) needs { std.sys.Fs } {
 }
 
 /// Asks for a file and tells what it was chosen for.
-pub fn choose(move dialog: Dialog, stop: proton.core.download.Progress) -> Vec<Report> needs { std.sys.Fs, std.sys.Poll } {
+pub fn choose(move dialog: Dialog, stop: std.os.Fd) -> Vec<Report> needs { std.sys.Fs, std.sys.Poll } {
     let Dialog { fd, ask, purpose } = move dialog
     try {
         let paths = proton.core.portal.choose(move fd, ask, stop)? ?? return []

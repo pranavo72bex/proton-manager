@@ -52,7 +52,7 @@ installed, lets you search for a version, and downloads it into the right folder
   with one step. A download is checked against its SHA-256 checksum when the
   source publishes one, and continues where it stopped after a lost connection
   or a restart of the app.
-- **Small and fast.** One native program and its graphics library, about 20 MB.
+- **Small and fast.** One native program and its graphics library, about 16 MB.
   It needs no browser and no runtime.
 - **Private.** It reads release lists and downloads the archives you pick, from
   the projects' own pages or through Steam. Only the
@@ -320,7 +320,7 @@ Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood build && ./proton_manager   # build and start
+blood build --opt=z && ./proton_manager   # build and start
 blood test                        # run the tests
 ```
 
@@ -387,7 +387,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood test
 blood check
 blood lint
-blood build
+blood build --opt=z
 ```
 
 After a change that could affect speed or size, run `packaging/wgpu.sh target/wgpu` once and then

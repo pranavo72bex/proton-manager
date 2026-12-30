@@ -118,7 +118,9 @@ pub fn lutris_config_dir(root: str) -> str needs { std.sys.Fs } {
 
 /// What a path leads to. `std.sys.Fs.stat` describes the link itself.
 pub fn stat(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+    // Resolving looks at every part of the path, so only a link pays for it.
+    let own = std.sys.Fs.stat(path)?
+    if own.kind == .Symlink { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? } else { own }
 }
 
 pub fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
@@ -244,13 +246,14 @@ pub fn candidates_xdg(home: str, data: str, config: str, programs: Programs) -> 
         let roots = def.3
         let program = programs_names[di].clone()
         di += 1
-        if !is_installed(program, programs) { continue }
         let found: Option<str> = .None
         for root in roots {
             if root.is_empty() { continue }
             if dir_exists(root) { found = .Some(root.clone()); break }
         }
         if found is .None { continue }
+        // Asked last: this looks through every folder of PATH.
+        if !is_installed(program, programs) { continue }
         let root = match found { .Some(value) => value, .None => continue }
         let canon = canonicalize(root)
         let duplicate = false

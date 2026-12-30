@@ -53,7 +53,7 @@ jobs:
         env:
           BLOOD_CPU: generic
         run: |
-          blood build
+          blood build --opt=z
           packaging/stage.sh stage
 
       - name: Build .deb, .rpm and pacman packages

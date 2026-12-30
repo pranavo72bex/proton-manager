@@ -104,3 +104,15 @@ test "the dark colours of the desktop are read" {
     try { let _ = changed(cut.slice(0, cut.len() - 2))? } catch { _ => failed = true }
     assert failed
 }
+
+test "a dialog that waits for the desktop ends when the app closes" {
+    provide { std.sys.Host } {
+        let (stop, running) = std.sys.Unix.pair()?
+        defer std.sys.Fs.close_quiet(move stop)
+        std.sys.Fs.close_quiet(move running)
+        let (desktop, fd) = std.sys.Unix.pair()?
+        defer std.sys.Fs.close_quiet(move desktop)
+        let why = try { let _ = choose(move fd, .Folder { title: "" }, stop)?; "" } catch { e => e.why.clone() }
+        assert why.contains("the app closes")
+    }
+}

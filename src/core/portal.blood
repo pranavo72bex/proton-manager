@@ -312,17 +312,18 @@ fn socket(address: str) -> Option<str> {
     .None
 }
 
-/// Waits for bytes and adds them. The wait ends when the app closes.
-fn more(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, stop: proton.core.download.Progress) needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+/// Marks the connection that closes when the app does.
+const STOP: u64 = 2
+
+/// Waits for bytes and adds them. The wait ends when the app closes its end of `stop`.
+fn more(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes) needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
-    while events.is_empty() {
-        if proton.core.download.is_cancelled(stop) { fail refused("the app closes") }
-        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(500000000))?
-    }
+    while events.is_empty() { let _ = std.sys.Poll.wait(mut poller, mut events, .None)? }
+    for event in events { if event.token.raw == STOP { fail refused("the app closes") } }
     if std.sys.Fs.read_some(fd, mut input)? == 0 { fail refused("the desktop closed the connection") }
 }
 
-fn next(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, stop: proton.core.download.Progress) -> Message needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn next(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes) -> Message needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     loop {
         if parse(input.view_of())? is .Some(found) {
             let left = std.bytes.Bytes.new()
@@ -330,14 +331,14 @@ fn next(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, s
             input = left
             return found.0.clone()
         }
-        more(fd, mut poller, mut input, stop)?
+        more(fd, mut poller, mut input)?
     }
 }
 
 /// The answer to the call with this number.
-fn reply(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, stop: proton.core.download.Progress, serial: u32) -> Message needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn reply(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, serial: u32) -> Message needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     loop {
-        let m = next(fd, mut poller, mut input, stop)?
+        let m = next(fd, mut poller, mut input)?
         if m.reply_to != serial { continue }
         if m.kind == 3 {
             let r = Reader { bytes: m.body.clone() }
@@ -348,38 +349,38 @@ fn reply(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, 
 }
 
 /// Signs in to the desktop session and asks for the signals that fit the rule. Gives the name of this connection.
-fn sign_in(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, stop: proton.core.download.Progress, signals: str) -> str needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn sign_in(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, signals: str) -> str needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     // The server takes the user from the socket when the client names none.
     std.sys.Fs.write_all(fd, std.bytes.of_str("\0AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n").view_of())?
     let greeting = ""
     while !greeting.contains("OK ") || !greeting.ends_with("\r\n") {
         if greeting.contains("REJECTED") || input.len() > 4096 { fail refused("the desktop refused the connection") }
-        more(fd, mut poller, mut input, stop)?
+        more(fd, mut poller, mut input)?
         greeting = std.text.from_utf8_lossy(input.view_of())
     }
     input.clear()
     let bus = "org.freedesktop.DBus"
     let nothing = std.bytes.Bytes.new()
     std.sys.Fs.write_all(fd, call(1, bus, "/org/freedesktop/DBus", bus, "Hello", "", nothing).view_of())?
-    let hello = Reader { bytes: reply(fd, mut poller, mut input, stop, 1)?.body.clone() }
+    let hello = Reader { bytes: reply(fd, mut poller, mut input, 1)?.body.clone() }
     let name = text(mut hello)?
     let rule = std.bytes.Bytes.new()
     put_text(mut rule, "type='signal',sender='$DESKTOP',$signals")
     std.sys.Fs.write_all(fd, call(2, bus, "/org/freedesktop/DBus", bus, "AddMatch", "s", rule).view_of())?
-    let _ = reply(fd, mut poller, mut input, stop, 2)?
+    let _ = reply(fd, mut poller, mut input, 2)?
     name
 }
 
-fn talk(fd: std.os.Fd, mut poller: std.sys.Poller, ask: Ask, stop: proton.core.download.Progress) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn talk(fd: std.os.Fd, mut poller: std.sys.Poller, ask: Ask) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     let input = std.bytes.Bytes.new()
-    let name = sign_in(fd, mut poller, mut input, stop, "interface='org.freedesktop.portal.Request',member='Response'")?
+    let name = sign_in(fd, mut poller, mut input, "interface='org.freedesktop.portal.Request',member='Response'")?
     let token = "protonmanager"
     // The path is known before the answer, which can come before the reply to the call.
     let path = "$PLACE/request/${name.replace(":", "").replace(".", "_")}/$token"
     let member = if ask is .Save { .. } { "SaveFile" } else { "OpenFile" }
     std.sys.Fs.write_all(fd, call(3, DESKTOP, PLACE, "org.freedesktop.portal.FileChooser", member, "ssa{sv}", question(ask, token)).view_of())?
     loop {
-        let m = next(fd, mut poller, mut input, stop)?
+        let m = next(fd, mut poller, mut input)?
         if m.kind == 3 && m.reply_to == 3 {
             let r = Reader { bytes: m.body.clone() }
             fail refused(text(mut r) ?? "the desktop has no file dialog")
@@ -398,13 +399,14 @@ pub fn connect() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { proton
 }
 
 /// Shows a file dialog and waits for it. Only an `Open` with `many` gives more than one path. Nothing when the user closed it.
-pub fn choose(move fd: std.os.Fd, ask: Ask, stop: proton.core.download.Progress) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure } {
+pub fn choose(move fd: std.os.Fd, ask: Ask, stop: std.os.Fd) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure } {
     defer std.sys.Fs.close_quiet(move fd)
     try {
         let poller = std.sys.Poll.open()?
         defer { try { std.sys.Poll.close(mut poller)? } catch { _ => {} } }
         std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
-        talk(fd, mut poller, ask, stop)?
+        std.sys.Poll.register_fd(mut poller, stop.borrow(), std.sys.Token { raw: STOP }, std.sys.Interest.of(.Readable))?
+        talk(fd, mut poller, ask)?
     } catch {
         std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path.clone() })
         e => fail refused(e.why)
@@ -430,15 +432,15 @@ fn changed(body: Vec<u8>) -> Option<bool> fails { proton.core.archive.Failure } 
     .Some(is_dark(mut r)?)
 }
 
-fn listen(fd: std.os.Fd, mut poller: std.sys.Poller, stop: proton.core.download.Progress, found: std.sync.Channel<bool>) needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn listen(fd: std.os.Fd, mut poller: std.sys.Poller, found: std.sync.Channel<bool>) needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     let input = std.bytes.Bytes.new()
-    let _ = sign_in(fd, mut poller, mut input, stop, "interface='org.freedesktop.portal.Settings',member='SettingChanged'")?
+    let _ = sign_in(fd, mut poller, mut input, "interface='org.freedesktop.portal.Settings',member='SettingChanged'")?
     let b = std.bytes.Bytes.new()
     put_text(mut b, APPEARANCE)
     put_text(mut b, "color-scheme")
     std.sys.Fs.write_all(fd, call(3, DESKTOP, PLACE, "org.freedesktop.portal.Settings", "Read", "ss", b).view_of())?
     loop {
-        let m = next(fd, mut poller, mut input, stop)?
+        let m = next(fd, mut poller, mut input)?
         if m.kind == 2 && m.reply_to == 3 {
             let r = Reader { bytes: m.body.clone() }
             let _ = found.send(is_dark(mut r)?)
@@ -450,12 +452,13 @@ fn listen(fd: std.os.Fd, mut poller: std.sys.Poller, stop: proton.core.download.
 }
 
 /// Sends true each time the desktop asks for dark colours and false for light ones, until `stop`.
-pub fn follow_theme(move fd: std.os.Fd, stop: proton.core.download.Progress, found: std.sync.Channel<bool>) needs { std.sys.Fs, std.sys.Poll } {
+pub fn follow_theme(move fd: std.os.Fd, stop: std.os.Fd, found: std.sync.Channel<bool>) needs { std.sys.Fs, std.sys.Poll } {
     defer std.sys.Fs.close_quiet(move fd)
     try {
         let poller = std.sys.Poll.open()?
         defer { try { std.sys.Poll.close(mut poller)? } catch { _ => {} } }
         std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
-        listen(fd, mut poller, stop, found)?
+        std.sys.Poll.register_fd(mut poller, stop.borrow(), std.sys.Token { raw: STOP }, std.sys.Interest.of(.Readable))?
+        listen(fd, mut poller, found)?
     } catch { _ => {} }
 }

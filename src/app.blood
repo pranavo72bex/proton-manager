@@ -61,6 +61,8 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     let state = bootstrap(dirs, [], data, config)
     let data_root = if data.is_empty() { proton.core.paths.join(dirs.home, ".local/share") } else { data.clone() }
     let programs = proton.core.paths.environment(data_root)
+    // Closing `running` wakes the tasks that wait on `stop`, so they need no clock.
+    let (stop, running) = try { std.sys.Unix.pair()? } catch { _ => return 2 }
     let files: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let net: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let asks: std.sync.Channel<proton.jobs.Dialog> = std.sync.Channel.unbounded()
@@ -72,7 +74,6 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     let scalers: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()
     let counting = proton.core.download.Progress {}
     let scaling = proton.core.download.Progress {}
-    let dialog = proton.core.download.Progress {}
     // Other tasks cannot read the environment, so they get a copy.
     let env = std.sys.Env.snapshot()
     let only_vulkan = std.sys.Env.var(proton.core.graphics.VENDORS) is .None && proton.core.graphics.vulkan_is_sure()
@@ -89,8 +90,8 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let c5 = fork { counts_task(counts, reports, dirs, counting) }
         let c6 = fork { counts_task(scalers, reports, dirs, scaling) }
         let c7 = fork { runs_task(runs, reports, dirs, env) }
-        let d = fork { ask_task(asks, reports, dialog) }
-        let e = fork { theme_task(dialog, dark, env) }
+        let d = fork { ask_task(asks, reports, stop) }
+        let e = fork { theme_task(stop, dark, env) }
         dispatch(mut state, files, net, lists, counts, runs, scalers, asks, reports)
         let r = ui.app.Runner.open<ui.app.Main, proton.msg.Msg>()
         let fonts = ui.app.FontSet.new()
@@ -166,7 +167,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
                 dispatch(mut state, files, net, lists, counts, runs, scalers, asks, reports)
                 if state.quit { r.request_quit() }
             }
-            r.set_idle_wait_ms(if proton.core.gamepad.connected(pads) { 16 } else if now < acted + QUIET_NS { 100 } else { 500 })
+            r.set_idle_wait_ms(if proton.core.gamepad.connected(pads) { 16 } else if now < acted + QUIET_NS { 100 } else { 1000 })
             if !opened {
                 if only_vulkan { proton.core.graphics.skip_opengl(false) }
                 ui.WindowHost.set_min_size(r.window_handle(ui.app.MAIN), 720.0, 480.0)
@@ -188,7 +189,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         progress.cancelled.store(true, .Relaxed)
         // Lists that nobody reads any more are not asked for.
         while lists.try_recv() is .Ok(_) {}
-        dialog.cancelled.store(true, .Relaxed)
+        std.sys.Fs.close_quiet(move running)
         counting.cancelled.store(true, .Relaxed)
         scaling.cancelled.store(true, .Relaxed)
         counts.close()
@@ -210,6 +211,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         std.tasks.Task.join(move d)
         std.tasks.Task.join(move e)
     }
+    std.sys.Fs.close_quiet(move stop)
     dark.release()
     files.release()
     net.release()
@@ -346,7 +348,8 @@ fn runs_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<
     let going: Vec<(str, std.sys.IoChild)> = []
     provide { std.sys.Env.Fixed(env.clone()) } {
         loop {
-            match jobs.recv_timeout(1000000000) {
+            // Without a program to look after, nothing needs to wake up each second.
+            match jobs.recv_timeout(if going.is_empty() { 3600000000000 } else { 1000000000 }) {
                 .Ok(job) => if job is .RunProgram { launcher, game, exe } {
                     let name = proton.core.paths.basename(exe)
                     let _ = reports.send(proton.jobs.run_started(dirs, name))
@@ -425,13 +428,13 @@ fn counts_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channe
 }
 
 /// Follows the dark or light colours of the desktop. Without a desktop session they stay light.
-fn theme_task(stop: proton.core.download.Progress, dark: std.sync.Channel<bool>, env: std.sys.EnvMap) needs { std.sys.Fs, std.sys.Poll, std.sys.Unix } {
+fn theme_task(stop: std.os.Fd, dark: std.sync.Channel<bool>, env: std.sys.EnvMap) needs { std.sys.Fs, std.sys.Poll, std.sys.Unix } {
     let fd = try { provide { std.sys.Env.Fixed(env.clone()) } { proton.core.portal.connect()? } } catch { _ => return }
     proton.core.portal.follow_theme(move fd, stop, dark)
 }
 
 /// Has its own task, because a dialog stays open for as long as the user likes.
-fn ask_task(dialogs: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>, stop: proton.core.download.Progress) needs { std.sys.Fs, std.sys.Poll } {
+fn ask_task(dialogs: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>, stop: std.os.Fd) needs { std.sys.Fs, std.sys.Poll } {
     loop {
         let dialog = dialogs.recv() ?? break
         for report in proton.jobs.choose(move dialog, stop) { let _ = reports.send(report.clone()) }

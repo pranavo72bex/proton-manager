@@ -314,12 +314,16 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
     if json && !(command == "launchers" || command == "list" || command == "tools" || command == "search" || command == "outdated" || (command == "cache" && n == 1)) {
         fail failure("--json works only with launchers, list, tools, search, outdated and cache")
     }
-    let s = session(wanted)
     if n == 0 || (n == 1 && (command == "help" || command == "--help" || command == "-h")) {
         out(HELP)
-    } else if n == 1 && (command == "--version" || command == "-V") {
+        return
+    }
+    if n == 1 && (command == "--version" || command == "-V") {
         out("proton-manager $VERSION")
-    } else if n == 1 && command == "launchers" {
+        return
+    }
+    let s = session(wanted)
+    if n == 1 && command == "launchers" {
         let rows: Vec<Row> = []
         for l in s.launchers {
             let value = std.json.object()

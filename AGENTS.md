@@ -5,7 +5,7 @@ versions and edits game settings for Steam, Lutris, Heroic and other launchers.
 
 ## Checks
 - Every change: `blood test`
-- Finish gate: `blood test && blood check && blood lint && blood build`
+- Finish gate: `blood test && blood check && blood lint && blood build --opt=z`
 - After changing `integrations/decky/`: `cd integrations/decky && npm test && npm run build`
 
 ## Rules

@@ -21,5 +21,5 @@ jobs:
       - run: blood check
       - run: blood test
       - run: "! blood lint 2>&1 | grep -E '(warning|error) ?lint' | grep -v '_tests.blood'"
-      - run: blood build
+      - run: blood build --opt=z
       - run: ./offline.py

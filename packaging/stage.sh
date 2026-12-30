@@ -1,6 +1,6 @@
 #!/bin/sh
 # Puts the built program and its wgpu library into a folder, as the packages hold them.
-# Usage: packaging/stage.sh FOLDER, after `blood build`. Needs patchelf.
+# Usage: packaging/stage.sh FOLDER, after `blood build --opt=z`. Needs patchelf.
 set -eu
 to=${1:?usage: stage.sh FOLDER}
 here=$(dirname "$0")
