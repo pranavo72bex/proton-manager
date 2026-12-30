@@ -1,6 +1,6 @@
 namespace proton.cli
 
-const VERSION: str = "1.1.1"
+const VERSION: str = "1.1.2"
 
 const HELP: str = "Usage: proton-manager [--launcher ID] COMMAND\n\nWithout a command, the window opens.\n\n  launchers              launchers on this computer\n  list                   installed versions\n  list TOOL              releases of a tool\n  tools                  tools this launcher can use\n  search TEXT            tools whose name or description has this text\n  outdated               installed tools with a newer version\n  install TOOL [VERSION] install a version, or the newest\n  uninstall FOLDER       remove an installed version\n  update [TOOL]          update every installed tool, or one\n  cache                  where the release lists are kept, and their size\n  cache clear            remove release lists and kept or unfinished downloads\n  help                   this text\n\n  --json                 with launchers, list, tools, search, outdated and\n                         cache: print JSON"
 

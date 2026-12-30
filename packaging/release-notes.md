@@ -36,6 +36,7 @@ Needs Ubuntu 22.04, Debian 12, or any system with glibc 2.35 or newer.
 - **No GitHub token:** Settings no longer has a field for one, and an old one is not used.
 - **Safer prefixes:** backup, reset and restore now handle a prefix that is a link to another folder without harming that folder.
 - **Decky plugin:** it no longer waits for the AppImage to clean up after each command.
+- **Less memory:** about 120 MB instead of 155 MB with a known AMD, NVIDIA or Intel graphics driver.
 - **Faster with large libraries:** launch options are read once, and the OptiScaler download is kept for the next game.
 - **Small screens:** the **Save** button stays in view when the window is low.
 - **New icon.**
