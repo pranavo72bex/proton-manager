@@ -2,12 +2,13 @@ namespace proton.ui
 
 pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
     provide { Paint.Of(palette(s.settings.theme, s.dark)) } { draw_window(s, mut v) }
+    widen(mut v)
 }
 
 fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_bg(background())) }) {
         mut v => {
-            v.key(.Escape, ui.Mods {}, .Escape)
+            window_keys(mut v)
             if !proton.state.in_overlay(s) {
                 // Blood calls the Ctrl key of Linux `cmd`.
                 let ctrl = ui.Mods { cmd: true }
@@ -54,10 +55,20 @@ fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
     }
 }
 
+/// The keys that also work in a dialog. Blood ignores the keys declared behind one, so each dialog declares them again.
+fn window_keys(mut v: ui.View<proton.msg.Msg>) {
+    v.key(.Escape, ui.Mods {}, .Escape)
+    // Tab only reaches what is on the screen, so the rest must come into view without a mouse.
+    v.key(.PageDown, ui.Mods {}, .ScrollPage { down: true })
+    v.key(.PageUp, ui.Mods {}, .ScrollPage { down: false })
+}
+
 fn has_toolbar(s: proton.state.State) -> bool { s.view != .System && s.view != .Settings }
 
 /// Applies a message of the window to the state.
-pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg>) needs { proton.core.look.Disk } {
     if msg is .FocusSearch { cmds.focus(ui.key("window").child("layout").child("toolbar").child("search-box").child("search")) }
+    let closed = s.editor is .None
     proton.state.apply(mut s, move msg)
+    if closed && s.editor is .Some(_) && s.settings.advanced { cmds.focus(ui.key("window").child("editor").child("editor-center").child("editor-panel").child("editor-draft")) }
 }

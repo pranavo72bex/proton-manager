@@ -117,4 +117,6 @@ test "a damaged file is read without a trap" (seed: u64, mut random: std.Tape) {
         let _ = try set_compat_tool(text, 570, .Some("GE"))
         let _ = try set_launch_options(text, 570, .Some("x"))
     }
+    assert !compat_tools(CONFIG).is_empty()
+    assert !library_paths(LIBRARY).is_empty()
 }

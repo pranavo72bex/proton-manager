@@ -168,6 +168,8 @@ pub struct State {
     pub hidden_warnings: Vec<str> = []
     /// Jobs that the window loop has yet to hand to its tasks.
     pub outbox: Vec<proton.jobs.Job> = []
+    /// Lines for the log that the window loop has yet to write.
+    pub notes: Vec<str> = []
     pub backups: Vec<proton.core.cleanup.Backup> = []
     /// True while a cleanup job runs. Only one may run at a time.
     pub tidying: bool = false
@@ -259,7 +261,7 @@ fn launcher_of(s: State, id: str) -> Option<proton.core.models.Launcher> {
 }
 
 /// Finds the missing version of a game, using the installed tools in State. Needs the disk.
-fn missing_for_game(s: State, game: proton.core.models.Game) -> Option<proton.core.feeds.Entry> needs { std.sys.Fs } {
+fn missing_for_game(s: State, game: proton.core.models.Game) -> Option<proton.core.feeds.Entry> needs { proton.core.look.Disk } {
     let tool = match tool_of(s, game) {
         .Some(name) => name.clone()
         .None => return .None
@@ -278,7 +280,7 @@ fn missing_for_game(s: State, game: proton.core.models.Game) -> Option<proton.co
             folders.push(t.folder.clone())
         }
     }
-    proton.core.changes.missing_version(found_launcher, folders, tool)
+    proton.core.look.Disk.missing_version(found_launcher, folders, tool)
 }
 
 /// Asks for a second click, and is true once that came.
@@ -295,59 +297,29 @@ fn question_of(msg: proton.msg.Msg) -> str {
         .RestoreBackup { game_index, path } => "restore $game_index $path"
         .DeleteBackup { path } => "backup $path"
         .RemoveLeftover { path } => "leftover $path"
-        .RemoveCleanupTool { path, .. } => "tool $path"
         .Uninstall(row) => "version ${row.path}"
         _ => ""
     }
 }
 
 /// Keeps the unused files that are still there.
-fn keep_unused(mut s: State) needs { std.sys.Fs } {
-    s.unused.retain(|one| proton.core.paths.dir_exists(one.path))
+fn keep_unused(mut s: State) needs { proton.core.look.Disk } {
+    s.unused.retain(|one| proton.core.look.Disk.dir_exists(one.path))
 }
 
 fn start_tidy(mut s: State, move job: proton.jobs.Job) {
     s.tidying = true
     s.confirming = ""
+    say(mut s, "")
     s.outbox.push(job)
 }
 
-/// Shows what was read, and works out what follows from it.
-pub fn take(mut s: State, move world: proton.jobs.World) needs { std.sys.Fs } {
-    let before = if target(s) is .Some(l) { l.id.clone() } else { "" }
-    s.launchers = world.launchers.clone()
-    s.backups = world.backups.clone()
-    s.games = world.games.clone()
-    s.diagnostics = world.diagnostics.clone()
-    s.tools = world.tools.clone()
-    s.folders = world.folders.clone()
-    s.valve = world.valve.clone()
-    s.there = world.there.clone()
-    s.prefixes = world.prefixes.clone()
-    let now = target(s)
-    s.default_tool = if now is .Some(l) && l.kind == .Steam { proton.core.changes.default_tool(l.root) } else { .None }
-    s.blocked = []
-    s.unread = []
-    if now is .Some(l) {
-        for why in proton.core.help.config_problems(l) { s.blocked.push(why.clone()) }
-        for why in proton.core.help.tool_problems(l) { s.blocked.push(why.clone()) }
-        for one in s.diagnostics { if one.launcher_id == l.id { s.unread.push(one.problem.clone()) } }
-    }
-    if !before.is_empty() && !(now is .Some(l) && l.id == before) {
-        s.editor = .None
-        s.picker = .None
-        s.selected = []
-        s.game_filter = .All
-    }
-    // Find missing versions for each game.
+/// Finds the missing version and the problems of each game, with the changes that still wait.
+pub fn judge_games(mut s: State) needs { proton.core.look.Disk } {
     s.missing = []
     for game in s.games.view_of() {
         s.missing.push(missing_for_game(s, game.clone()))
     }
-    s.system = world.system.clone()
-    show_pending(mut s)
-    if s.editor is .Some(e) { if !e.bulk && editor_games(s, e).is_empty() { s.editor = .None } }
-    // Find problems for each game.
     s.problems = []
     for game in s.games.view_of() {
         let tool = tool_of(s, game)
@@ -375,9 +347,42 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { std.sys.Fs } {
                 names.push((t.folder.clone(), t.name.clone()))
             }
         }
-        let all = proton.core.status.problems(found_launcher, set, tool, installed, names, s.system)
+        let all = proton.core.look.Disk.problems(found_launcher, set, tool, installed, names, s.system)
         s.problems.push(all)
     }
+}
+
+/// Shows what was read, and works out what follows from it.
+pub fn take(mut s: State, move world: proton.jobs.World) needs { proton.core.look.Disk } {
+    let before = if target(s) is .Some(l) { l.id.clone() } else { "" }
+    s.launchers = world.launchers.clone()
+    s.backups = world.backups.clone()
+    s.games = world.games.clone()
+    s.diagnostics = world.diagnostics.clone()
+    s.tools = world.tools.clone()
+    s.folders = world.folders.clone()
+    s.valve = world.valve.clone()
+    s.there = world.there.clone()
+    s.prefixes = world.prefixes.clone()
+    let now = target(s)
+    s.default_tool = if now is .Some(l) && l.kind == .Steam { proton.core.look.Disk.default_tool(l.root) } else { .None }
+    s.blocked = []
+    s.unread = []
+    if now is .Some(l) {
+        for why in proton.core.look.Disk.config_problems(l) { s.blocked.push(why.clone()) }
+        for why in proton.core.look.Disk.tool_problems(l) { s.blocked.push(why.clone()) }
+        for one in s.diagnostics { if one.launcher_id == l.id { s.unread.push(one.problem.clone()) } }
+    }
+    if !before.is_empty() && !(now is .Some(l) && l.id == before) {
+        s.editor = .None
+        s.picker = .None
+        s.selected = []
+        s.game_filter = .All
+    }
+    s.system = world.system.clone()
+    show_pending(mut s)
+    if s.editor is .Some(e) { if !e.bulk && editor_games(s, e).is_empty() { s.editor = .None } }
+    judge_games(mut s)
     sort_out(mut s)
     fit_view(mut s)
     let unmeasured: Vec<str> = []
@@ -409,7 +414,7 @@ fn rate_next(mut s: State, games: Vec<u64>) {
     s.outbox.push(.Rate { games: part, rest: rest })
 }
 
-fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.look.Disk } {
     if (report is .CatalogRead { .. } || (report is .Failed { what, .. } && what == "catalog_failed")) && asks_again(mut s, "catalog") { return }
     match report {
         .Loaded { world } => {
@@ -435,7 +440,7 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, st
         }
         .Newer { version, why } => {
             s.newer = version.clone()
-            if !why.is_empty() { proton.core.log.note("new version of the app: $why") }
+            if !why.is_empty() { s.notes.push("new version of the app: $why") }
         }
         .Listed { feed, entries, problem, why } => listed(mut s, feed, entries, problem, why)
         .CatalogRead { sources: found, asked } => catalog_read(mut s, found, asked)
@@ -521,7 +526,7 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { std.sys.Fs, st
         .Removed { text, why } => {
             s.removing = ""
             if why.is_empty() {
-                proton.core.log.note(text)
+                s.notes.push(text.clone())
                 say(mut s, text)
                 keep_unused(mut s)
             } else { fail_with(mut s, "uninstall_failed", why) }
@@ -538,7 +543,7 @@ pub fn warnings(s: State) -> Vec<str> {
     out
 }
 
-fn close_list(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+fn close_list(mut s: State) needs { proton.core.look.Disk } {
     s.picker = .None
     if s.list == .Welcome && !s.settings.welcomed {
         s.settings.welcomed = true
@@ -564,18 +569,18 @@ fn step_view(mut s: State, next: bool) {
     s.view = views[(at + if next { 1 } else { views.len() - 1 }) % views.len()]
 }
 
-fn escape(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+fn escape(mut s: State) needs { proton.core.look.Disk } {
     if s.picker is .Some(_) || s.list != .None { close_list(mut s); return }
     let leaving = (s.editor.clone() ?? return).leaving
     apply_editor(mut s, if leaving { .Keep } else { .Leave })
 }
 
-fn set(mut s: State, one: Setting) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+fn set(mut s: State, one: Setting) needs { proton.core.look.Disk } {
     match one {
         .Theme(name) => s.settings.theme = name.clone()
         .Language(code) => {
             s.settings.language = code.clone()
-            s.lang = proton.i18n.chosen(code.clone())
+            s.lang = proton.core.look.Disk.words(code.clone())
             s.list = .None
         }
         .Advanced(on) => {
@@ -639,11 +644,11 @@ pub struct Tip {
 
 /// False for what the app sends itself, and for the pointer that passes over a control.
 fn by_user(msg: proton.msg.Msg) -> bool {
-    match msg { .Tick | .Pads | .Report(_) | .Active(_) | .Tip { .. } => false, _ => true }
+    match msg { .Tick | .Pads | .ScrollPage { .. } | .Report(_) | .Active(_) | .Tip { .. } => false, _ => true }
 }
 
 /// Applies one message to the state. Slow work goes to `outbox`.
-pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk } {
     if msg is .Tip { text, x, y } {
         // A word that already shows stays where it is.
         if text == s.tip.text && s.tip.ticks >= TIP_TICKS { return }
@@ -661,7 +666,7 @@ pub fn apply(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys
     follow_page(mut s)
 }
 
-fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk } {
     match msg {
         .PickPlace(i) => {
             if i == 0 {
@@ -795,13 +800,6 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             let launcher = launcher_of(s, s.games[game_index].launcher_id.clone()) ?? return
             install_in(mut s, launcher, entry, "")
         }
-        .RemoveCleanupTool { path, name } => {
-            if s.tidying || !s.removing.is_empty() { return }
-            let launcher = target(s) ?? return
-            if !confirmed(mut s, path.clone()) { return }
-            s.removing = path.clone()
-            s.outbox.push(.Remove { launcher: launcher, path: path.clone(), name: name })
-        }
         .ChooseLauncher(idx) => { if idx < s.launchers.len() { choose_launcher(mut s, s.launchers[idx].id.clone()) } }
         .OpenPlace(place) => {
             s.view = .Tools
@@ -895,7 +893,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             s.active = on
             if on { s.game_ticks = 0 }
         }
-        .Pads => {}
+        .Pads | .ScrollPage { .. } => {}
         .StepView { next } => { step_view(mut s, next) }
         .FocusSearch => {}
         .DismissBanner => { say(mut s, "") }

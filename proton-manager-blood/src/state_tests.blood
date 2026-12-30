@@ -28,7 +28,7 @@ fn sample_entry(name: str) -> proton.core.feeds.Entry {
 }
 
 test "tabs and search query update state" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .PickView(1))
         assert s.view == .Games
@@ -42,7 +42,7 @@ test "tabs and search query update state" {
 }
 
 test "sidebar filter narrows games and tools" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         let other = s.launchers[0].clone()
         other.id = "lutris"
@@ -58,7 +58,7 @@ test "sidebar filter narrows games and tools" {
 }
 
 test "save custom target validates and adds a launcher" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         std.sys.Fs.make_dir_all("/home/u/.local/share/Steam/compatibilitytools.d")?
         std.sys.Fs.make_dir_all("/opt/games")?
@@ -73,7 +73,7 @@ test "save custom target validates and adds a launcher" {
 }
 
 test "install queues a download, cancel stops it, retry restarts it" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         let entry = sample_entry("GE-Proton9-21")
         apply(mut s, .InstallNew { entry: entry.clone(), replace: "" })
@@ -99,7 +99,7 @@ test "install queues a download, cancel stops it, retry restarts it" {
 }
 
 test "switch runner offers the default and the installed tools" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .SwitchRunner(0))
         let picker = s.picker.clone() ?? Picker { game_index: 9, options: [] }
@@ -111,7 +111,7 @@ test "switch runner offers the default and the installed tools" {
 }
 
 test "remove and verify update tool state" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         let row = ToolRow { source: "proton-ge", name: "GE-Proton9-20", entry: .None, path: "/t", installed: true }
         apply(mut s, .Uninstall(row.clone()))
@@ -125,7 +125,7 @@ test "remove and verify update tool state" {
 }
 
 test "uninstall asks before removing a used version" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.games[0].runner = .Some("GE-Proton9-20")
         let row = ToolRow { source: "proton-ge", name: "GE-Proton9-20", entry: .None, path: "/t", installed: true }
@@ -139,7 +139,7 @@ test "uninstall asks before removing a used version" {
 }
 
 test "two uninstall clicks on different versions send no job" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.games[0].runner = .Some("GE-Proton9-20")
         s.games[1].runner = .Some("GE-Proton9-21")
@@ -153,7 +153,7 @@ test "two uninstall clicks on different versions send no job" {
 }
 
 test "opening and closing the runner picker sends no job" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .SwitchRunner(0))
         assert s.picker is .Some(_)
@@ -165,7 +165,7 @@ test "opening and closing the runner picker sends no job" {
 }
 
 test "choosing a runner sends one job with that version" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .SwitchRunner(0))
         s.outbox = []
@@ -177,7 +177,7 @@ test "choosing a runner sends one job with that version" {
 }
 
 test "a successful edit clears saving and shows no error" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.saving = true
         s.writing = [proton.core.changes.Edit { launcher: s.launchers[0].clone(), change: proton.core.changes.Change.Tool { app_id: 400, tool: .Some("GE-Proton9-20") } }]
@@ -189,7 +189,7 @@ test "a successful edit clears saving and shows no error" {
 }
 
 test "a failed edit keeps the state and shows the reason" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.saving = true
         apply(mut s, .Report(.Edited { text: "", why: "disk full" }))
@@ -199,7 +199,7 @@ test "a failed edit keeps the state and shows the reason" {
 }
 
 test "a successful remove clears removing and shows no error" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.removing = "GE-Proton9-20"
         apply(mut s, .Report(.Removed { text: "uninstalled: GE-Proton9-20", why: "" }))
@@ -209,7 +209,7 @@ test "a successful remove clears removing and shows no error" {
 }
 
 test "a failed remove keeps the state and shows the reason" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.removing = "GE-Proton9-20"
         apply(mut s, .Report(.Removed { text: "", why: "disk full" }))
@@ -219,7 +219,7 @@ test "a failed remove keeps the state and shows the reason" {
 }
 
 test "closing the window with pending changes asks first" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.pending = [proton.core.changes.Edit { launcher: s.launchers[0].clone(), change: proton.core.changes.Change.Tool { app_id: 400, tool: .Some("GE-Proton9-20") } }]
         apply(mut s, .CloseWindow)
@@ -233,7 +233,7 @@ test "closing the window with pending changes asks first" {
 }
 
 test "pending changes are saved when the launcher is not running" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.pending = [proton.core.changes.Edit { launcher: s.launchers[0].clone(), change: proton.core.changes.Change.Tool { app_id: 400, tool: .Some("GE-Proton9-20") } }]
         proton.state.save_pending(mut s)
@@ -243,8 +243,19 @@ test "pending changes are saved when the launcher is not running" {
     }
 }
 
+test "a waiting change to a missing version shows its problem at once" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        proton.state.judge_games(mut s)
+        let before = s.problems[0].len()
+        let id = s.games[0].app_id
+        proton.state.change_all(mut s, [proton.core.changes.Edit { launcher: s.launchers[0].clone(), change: proton.core.changes.Change.Tool { app_id: id, tool: .Some("GE-Gone") } }], "done")
+        assert s.problems[0].len() > before
+    }
+}
+
 test "matches is case insensitive" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         assert matches("DOTA", "Dota 2")
         assert matches("  ", "anything")
         assert !matches("wine", "Dota 2")
@@ -252,7 +263,7 @@ test "matches is case insensitive" {
 }
 
 test "a finished download is marked and the launchers are read again" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .InstallNew { entry: sample_entry("GE-Proton9-21"), replace: "" })
         assert s.running
@@ -264,7 +275,7 @@ test "a finished download is marked and the launchers are read again" {
 }
 
 test "a prefix reset needs two clicks and runs once" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .OpenEditor(0))
         s.outbox = []
@@ -287,7 +298,7 @@ test "a prefix reset needs two clicks and runs once" {
 }
 
 test "closing the dialog forgets the first click" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .OpenEditor(0))
         s.outbox = []
@@ -299,7 +310,7 @@ test "closing the dialog forgets the first click" {
 }
 
 test "one click on Delete does nothing" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -310,7 +321,7 @@ test "one click on Delete does nothing" {
 }
 
 test "two clicks on Delete send one job" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -323,7 +334,7 @@ test "two clicks on Delete send one job" {
 }
 
 test "a failed job keeps the row" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -335,7 +346,7 @@ test "a failed job keeps the row" {
     }
 }
 test "one click on Back up sends one job" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -347,7 +358,7 @@ test "one click on Back up sends one job" {
 }
 
 test "a successful cleanup job removes the row" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -360,7 +371,7 @@ test "a successful cleanup job removes the row" {
 }
 
 test "back up then delete needs its own two clicks" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.unused = [proton.jobs.Unused { path: "/leftover", name: "leftover", size: 100, is_build: false }]
         s.searched = true
@@ -377,7 +388,7 @@ test "back up then delete needs its own two clicks" {
 }
 
 test "one click on copy old settings sends one job" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.old_settings = .Some(("/old", "/new"))
         apply(mut s, .CopyOldSettings)
@@ -387,7 +398,7 @@ test "one click on copy old settings sends one job" {
 }
 
 test "a copy error shows its reason" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .Report(.Copied { text: "", why: "disk full" }))
         assert s.error.contains("disk full")
@@ -395,7 +406,7 @@ test "a copy error shows its reason" {
 }
 
 test "old settings are stored when the search finds them" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .Report(.OldSettings { old: "/old", new: "/new", found: true }))
         assert s.old_settings == .Some(("/old", "/new"))
@@ -405,7 +416,7 @@ test "old settings are stored when the search finds them" {
 }
 
 test "clicking install for a missing version queues one install" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         let entry = proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: "GE-Proton9-99", folder: "GE-Proton9-99", url: "", size: 0, sha256: .None, sums: .None, preview: false }
         apply(mut s, .InstallEntry { game_index: 0, entry: entry })
@@ -417,7 +428,7 @@ test "clicking install for a missing version queues one install" {
 }
 
 test "the game list is filtered and sorted" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         let first = s.games[0].clone()
         s.games = []
@@ -431,16 +442,16 @@ test "the game list is filtered and sorted" {
         }
         assert shown_games(s) == [1, 0, 2]
         apply(mut s, .SortGames(true))
-        assert shown_games(s) == [2, 0, 1]
+        assert shown_games(s) == [0, 2, 1]
         apply(mut s, .FilterGames(.Custom))
-        assert shown_games(s) == [2, 0]
+        assert shown_games(s) == [0, 2]
         apply(mut s, .Query(" BET "))
         assert shown_games(s) == [0]
     }
 }
 
 test "all shown games are selected and changed at once" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.games = [s.games[0].clone()]
         let more = s.games[0].clone()
@@ -466,7 +477,7 @@ test "all shown games are selected and changed at once" {
 }
 
 test "a bug report is shown or copied" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .MakeReport { copy: false })
         assert s.outbox[0] is .MakeReport { copy, .. } && !copy
@@ -482,9 +493,15 @@ test "a bug report is shown or copied" {
 }
 
 test "ratings are asked for a few at a time" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
+        // Nothing is loaded while the setting is off.
+        ask_badges(mut s)
+        assert s.outbox.is_empty()
         s.settings.badges = true
+        ask_badges(mut s)
+        assert s.outbox[0] is .ReadBadges { games, known } && games == [570, 400] && !known
+        s.outbox = []
         let many: Vec<u64> = []
         for id in 1..12 { many.push(id) }
         apply(mut s, .Report(.Badges { ratings: [], anti_cheat: .None, unrated: many, why: "" }))
@@ -497,7 +514,7 @@ test "ratings are asked for a few at a time" {
 }
 
 test "the reports of players are counted once at a time" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.settings.advanced = true
         apply(mut s, .OpenEditor(0))
@@ -518,7 +535,7 @@ test "the reports of players are counted once at a time" {
 }
 
 test "a tip shows after half a second, stays in place, and goes after a click" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .Tip { text: "Refresh", x: 10.0, y: 20.0 })
         for _ in 0..TIP_TICKS - 1 { apply(mut s, .Tick) }
@@ -535,7 +552,7 @@ test "a tip shows after half a second, stays in place, and goes after a click" {
 }
 
 test "coming back to the window reads the folders again and keeps the page" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.query = "ge"
         s.outbox = []
@@ -551,7 +568,7 @@ test "coming back to the window reads the folders again and keeps the page" {
 }
 
 test "a chosen file is installed, and closing the dialog does nothing" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.outbox = []
         apply(mut s, .ChooseFile)
@@ -566,7 +583,7 @@ test "a chosen file is installed, and closing the dialog does nothing" {
 }
 
 test "pasted files are installed together, and other text only tells what to copy" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.outbox = []
         apply(mut s, .PasteFiles("some words"))
@@ -578,7 +595,7 @@ test "pasted files are installed together, and other text only tells what to cop
 }
 
 test "a controller steps through the pages, but not under a list" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.view = .Settings
         apply(mut s, .StepView { next: true })
@@ -595,7 +612,7 @@ test "a controller steps through the pages, but not under a list" {
 }
 
 test "a started game keeps the controller for a minute or until the window is used again" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.settings.close_after_start = false
         apply(mut s, .Report(.GameStarted))
@@ -609,7 +626,7 @@ test "a started game keeps the controller for a minute or until the window is us
 }
 
 test "a wrong download limit says why and keeps the last one" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .Set(.Limit("500")))
         assert s.settings.download_limit_kb == 500
@@ -626,7 +643,7 @@ test "a wrong download limit says why and keeps the last one" {
 }
 
 test "a second click counts only on the same button" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         apply(mut s, .RestoreBackup { game_index: 0, path: "/b" })
         apply(mut s, .DeleteBackup { path: "/b" })
@@ -648,7 +665,7 @@ test "a second click counts only on the same button" {
 }
 
 test "a finished cleanup keeps the rows that are still on disk" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         std.sys.Fs.make_dir_all("/t")?
         s.games[0].runner = .Some("GE-Proton9-20")
@@ -661,7 +678,7 @@ test "a finished cleanup keeps the rows that are still on disk" {
 }
 
 test "an answer from before the last question is not shown" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         sort_out(mut s)
         ask_lists(mut s, false)
@@ -687,7 +704,7 @@ test "an answer from before the last question is not shown" {
 }
 
 test "a resting window is not drawn again, and one with something that moves is" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         assert !moves(s)
         apply(mut s, .Tip { text: "Refresh", x: 10.0, y: 20.0 })
@@ -715,12 +732,12 @@ test "a page is found again by its name" {
     assert page_name(s) == "overview"
 }
 
-fn undo_for(s: State, change: proton.core.changes.Change) -> Option<proton.core.changes.Edit> needs { std.sys.Fs } {
+fn undo_for(s: State, change: proton.core.changes.Change) -> Option<proton.core.changes.Edit> needs { std.sys.Fs, proton.core.look.Disk } {
     undo_of(s, proton.core.changes.Edit { launcher: proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: .Native }, change: change.clone() })
 }
 
 test "undo brings back the old setup" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = initial()
         let settings = std.json.Value.parse("{\"wine\": {\"dxvk\": true}}")?
         s.games = [proton.core.models.Game { app_id: 7, name: "Fox", launcher_id: "steam", runner: .Some("GE-Proton9-1"), folder: "", prefix: "", launch_options: .None, settings: settings }]
@@ -743,4 +760,64 @@ test "a download states its speed and the time left" {
     s.progress.ticks = 20
     s.progress.total = 0
     assert rate_text(s) == "10.0 MB/s"
+}
+
+test "a program is chosen in drive C and started once in the prefix of the game" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let drive = "/p/compatdata/570/pfx/drive_c"
+        let _ = std.sys.Fs.make_dir_all(drive)?
+        let s = sample()
+        s.games[0].prefix = "/p/compatdata/570/pfx"
+        apply(mut s, .OpenEditor(0))
+        s.outbox = []
+        apply(mut s, .Editor(.RunProgram))
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .Choose { ask, purpose } && ask is .Open { folder, glob, .. } && folder == "/p/compatdata/570/pfx/drive_c" && glob == "*.[eE][xX][eE]" && purpose is .RunProgram { .. }
+    }
+}
+
+fn names(s: State) -> str {
+    let out: Vec<str> = []
+    for row in shown_tools(s) { out.push(row.name.clone()) }
+    std.text.join(out, " ")
+}
+
+test "each switch for versions changes the list" {
+    let s = initial()
+    let niche = ""
+    let legacy = ""
+    for p in proton.core.releases.providers() {
+        if niche.is_empty() && proton.core.releases.hidden(p, false, true) { niche = p.id.clone() }
+        if legacy.is_empty() && proton.core.releases.hidden(p, true, false) { legacy = p.id.clone() }
+    }
+    assert !niche.is_empty() && !legacy.is_empty()
+    s.available_rows = [
+        ToolRow { source: "proton-ge", name: "GE-Proton10-1" }, ToolRow { source: "proton-ge", name: "GE-Proton9-1" },
+        ToolRow { source: "proton-ge", name: "Next", preview: true }, ToolRow { source: niche, name: "Niche" }, ToolRow { source: legacy, name: "Legacy" },
+    ]
+    s.settings.advanced = false
+    assert names(s) == "GE-Proton10-1"
+    s.settings.advanced = true
+    assert names(s) == "GE-Proton10-1 GE-Proton9-1"
+    s.settings.show_previews = true
+    assert names(s) == "GE-Proton10-1 GE-Proton9-1 Next"
+    s.settings.show_niche = true
+    assert names(s) == "GE-Proton10-1 GE-Proton9-1 Next Niche"
+    s.settings.show_legacy = true
+    assert names(s) == "GE-Proton10-1 GE-Proton9-1 Next Niche Legacy"
+    s.place = .Installed
+    s.installed_rows = [ToolRow { source: "proton-ge", name: "Mine", installed: true }]
+    assert names(s) == "Mine"
+}
+
+test "an error is noted for the log, and a version without a checksum is named" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        apply(mut s, .Report(.Removed { text: "", why: "disk is locked" }))
+        assert s.notes.len() == 1 && s.notes[0].contains("disk is locked")
+        apply(mut s, .InstallNew { entry: sample_entry("GE-Proton9-21"), replace: "" })
+        std.sys.Fs.make_dir_all("/t/GE-Proton9-21")?
+        apply(mut s, .Report(.Finished { id: "dl-0", why: "", unverified: true, folder: "/t/GE-Proton9-21" }))
+        assert s.banner.contains("gives no checksum")
+    }
 }

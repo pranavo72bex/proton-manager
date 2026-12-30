@@ -155,6 +155,29 @@ fn faded() -> f32 needs { Paint } { if background().g < 0.2 { 0.13 } else { 0.68
 /// The faces that `proton.app.window` registers.
 pub const SANS: u8 = ui.FACE_USER
 pub const SEMIBOLD: u8 = 17
+/// What to add to a face for the one that has Chinese, Japanese and Korean letters.
+pub const WIDE: u8 = 2
+
+/// Whether a text has Chinese, Japanese or Korean letters. In UTF-8 only these start with such a byte.
+fn is_wide(bytes: [u8]) -> bool {
+    for b in bytes { if (b >= 0xe3 && b <= 0xed) || b == 0xef { return true } }
+    false
+}
+
+/// The host has one spare font, without these letters, so each text that has them gets another face.
+fn widen(mut v: ui.View<proton.msg.Msg>) {
+    for i in 0..v.decl.font.len() {
+        let face = v.decl.font[i].face
+        if face != SANS && face != SEMIBOLD { continue }
+        let start = v.decl.text_at[i].to_u64()
+        if is_wide(v.decl.bytes[start..start + v.decl.text_len[i].to_u64()]) { v.decl.font[i].face = face + WIDE }
+    }
+}
+
+/// The width of one line, in the face that `widen` picks for it.
+fn width_of(mut v: ui.View<proton.msg.Msg>, text: str, size: f32, face: u8) -> f32 {
+    v.measure_text(text, font(size, if is_wide(std.bytes.of_str(text).view_of()) { face + WIDE } else { face }))
+}
 
 /// A font with the line height of GPUI, the golden ratio of its size.
 fn font(size: f32, face: u8, align: ui.TextAlign = ui.TextAlign.Left) -> ui.Font {
@@ -173,3 +196,6 @@ fn small_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.Style
 fn strong_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId needs { Paint } {
     v.style(ui.Style.plain().with_color(color).with_font(strong_text()))
 }
+
+/// A colour of a button that cannot be pressed.
+fn faint(c: ui.Color) -> ui.Color needs { Paint } { ui.Color.mix_srgb(background(), c, 0.4) }

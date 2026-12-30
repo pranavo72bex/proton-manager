@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Linux" src="https://img.shields.io/badge/platform-Linux-FCC624?style=for-the-badge&amp;logo=linux&amp;logoColor=black">
-  <img alt="Rust" src="https://img.shields.io/badge/written%20in-Rust-000000?style=for-the-badge&amp;logo=rust&amp;logoColor=white">
+  <img alt="Blood" src="https://img.shields.io/badge/written%20in-Blood-8a0303?style=for-the-badge">
   <img alt="Steam" src="https://img.shields.io/badge/works%20with-Steam-1b2838?style=for-the-badge&amp;logo=steam&amp;logoColor=white">
 </p>
 
@@ -26,7 +26,7 @@
 | 🚀 [Quick start](#quick-start) | ✨ [Why Proton Manager](#why-proton-manager) | ⚙️ [How it works](#how-it-works) | 🧰 [What it does](#what-it-does) | 🖼️ [Screenshots](#screenshots) | 🛠️ [Build](#build) | 🌍 [Languages](#languages) | 💻 [Developers](#for-developers) | ❓ [FAQ](#faq) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
-Proton Manager is a Linux desktop app, written in Rust, that installs and removes
+Proton Manager is a Linux desktop app, written in Blood, that installs and removes
 [Proton](https://github.com/ValveSoftware/Proton), Wine, DXVK and VKD3D versions
 for Steam, Lutris, Heroic, Bottles, WineZGUI, Faugus and Proton-Autogen. It shows what is already
 installed, lets you search for a version, and downloads it into the right folder.
@@ -52,8 +52,8 @@ installed, lets you search for a version, and downloads it into the right folder
   with one step. A download is checked against its SHA-256 checksum when the
   source publishes one, and continues where it stopped after a lost connection
   or a restart of the app.
-- **Small and fast.** The window and the engine are written from scratch in
-  Rust. It needs no browser and no runtime.
+- **Small and fast.** One native program and its graphics library, about 20 MB.
+  It needs no browser and no runtime.
 - **Private.** It reads release lists and downloads the archives you pick, from
   the projects' own pages or through Steam. Only the
   compatibility badges, which are off by default, send the app IDs of your games.
@@ -78,8 +78,8 @@ flowchart LR
 2. **Reading the list.** Valve's Proton has no files on GitHub. Steam installs
    it by app ID, so Proton Manager asks Steam. GE-Proton and Proton-CachyOS
    publish their files on GitHub, so it reads the newest releases and picks the
-   archive for your CPU (x86-64 or ARM). A GitHub token and proxy URL can be set
-   in Settings. Release lists are cached for offline use.
+   archive for your CPU (x86-64 or ARM). GitHub allows about 60 requests
+   in an hour. A proxy URL can be set in Settings; without one, `ALL_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are used. Release lists are cached for offline use.
 3. **Checking what is installed.** It reads `compatibilitytools.d` and every
    Steam library from `libraryfolders.vdf`. Valve's versions are installed when
    their Steam manifest says so.
@@ -166,7 +166,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Run a program** | Runs an installer or tool in a game's prefix. |
 | **Backup and cleanup** | Backs up, restores or resets a game's prefix, lists the backups, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
 | **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
-| **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, GitHub token, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
+| **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
 | **Your own tool sources** | Adds sources from a JSON file or an https address, set in Settings. See [Your own tool sources](#your-own-tool-sources). |
 | **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. The last OptiScaler archive (about 70 MB) stays there too, so the next game does not download it again. **Clear release cache** in Settings removes both. |
 | **Search** | Finds versions by name or source, in every source at once. |
@@ -219,6 +219,13 @@ Each improvement round measures the release build on the same computer, with 200
 network. Lower is better. The numbers are in [docs/measurements.csv](docs/measurements.csv).
 
 ![Program size, RAM, idle CPU and command line start after each improvement round](docs/measurements.svg)
+
+### Rust and Blood
+
+The same test for the Rust program and its Blood version, in turn, three times each; the middle value counts.
+The numbers are in [docs/comparison.csv](docs/comparison.csv). `packaging/measure.py --compare` measures again.
+
+![Size, RAM, CPU and start time of the Rust and the Blood program](docs/comparison.svg)
 
 ## Gamepad
 
@@ -292,28 +299,32 @@ as it was:
 { "replaces": "proton-ge", "releases": "https://api.github.com/repos/NEW-OWNER/proton-ge-custom/releases" }
 ```
 
-The ids are in [core/src/lib.rs](core/src/lib.rs).
+The ids are in [catalog.blood](proton-manager-blood/src/core/catalog.blood).
 
 ## Build
 
-You need a stable Rust toolchain, Steam, and the development packages for
-xkbcommon (with X11), Wayland, XCB and fontconfig.
+You need the Blood compiler 0.0.25, Clang 19 or newer, Steam, the wgpu library, and the development
+packages for xkbcommon, Wayland, XCB, FreeType, HarfBuzz and fontconfig.
 
 On Ubuntu or Debian:
 
 ```sh
-sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libx11-xcb-dev libfontconfig-dev
+sudo apt install clang-19 unzip libxkbcommon-dev libwayland-dev libxcb1-dev \
+  libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
+sudo packaging/wgpu.sh /usr/local && sudo ldconfig
+./install.sh --version 0.0.25   # the Blood compiler, into ~/.blood
 ```
 
 Then:
 
 ```sh
-cargo run --release   # build and start
-cargo test            # run the tests
+export PATH="$HOME/.blood/bin:$PATH"
+cd proton-manager-blood
+blood build && ./proton_manager   # build and start
+blood test                        # run the tests
 ```
 
-To publish a release, set the version in `Cargo.toml`, write what is new in
+To publish a release, set the version in `proton-manager-blood/package.blood`, write what is new in
 `packaging/release-notes.md`, and push a tag such as `v1.1.0`. The GitHub
 workflow then builds the `.deb`, `.rpm`, pacman package and AppImage for x86-64
 and ARM, and attaches them to the release.
@@ -339,23 +350,35 @@ translate the values.
 
 ## For developers
 
-The project is now a Blood port under `proton-manager-blood/`.
-
 ```
 proton-manager-blood/
-  main.blood          entry point
-  package.blood       package manifest
-  src/app.blood       app state and actions
-  src/state.blood     state reducer
-  src/msg.blood       messages
-  src/ui.blood        user interface
-  src/i18n.blood      translations
-  src/ui_tests.blood  UI tests
-  src/app_tests.blood app tests
-  src/state_tests.blood state tests
-  src/core/          core logic and tests
-  assets/            icon, logo and desktop entry
-  integrations/      Decky plugin
+  main.blood             starts the window or the command line
+  package.blood          name, version and packages
+  src/app.blood          window loop: gives jobs to workers and results to the state
+  src/state*.blood       what each message changes: pages, editor of a game, tools, OptiScaler
+  src/msg.blood          the messages
+  src/jobs.blood         downloads, installs and changes, away from the window
+  src/editor.blood       draft of a game's settings
+  src/cli.blood          command line
+  src/i18n.blood         translations, from locales/
+  src/ui.blood, src/ui/  the window: pages, dialogs, icons and themes
+  src/core/              everything without a window:
+    catalog, feeds, releases, valve, tinkergame, versions   sources and their versions
+    download, proxy, archive, zip, sevenz, install          downloading and unpacking
+    models, folders, paths, scan, library, shortcuts        launchers and their games
+    library_edit, changes, vdf, yaml, lutris_sqlite         changing the launchers' files
+    options, overlay, optiscaler, lsfg, runner              settings and tools of a game
+    compat, community, status, help, system, processes      ratings, problems and system check
+    history, profiles, cleanup                              earlier setups, profiles, backups
+    store, settings, log                                    the app's own files
+    look                                                    the only way for the window to read the disk
+    gamepad, portal                                         controllers and file dialogs
+  src/**/*_tests.blood   tests, beside the code they test
+  src/bench.blood        speed tests, for `blood bench`
+  offline.py             the whole program against stand-in launchers and a local server
+core/, src/, tests/      the earlier Rust program, kept to compare with (compare.sh)
+integrations/decky/      Decky plugin
+packaging/               packages, build machine setup and measurements
 ```
 
 Tests need no launcher, no account and no internet. They run against stand-in
@@ -370,10 +393,15 @@ blood lint
 blood build
 ```
 
-`packaging/measure.py "what changed"` is no longer used. [gaps.md](gaps.md)
-describes the migration rounds.
+After a change that could affect speed or size, run `packaging/wgpu.sh target/wgpu` once and then
+`packaging/measure.py "what changed"`. It adds a round to the graph. [gaps.md](gaps.md) lists what is still open.
 
-The app uses Blood's `ui` package for the window.
+The app uses Blood's `ui` package for the window. The makers of Blood say that its `https` code is not yet
+checked by experts. So every download with a published SHA-256 checksum is checked, and one without
+shows a warning.
+
+A prefix backup is a normal `.tar.gz` file with several compressed parts. `tar xzf` reads all of it. Version 1.1.1
+and older of this app restore only the first part, so restore new backups with a new version.
 
 ## FAQ
 

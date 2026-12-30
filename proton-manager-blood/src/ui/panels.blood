@@ -4,6 +4,7 @@ namespace proton.ui
 fn panel(mut v: ui.View<proton.msg.Msg>, key: str, title: str, subtitle: str, close: str, rows: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
     v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(overlay_backdrop()) }) }) {
         mut v => {
+            window_keys(mut v)
             v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_bg(ui.Color.clear())) })
             v.on_click(.CloseList)
             v.decorative()

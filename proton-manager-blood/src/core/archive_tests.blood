@@ -62,12 +62,14 @@ test "real files keep their mode and links, and nothing is written outside" {
         let out: Vec<u8> = []
         let w = tar.Writer.new()
         w.write_entry(tar.Header { path: "T/proton", size: 2, mode: 493 }, std.bytes.of_str("hi"), mut out)?
+        w.write_entry(tar.Header { path: "T/fixed", size: 2, mode: 292 }, std.bytes.of_str("ro"), mut out)?
         w.write_entry(tar.Header.symlink("T/lib/a", "../proton"), [], mut out)?
         w.write_entry(tar.Header.hardlink("T/again", "T/proton"), [], mut out)?
         w.finish(mut out)?
         put("$base/a.tar", move out)?
         let to = install("$base/a.tar", "a.tar", "$base/tools", "T", { _, _ => true })?
         assert std.sys.Fs.stat("$to/proton")?.mode & 73 == 73
+        assert std.sys.Fs.stat("$to/fixed")?.mode & 511 == 292
         assert std.sys.Fs.read_text("$to/lib/a")? == "hi"
         assert std.sys.Fs.read_text("$to/again")? == "hi"
 

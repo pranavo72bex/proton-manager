@@ -5,7 +5,7 @@ fn acf(id: str, name: str, dir: str) -> str {
 }
 
 test "bootstrap builds state from a steam folder in memory" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Null, proton.core.look.Disk.Live } {
         std.sys.Env.Test.set("PATH", "/work/bin")
         std.sys.Fs.make_dir_all("/work/bin")?
         std.sys.Fs.write("/work/bin/steam", std.bytes.of_str(""))?
@@ -97,7 +97,7 @@ test "a stopped download leaves nothing while the other goes on" {
 test "the window closes while a download waits for a busy server" {
     let busy = http.StubRoute.text(.Get, .Url { url: "https://example.org/a.zip" }, 503, "busy")
     let sums = http.StubRoute.text(.Get, .Url { url: "https://example.org/sums" }, 200, "${std.text.repeat("0", 64)}  a.zip\n")
-    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Process.Test, std.sys.Env.Test, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Process.Test, std.sys.Env.Test, std.tasks.PoolTasks, proton.core.look.Disk.Live } {
         provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move busy).with_route(move sums)) } {
             std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
             let jobs: std.sync.Channel<proton.jobs.Job> = std.sync.Channel.unbounded()

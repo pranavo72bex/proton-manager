@@ -195,7 +195,7 @@ fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str, words: 
         proton.core.archive.Failure { why } => fail failure(why)
         _ => fail failure("not a valid request")
     }
-    let opened = try { http.Client.open(request)? } catch { e => fail failure(http.ClientError.describe(e)) }
+    let opened = try { http.Client.open(request)? } catch { e => fail failure(short(http.ClientError.describe(e), url)) }
     let (status, headers, body) = http.OpenedResponse.into_parts(move opened)
     defer http.Client.close_body_quiet(move body)
     if status == 304 { return Answer { text: "", etag: "", same: true } }
@@ -203,13 +203,21 @@ fn ask(url: str, github: bool, net: proton.core.download.Net, etag: str, words: 
     if status != 200 { fail failure("the server answered with status $status") }
     let bytes: Vec<u8> = []
     loop {
-        let chunk = try { http.Client.read_body(mut body, 65536)? } catch { e => fail failure(http.ClientError.describe(e)) }
+        let chunk = try { http.Client.read_body(mut body, 65536)? } catch { e => fail failure(short(http.ClientError.describe(e), url)) }
         for b in chunk.data.view_of() { bytes.push(b) }
         if bytes.len() > MAX_ANSWER { fail failure("the answer of the server is too large") }
         if chunk.done { break }
     }
     let text = try { std.text.from_utf8(bytes)? } catch { _ => fail failure("the answer of the server is not text") }
     Answer { text: text, etag: (headers.get("etag") ?? "").clone(), same: false }
+}
+
+/// The reason without the addresses in front, which fill three lines of the window.
+fn short(why: str, url: str) -> str {
+    let words = why.strip_prefix("GET $url: ") ?? why
+    let parts = words.split(": ")
+    if parts.len() < 3 || parts[0] != "connect" { return words.clone() }
+    parts[parts.len() - 1].clone()
 }
 
 fn on_github(p: proton.core.releases.Provider) -> bool { p.api.kind == .GitHub || p.api.kind == .Actions }

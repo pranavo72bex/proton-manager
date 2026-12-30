@@ -130,11 +130,11 @@ fn with_setting(settings: std.json.Value, section: str, key: str, value: std.jso
 }
 
 /// False for a game made for Linux, as far as that can be seen.
-pub fn runs_in_proton(game: proton.core.models.Game) -> bool needs { std.sys.Fs } {
+pub fn runs_in_proton(game: proton.core.models.Game) -> bool needs { proton.core.look.Disk } {
     if game.fixed_tool { return false }
     match game.runner {
         .Some(tool) => !tool.starts_with("steamlinuxruntime")
-        .None => proton.core.cleanup.is_dir(game.prefix)
+        .None => proton.core.look.Disk.dir_exists(game.prefix)
     }
 }
 
@@ -149,7 +149,7 @@ fn trimmed(text: Option<str>) -> Option<str> {
 }
 
 /// What Save would write for the games of the panel as it is now.
-pub fn changes(e: Editor, games: Vec<proton.core.models.Game>, lutris: bool) -> Vec<proton.core.changes.Change> needs { std.sys.Fs } {
+pub fn changes(e: Editor, games: Vec<proton.core.models.Game>, lutris: bool) -> Vec<proton.core.changes.Change> needs { proton.core.look.Disk } {
     let out: Vec<proton.core.changes.Change> = []
     if !can_save(e, games) { return out }
     let options = trimmed(.Some(e.draft.clone()))
@@ -185,7 +185,7 @@ pub fn changes(e: Editor, games: Vec<proton.core.models.Game>, lutris: bool) -> 
 }
 
 /// Puts the setup for this computer in the panel; Save applies it. Returns the version that Save would set.
-pub fn recommend(mut e: Editor, system: proton.core.system.System, choices: Vec<str>, games: Vec<proton.core.models.Game>, steam: bool = false) -> Option<str> needs { std.sys.Fs } {
+pub fn recommend(mut e: Editor, system: proton.core.system.System, choices: Vec<str>, games: Vec<proton.core.models.Game>, steam: bool = false) -> Option<str> needs { proton.core.look.Disk } {
     let text = ""
     for option in proton.core.system.recommended(system) { text = proton.core.options.toggle(text, option) }
     // OptiScaler in the game's folder does not load without its own option.

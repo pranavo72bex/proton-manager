@@ -104,10 +104,8 @@ test "newer is an order" (seed: u64, mut random: std.Tape) {
             for _ in 0..random.pick(3) + 1 { numbers.push("${random.pick(3)}") }
             v.push("${if random.bool() { "v" } else { "" }}${std.text.join(numbers, ".")}")
         }
-        if is_newer(v[0], v[1]) {
-            assert !is_newer(v[1], v[0])
-            if is_newer(v[1], v[2]) { assert is_newer(v[0], v[2]) }
-        }
+        assert !(is_newer(v[0], v[1]) && is_newer(v[1], v[0]))
+        assert is_newer(v[0], v[2]) || !(is_newer(v[0], v[1]) && is_newer(v[1], v[2]))
     }
 }
 
@@ -116,7 +114,7 @@ test "a damaged release list is read or refused without a trap" (seed: u64, mut 
         let text = proton.core.random.damaged_text(mut random, LIST)
         for p in proton.core.releases.providers() { let _ = try parse(p, text) }
     }
-    let _ = try parse(ge(), std.text.repeat("[", 20000))
+    assert (try parse(ge(), std.text.repeat("[", 20000))) is .Err(_)
 }
 
 test "a bad answer keeps the saved list and gives a reason" {
@@ -131,4 +129,16 @@ test "a bad answer keeps the saved list and gives a reason" {
             }
         }
     }
+}
+
+test "a release of GitLab has its files one level deeper" {
+    let .Some(source) = proton.core.releases.provider("dxvk-gplasync-ph42on") else { assert false }
+    let found = parse(source, "[{\"tag_name\":\"v2.7.1-1\",\"description\":null,\"assets\":{\"count\":1,\"links\":[{\"name\":\"dxvk-gplasync-v2.7.1-1.tar.gz\",\"url\":\"u\",\"direct_asset_url\":\"d\"}]}}]")?
+    assert found.len() == 1 && found[0].url == "d" && found[0].size == 0
+}
+
+test "the reason of a failed list leaves out its address" {
+    assert short("GET https://a.b/c?d=1: connect: refused", "https://a.b/c?d=1") == "connect: refused"
+    assert short("something else", "https://a.b") == "something else"
+    assert short("GET https://a.b: connect: 127.0.0.1:9: Connection refused", "https://a.b") == "Connection refused"
 }

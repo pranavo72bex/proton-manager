@@ -160,3 +160,14 @@ test "a link counts as what it leads to" {
         assert !is_installed("broken", Programs { commands: [root.clone()] })
     }
 }
+
+test "without HOME the home folder comes from the list of users" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/proc/self")?
+        std.sys.Fs.make_dir_all("/etc")?
+        std.sys.Fs.write("/proc/self/status", std.bytes.of_str("Name:\tx\nUid:\t1000\t1000\t1000\t1000\n"))?
+        std.sys.Fs.write("/etc/passwd", std.bytes.of_str("root:x:0:0::/root:/bin/sh\nfox:x:1000:1000:Fox:/home/fox:/bin/sh\n"))?
+        assert dirs().home == "/home/fox"
+        assert dirs().config == "/home/fox/.config/proton-manager"
+    }
+}

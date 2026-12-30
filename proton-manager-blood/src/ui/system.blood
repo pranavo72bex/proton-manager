@@ -2,8 +2,11 @@ namespace proton.ui
 
 /// The middle column of a page of cards.
 fn page_column(mut v: ui.View<proton.msg.Msg>, key: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
-    v.scroll(key, ui.Box { w: .Fill, h: .Fill, align: .Center }) {
-        mut v => v.col("column", ui.Box { w: .Fill, h: .Hug, max_w: 640.0, gap: 20.0, style: v.style(ui.Style.plain().with_pad_all(24.0)) }) { mut v => body(mut v) }
+    v.scroll(key, ui.Box { w: .Fill, h: .Fill }) {
+        // A scroll area does not centre its content; a row does.
+        mut v => v.row("middle", ui.Box { w: .Fill, h: .Hug, justify: .Center }) {
+            mut v => v.col("column", ui.Box { w: .Fill, h: .Hug, max_w: 640.0, gap: 20.0, style: v.style(ui.Style.plain().with_pad_all(24.0)) }) { mut v => body(mut v) }
+        }
     }
 }
 
@@ -69,16 +72,16 @@ fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { P
     hint_row(mut v, "unused", proton.i18n.t(s.lang, "unused_label"), "", { mut v => pill(mut v, "find", if s.tidying { "…" } else { proton.i18n.t(s.lang, "find_unused") }, .Plain, ready, .FindUnused) })
     if !s.searched { return }
     // A build that was removed, or that a game got since the search, is no longer unused.
-    let builds: Vec<proton.jobs.Unused> = []
+    let builds: Vec<(proton.jobs.Unused, proton.state.ToolRow)> = []
     let prefixes: Vec<proton.jobs.Unused> = []
     for one in s.unused {
         if !one.is_build { prefixes.push(one.clone()); continue }
-        for row in s.installed_rows { if row.path == one.path && proton.state.used_by(s, row) == 0 { builds.push(one.clone()) } }
+        for row in s.installed_rows { if row.path == one.path && proton.state.used_by(s, row) == 0 { builds.push((one.clone(), row.clone())) } }
     }
     if builds.is_empty() && prefixes.is_empty() { hint_row(mut v, "nothing", proton.i18n.t(s.lang, "nothing_unused"), "", { mut _v => () }) }
-    for one in builds {
+    for (one, row) in builds {
         hint_row(mut v, one.path, one.name, "${proton.i18n.t(s.lang, "unused_build")} · ${proton.state.size_text(one.size)}", { mut v =>
-            pill(mut v, "remove", proton.i18n.t(s.lang, "uninstall"), .Danger, ready && s.removing.is_empty(), .RemoveCleanupTool { path: one.path.clone(), name: one.name.clone() })
+            pill(mut v, "remove", proton.i18n.t(s.lang, "uninstall"), .Danger, ready && s.removing.is_empty(), .Uninstall(row.clone()))
         })
     }
     for one in prefixes {

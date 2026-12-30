@@ -119,3 +119,16 @@ test "a ready desktop passes and needs no options" {
         assert fit(default_system(), "PROTON_DLSS_UPGRADE=1") == .Works
     }
 }
+
+test "every option named here is in the catalog" {
+    let options: Vec<str> = []
+    for group in proton.core.options.catalog() { for item in group.options { options.push(item.option.clone()) } }
+    for (option, _gpu) in ONLY_FOR { assert options.contains(option) }
+    for program in WRAPPERS {
+        // The page for the screen has its own controls for these.
+        if program == "mangohud" || program == "gamescope" || program == "scopebuddy" { continue }
+        let found = false
+        for option in options { if std.text.split(option, " ")[0] == program { found = true } }
+        assert found
+    }
+}

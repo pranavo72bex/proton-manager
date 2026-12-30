@@ -107,17 +107,17 @@ impl verify.Sut<Loads, LoadStep> for LoadApp {
             let root = "/home/u/.local/share/Steam/compatibilitytools.d"
             try { std.sys.Fs.make_dir_all(root)? } catch { _ => fail verify.Refused {} }
             match step {
-                .Start(v) => apply(mut a.s, .InstallNew { entry: sample_entry("v$v"), replace: "" })
-                .CancelFirst => apply(mut a.s, .CancelAt(0))
-                .CancelSecond => apply(mut a.s, .CancelAt(1))
-                .CancelAll => apply(mut a.s, .CancelAll)
+                .Start(v) => told(mut a.s, .InstallNew { entry: sample_entry("v$v"), replace: "" })
+                .CancelFirst => told(mut a.s, .CancelAt(0))
+                .CancelSecond => told(mut a.s, .CancelAt(1))
+                .CancelAll => told(mut a.s, .CancelAll)
                 .Finish | .Fail => {
                     if a.jobs.is_empty() { fail verify.Refused {} }
                     let id = a.jobs[0].clone()
                     a.jobs = a.jobs.slice(1, a.jobs.len())
                     let good = step == .Finish
                     if good { a.there = a.there | version_of(id) }
-                    apply(mut a.s, .Report(.Finished { id: id.clone(), why: if good { "" } else { "stopped" }, unverified: false, folder: if good { "$root/$id" } else { "" } }))
+                    told(mut a.s, .Report(.Finished { id: id.clone(), why: if good { "" } else { "stopped" }, unverified: false, folder: if good { "$root/$id" } else { "" } }))
                 }
             }
         }
@@ -204,10 +204,10 @@ impl verify.Sut<Asks, AskStep> for AskApp {
     fn apply(mut a: Self, step: AskStep) fails { verify.Refused } {
         provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
             match step {
-                .Click(v) => apply(mut a.s, button(v))
-                .Page => apply(mut a.s, .PickView(1))
-                .Done => apply(mut a.s, .Report(.Tidied { text: "done", why: "" }))
-                .Failed => apply(mut a.s, .Report(.Tidied { text: "", why: "disk full" }))
+                .Click(v) => told(mut a.s, button(v))
+                .Page => told(mut a.s, .PickView(1))
+                .Done => told(mut a.s, .Report(.Tidied { text: "done", why: "" }))
+                .Failed => told(mut a.s, .Report(.Tidied { text: "", why: "disk full" }))
             }
             let now: u8 = match step { .Click(v) => v, .Page => 0, _ => a.last }
             for job in sent(mut a.s) {
@@ -304,27 +304,27 @@ impl verify.Sut<Late, LateStep> for LateApp {
     fn reset(mut a: Self) { a = two_launchers() }
     fn apply(mut a: Self, step: LateStep) fails { verify.Refused } {
         provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
-            sort_out(mut a.s)
+            provide { Seen(files_below("/")) } { sort_out(mut a.s) }
             match step {
                 .Again => {
                     a.asked += 1
-                    apply(mut a.s, .Refresh)
+                    told(mut a.s, .Refresh)
                 }
-                .Choose(v) => apply(mut a.s, .ChooseLauncher(v.to_u64()))
-                .Look => apply(mut a.s, .FindUnused)
+                .Choose(v) => told(mut a.s, .ChooseLauncher(v.to_u64()))
+                .Look => told(mut a.s, .FindUnused)
                 .Answer => {
                     if a.jobs.is_empty() { fail verify.Refused {} }
                     let of = a.jobs[0]
                     a.jobs = a.jobs.slice(1, a.jobs.len())
                     a.s.online = []
                     let feed = proton.core.releases.provider("proton-ge") ?? fail verify.Refused {}
-                    apply(mut a.s, .Report(.Listed { feed: feed, entries: [sample_entry("list")], problem: "", why: "" }))
+                    told(mut a.s, .Report(.Listed { feed: feed, entries: [sample_entry("list")], problem: "", why: "" }))
                     if !a.s.online.is_empty() && of != a.asked { a.wrong = true }
                 }
                 .Found => {
                     let item = proton.jobs.Unused { path: "/${a.search}", name: "one", size: 1, is_build: false }
                     a.search = 0
-                    apply(mut a.s, .Report(.Unused { items: [item] }))
+                    told(mut a.s, .Report(.Unused { items: [item] }))
                 }
             }
             for job in sent(mut a.s) {
@@ -398,7 +398,7 @@ fn read_disk() -> Disk needs { std.sys.Fs } fails { std.sys.IoError, std.Malform
 
 fn load_disk(mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
     s.home = HOME.home.clone()
-    apply(mut s, .Report(.Loaded { world: proton.jobs.load(HOME, [], "", "", programs()) }))
+    told(mut s, .Report(.Loaded { world: proton.jobs.load(HOME, [], "", "", programs()) }))
 }
 
 /// The state right after the start of the app.
@@ -415,7 +415,7 @@ fn started(d: Disk) -> State {
 fn version_shown(s: State) -> u8 { if s.games.is_empty() { 9 } else { version_number(s.games[0].runner) } }
 
 fn choose(mut s: State, v: u8) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
-    if !s.games.is_empty() { apply(mut s, .ChooseRunner { game_index: 0, version: .Some(version_name(v)) }) }
+    if !s.games.is_empty() { told(mut s, .ChooseRunner { game_index: 0, version: .Some(version_name(v)) }) }
 }
 
 fn waits_for(edits: Vec<proton.core.changes.Edit>) -> u8 {
@@ -525,7 +525,7 @@ impl verify.Sut<Waits, WaitStep> for WaitApp {
                     a.answer = 3
                 }
                 .Read => {
-                    for one in a.answers.clone() { apply(mut a.s, .Report(one.clone())) }
+                    for one in a.answers.clone() { told(mut a.s, .Report(one.clone())) }
                     if a.answer == 3 {
                         if a.s.error.is_empty() { a.lost = true }
                         if version_shown(a.s) != a.want { a.want = a.disk.game }
@@ -534,7 +534,7 @@ impl verify.Sut<Waits, WaitStep> for WaitApp {
                     a.answer = 0
                     a.jobs = []
                 }
-                .Poll => for _ in 0..20 { apply(mut a.s, .Tick) }
+                .Poll => for _ in 0..20 { told(mut a.s, .Tick) }
             }
             if version_shown(a.s) != a.want { a.lost = true }
             for job in sent(mut a.s) { if job is .Edit { .. } { a.jobs.push(job.clone()) } }
@@ -634,15 +634,15 @@ impl verify.Sut<Updates, UpdateStep> for UpdateApp {
             if step == .Install { a.disk.newer = true }
             try { put_disk(a.disk, false)? } catch { _ => fail verify.Refused {} }
             match step {
-                .Start => apply(mut a.s, .InstallNew { entry: sample_entry("two"), replace: "$STEAM/compatibilitytools.d/one" })
-                .Install => apply(mut a.s, .Report(.Finished { id: "two", why: "", unverified: false, folder: "$STEAM/compatibilitytools.d/two" }))
-                .Fail => apply(mut a.s, .Report(.Finished { id: "two", why: "no space", unverified: false, folder: "" }))
+                .Start => told(mut a.s, .InstallNew { entry: sample_entry("two"), replace: "$STEAM/compatibilitytools.d/one" })
+                .Install => told(mut a.s, .Report(.Finished { id: "two", why: "", unverified: false, folder: "$STEAM/compatibilitytools.d/two" }))
+                .Fail => told(mut a.s, .Report(.Finished { id: "two", why: "no space", unverified: false, folder: "" }))
                 .ChooseOld => choose(mut a.s, 1)
                 .Save => {
                     if a.jobs.is_empty() { fail verify.Refused {} }
                     let job = a.jobs[0].clone()
                     a.jobs = []
-                    for one in proton.jobs.files(job, HOME, "", "", programs()) { apply(mut a.s, .Report(one.clone())) }
+                    for one in proton.jobs.files(job, HOME, "", "", programs()) { told(mut a.s, .Report(one.clone())) }
                 }
                 .HalfSave => {
                     // The app stops after the game moved and before the old version is removed.
@@ -675,4 +675,58 @@ test "model: an update never takes away the version of a game" {
     let app = UpdateApp { s: sample(), disk: Disk {} }
     let _ = spec.conform(space, mut app, .{ name: "update" })
     verify.breaks("the old version is chosen while it goes away", verify.spec<UpdateModel, Updates, UpdateStep>(UpdateModel { fault: true }).try_explore(.{ name: "update" }).verdict, .{}).assert_caught()
+}
+
+/// The files of a pretend disk. A trait function may not provide `Disk.Live`, so this layer answers from a copy.
+layer Seen(files: Vec<(str, Option<Vec<u8>>)>): proton.core.look.Disk {
+    fn default_tool(root: str) -> Option<str> { provide { std.sys.MemFs } { put_files(files); proton.core.changes.default_tool(root) } }
+    fn missing_version(launcher: proton.core.models.Launcher, installed: Vec<str>, tool: str) -> Option<proton.core.feeds.Entry> { provide { std.sys.MemFs } { put_files(files); proton.core.changes.missing_version(launcher, installed, tool) } }
+    fn names_for(launcher: proton.core.models.Launcher, tool: str) -> Vec<str> fails { proton.core.archive.Failure } { provide { std.sys.MemFs } { put_files(files); proton.core.changes.names_for(launcher, tool)? } }
+    fn replace(launchers: Vec<proton.core.models.Launcher>, launcher: proton.core.models.Launcher, home: str, old: str, new: str) -> Vec<proton.core.changes.Edit> fails { proton.core.archive.Failure } { provide { std.sys.MemFs } { put_files(files); proton.core.changes.replace(launchers, launcher, home, old, new)? } }
+    fn retire(launcher: proton.core.models.Launcher, path: str, users: Vec<proton.core.changes.User>, waiting: Vec<proton.core.changes.Edit>) -> Vec<proton.core.changes.Edit> fails { proton.core.archive.Failure } { provide { std.sys.MemFs } { put_files(files); proton.core.changes.retire(launcher, path, users, waiting)? } }
+    fn users(launchers: Vec<proton.core.models.Launcher>, home: str, tool: str) -> Vec<proton.core.changes.User> fails { proton.core.archive.Failure } { provide { std.sys.MemFs } { put_files(files); proton.core.changes.users(launchers, home, tool)? } }
+    fn unknown_options(path: str) -> Vec<str> { provide { std.sys.MemFs } { put_files(files); proton.core.folders.unknown_options(path) } }
+    fn config_problems(launcher: proton.core.models.Launcher) -> Vec<str> { provide { std.sys.MemFs } { put_files(files); proton.core.help.config_problems(launcher) } }
+    fn tool_problems(launcher: proton.core.models.Launcher) -> Vec<str> { provide { std.sys.MemFs } { put_files(files); proton.core.help.tool_problems(launcher) } }
+    fn folder_of(launcher: proton.core.models.Launcher, folders: Vec<str>, entry: proton.core.feeds.Entry) -> Option<str> { provide { std.sys.MemFs } { put_files(files); proton.core.install.folder_of(launcher, folders, entry) } }
+    fn holds(launcher: proton.core.models.Launcher, path: str, entry: proton.core.feeds.Entry) -> bool { provide { std.sys.MemFs } { put_files(files); proton.core.install.holds(launcher, path, entry) } }
+    fn supports(launcher: proton.core.models.Launcher, provider: str, category: proton.core.models.Category) -> bool { provide { std.sys.MemFs } { put_files(files); proton.core.install.supports(launcher, provider, category) } }
+    fn updates(launcher: proton.core.models.Launcher, folders: Vec<str>, online: Vec<proton.core.feeds.Entry>, kept: Vec<str>) -> Vec<proton.core.install.Update> { provide { std.sys.MemFs } { put_files(files); proton.core.install.updates(launcher, folders, online, kept) } }
+    fn tool_dir(launcher: proton.core.models.Launcher, category: proton.core.models.Category) -> Option<str> { provide { std.sys.MemFs } { put_files(files); proton.core.library.tool_dir(launcher, category) } }
+    fn canonicalize(path: str) -> str { provide { std.sys.MemFs } { put_files(files); proton.core.paths.canonicalize(path) } }
+    fn dir_exists(path: str) -> bool { provide { std.sys.MemFs } { put_files(files); proton.core.paths.dir_exists(path) } }
+    fn exists(path: str) -> bool { provide { std.sys.MemFs } { put_files(files); std.sys.Fs.exists(path) ?? false } }
+    fn game_running() -> bool { provide { std.sys.MemFs } { put_files(files); proton.core.processes.game_running() } }
+    fn running(launcher: proton.core.models.Launcher) -> bool { provide { std.sys.MemFs } { put_files(files); proton.core.processes.running(launcher) } }
+    fn drive(prefix: str) -> Option<str> { provide { std.sys.MemFs } { put_files(files); proton.core.runner.drive(prefix) } }
+    fn custom_launcher(folder: str) -> proton.core.models.Launcher { provide { std.sys.MemFs } { put_files(files); proton.core.scan.custom_launcher(folder) } }
+    fn tool_dirs(launcher: proton.core.models.Launcher) -> Vec<(str, proton.core.models.Category)> { provide { std.sys.MemFs } { put_files(files); proton.core.scan.tool_dirs(launcher) } }
+    fn tool_name(folder: str) -> str { provide { std.sys.MemFs } { put_files(files); proton.core.scan.tool_name(folder) } }
+    fn takes_files(dir: str) fails { proton.core.archive.Failure } { provide { std.sys.MemFs } { put_files(files); proton.core.store.takes_files(dir)? } }
+    fn problems(launcher: proton.core.models.Launcher, set: str, tool: Option<str>, installed: Vec<str>, names: Vec<(str, str)>, system: proton.core.system.System) -> Vec<proton.core.status.Problem> { provide { std.sys.MemFs } { put_files(files); proton.core.status.problems(launcher, set, tool, installed, names, system) } }
+    fn words(choice: Option<str>) -> proton.i18n.Words { provide { std.sys.Env.Test } { proton.i18n.chosen(choice) } }
+}
+
+fn put_files(files: Vec<(str, Option<Vec<u8>>)>) needs { std.sys.Fs } {
+    for (path, bytes) in files {
+        try { if bytes is .Some(b) { std.sys.Fs.write(path, b.clone())? } else { std.sys.Fs.make_dir_all(path)? } } catch { _ => {} }
+    }
+}
+
+/// Everything below `dir`, folders before what is in them.
+fn files_below(dir: str) -> Vec<(str, Option<Vec<u8>>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Option<Vec<u8>>)> = []
+    let entries = try { std.sys.Fs.list(dir)? } catch { _ => return out }
+    for entry in entries {
+        let path = proton.core.paths.join(dir, entry.name)
+        if proton.core.paths.dir_exists(path) {
+            out.push((path.clone(), .None))
+            for one in files_below(path) { out.push(one.clone()) }
+        } else { out.push((path.clone(), .Some(std.sys.Fs.read(path) ?? []))) }
+    }
+    out
+}
+
+fn told(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs } {
+    provide { Seen(files_below("/")) } { apply(mut s, move msg) }
 }

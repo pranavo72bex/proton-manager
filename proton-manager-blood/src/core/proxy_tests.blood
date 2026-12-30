@@ -50,8 +50,8 @@ test "a download asks the proxy for the name and stops when the proxy refuses" {
         defer std.sync.Shared.release_mutex(move all)
         let asked = ""
         let opened = true
-        provide { Tunnels(path, all) } {
-            provide { Lookup(path, all) } {
+        provide { Tunnels(path, Outside {}, all) } {
+            provide { Lookup(path, Outside {}, all) } {
                 provide { http.Client.Reactor(http.ClientReactorConfig.default()) } {
                     scope {
                         let seen = fork { answer_one(listener, "HTTP/1.1 403 Forbidden\r\n\r\n") }
@@ -63,5 +63,72 @@ test "a download asks the proxy for the name and stops when the proxy refuses" {
         }
         assert !opened
         assert asked == "CONNECT files.example.invalid:443 HTTP/1.1\r\nHost: files.example.invalid:443\r\n\r\n"
+    }
+}
+
+test "a download asks the proxy of the environment when the settings have none" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup } {
+        let dir = std.r#test.TempDir.with_prefix("pm-proxy")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = proton.core.paths.join(std.sys.Fs.resolve(dir.path())?, "settings.json")
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let env = Outside { proxy: "http://127.0.0.1:${std.sys.Net.local_port(listener)?}", except: "other.example" }
+        let all = names()
+        defer std.sync.Shared.release_mutex(move all)
+        let asked = ""
+        let opened = true
+        provide { Tunnels(path, env, all) } {
+            provide { Lookup(path, env, all) } {
+                provide { http.Client.Reactor(http.ClientReactorConfig.default()) } {
+                    scope {
+                        let seen = fork { answer_one(listener, "HTTP/1.1 403 Forbidden\r\n\r\n") }
+                        opened = try { let (_status, _headers, body) = http.OpenedResponse.into_parts(http.Client.open(http.ClientRequest.get("https://files.example.invalid/a"))?); http.Client.close_body_quiet(move body); true } catch { _ => false }
+                        asked = match std.tasks.Task.join(move seen) { .Ok(text) => text, .Err(_) => "" }
+                    }
+                }
+            }
+        }
+        assert !opened
+        assert asked == "CONNECT files.example.invalid:443 HTTP/1.1\r\nHost: files.example.invalid:443\r\n\r\n"
+    }
+}
+
+test "the environment names the proxy, and one that cannot be used stops the download" {
+    provide { std.sys.Env.Test } {
+        assert outside().proxy == ""
+        std.sys.Env.TestControl.set("http_proxy", "http://c:3")
+        assert outside().proxy == "http://c:3"
+        std.sys.Env.TestControl.set("https_proxy", "http://b:2")
+        std.sys.Env.TestControl.set("ALL_PROXY", "socks5://a:1")
+        std.sys.Env.TestControl.set("NO_PROXY", "x.example")
+        let found = outside()
+        assert found.proxy == "http://b:2" && found.except == "x.example"
+        std.sys.Env.TestControl.unset("https_proxy")
+        std.sys.Env.TestControl.unset("http_proxy")
+        assert outside().proxy == "socks5://a:1"
+    }
+}
+
+test "NO_PROXY names the hosts that need no proxy" {
+    for (list, host) in [("*", "a.b"), ("x, A.b", "a.B"), ("*.b", "a.b"), (".b", "a.b"), ("10.0.*", "10.0.0.1"), ("10.", "10.0.0.1")] { assert is_excluded(list, host) }
+    for (list, host) in [("", "a.b"), (",", "a.b"), ("b", "a.b"), (".a.b", "a.b"), ("a.b", "a.b.c")] { assert !is_excluded(list, host) }
+}
+
+test "only an address that NO_PROXY allowed goes around, and never when the settings have a proxy" {
+    provide { std.sys.MemFs } {
+        let all = names()
+        defer std.sync.Shared.release_mutex(move all)
+        let addr = std.sys.SocketAddr.from_ip(std.sys.IpAddr.parse("1.2.3.4")?, 443)
+        let env = Outside { proxy: "http://p:1", except: "free.example" }
+        assert is_free("/s.json", Outside {}, all, addr)
+        assert !is_free("/s.json", env, all, addr)
+        assert goes_around("/s.json", env, "free.example") && !goes_around("/s.json", env, "a.example")
+        std.sync.Shared.with_mutex<Vec<str>, ()>(all, { mut list => list.push(direct(addr)) })
+        assert is_free("/s.json", env, all, addr)
+        assert !is_free("/s.json", env, all, std.sys.SocketAddr.from_ip(std.sys.IpAddr.parse(stand_in(0))?, 443))
+        std.sys.write_text("/s.json", "{\"proxy\":\"http://own:1\"}")?
+        assert !is_free("/s.json", env, all, addr)
+        assert !goes_around("/s.json", env, "free.example")
     }
 }

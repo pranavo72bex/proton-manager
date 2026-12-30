@@ -1,0 +1,63 @@
+namespace proton.core.look
+
+/// All that the window may ask of the disk and of running programs. It holds only questions, so the code of the window
+/// cannot change a file, start a program or use the internet: only jobs can.
+pub service Disk default Disk.Live {
+    fn default_tool(root: str) -> Option<str>;
+    fn missing_version(launcher: proton.core.models.Launcher, installed: Vec<str>, tool: str) -> Option<proton.core.feeds.Entry>;
+    fn names_for(launcher: proton.core.models.Launcher, tool: str) -> Vec<str> fails { proton.core.archive.Failure };
+    fn replace(launchers: Vec<proton.core.models.Launcher>, launcher: proton.core.models.Launcher, home: str, old: str, new: str) -> Vec<proton.core.changes.Edit> fails { proton.core.archive.Failure };
+    fn retire(launcher: proton.core.models.Launcher, path: str, users: Vec<proton.core.changes.User>, waiting: Vec<proton.core.changes.Edit>) -> Vec<proton.core.changes.Edit> fails { proton.core.archive.Failure };
+    fn users(launchers: Vec<proton.core.models.Launcher>, home: str, tool: str) -> Vec<proton.core.changes.User> fails { proton.core.archive.Failure };
+    fn unknown_options(path: str) -> Vec<str>;
+    fn config_problems(launcher: proton.core.models.Launcher) -> Vec<str>;
+    fn tool_problems(launcher: proton.core.models.Launcher) -> Vec<str>;
+    fn folder_of(launcher: proton.core.models.Launcher, folders: Vec<str>, entry: proton.core.feeds.Entry) -> Option<str>;
+    fn holds(launcher: proton.core.models.Launcher, path: str, entry: proton.core.feeds.Entry) -> bool;
+    fn supports(launcher: proton.core.models.Launcher, provider: str, category: proton.core.models.Category) -> bool;
+    fn updates(launcher: proton.core.models.Launcher, folders: Vec<str>, online: Vec<proton.core.feeds.Entry>, kept: Vec<str>) -> Vec<proton.core.install.Update>;
+    fn tool_dir(launcher: proton.core.models.Launcher, category: proton.core.models.Category) -> Option<str>;
+    fn canonicalize(path: str) -> str;
+    fn dir_exists(path: str) -> bool;
+    fn exists(path: str) -> bool;
+    fn game_running() -> bool;
+    fn running(launcher: proton.core.models.Launcher) -> bool;
+    fn drive(prefix: str) -> Option<str>;
+    fn custom_launcher(folder: str) -> proton.core.models.Launcher;
+    fn tool_dirs(launcher: proton.core.models.Launcher) -> Vec<(str, proton.core.models.Category)>;
+    fn tool_name(folder: str) -> str;
+    fn problems(launcher: proton.core.models.Launcher, set: str, tool: Option<str>, installed: Vec<str>, names: Vec<(str, str)>, system: proton.core.system.System) -> Vec<proton.core.status.Problem>;
+    /// The words of a language, or of the one of the computer.
+    fn words(choice: Option<str>) -> proton.i18n.Words;
+    /// The disk answers this only when a file is tried, so an empty one is made and dropped at once.
+    fn takes_files(dir: str) fails { proton.core.archive.Failure };
+}
+
+pub layer Disk.Live: Disk needs { std.sys.Fs, std.sys.Env } {
+    fn default_tool(root: str) -> Option<str> { proton.core.changes.default_tool(root) }
+    fn missing_version(launcher: proton.core.models.Launcher, installed: Vec<str>, tool: str) -> Option<proton.core.feeds.Entry> { proton.core.changes.missing_version(launcher, installed, tool) }
+    fn names_for(launcher: proton.core.models.Launcher, tool: str) -> Vec<str> fails { proton.core.archive.Failure } { proton.core.changes.names_for(launcher, tool)? }
+    fn replace(launchers: Vec<proton.core.models.Launcher>, launcher: proton.core.models.Launcher, home: str, old: str, new: str) -> Vec<proton.core.changes.Edit> fails { proton.core.archive.Failure } { proton.core.changes.replace(launchers, launcher, home, old, new)? }
+    fn retire(launcher: proton.core.models.Launcher, path: str, users: Vec<proton.core.changes.User>, waiting: Vec<proton.core.changes.Edit>) -> Vec<proton.core.changes.Edit> fails { proton.core.archive.Failure } { proton.core.changes.retire(launcher, path, users, waiting)? }
+    fn users(launchers: Vec<proton.core.models.Launcher>, home: str, tool: str) -> Vec<proton.core.changes.User> fails { proton.core.archive.Failure } { proton.core.changes.users(launchers, home, tool)? }
+    fn unknown_options(path: str) -> Vec<str> { proton.core.folders.unknown_options(path) }
+    fn config_problems(launcher: proton.core.models.Launcher) -> Vec<str> { proton.core.help.config_problems(launcher) }
+    fn tool_problems(launcher: proton.core.models.Launcher) -> Vec<str> { proton.core.help.tool_problems(launcher) }
+    fn folder_of(launcher: proton.core.models.Launcher, folders: Vec<str>, entry: proton.core.feeds.Entry) -> Option<str> { proton.core.install.folder_of(launcher, folders, entry) }
+    fn holds(launcher: proton.core.models.Launcher, path: str, entry: proton.core.feeds.Entry) -> bool { proton.core.install.holds(launcher, path, entry) }
+    fn supports(launcher: proton.core.models.Launcher, provider: str, category: proton.core.models.Category) -> bool { proton.core.install.supports(launcher, provider, category) }
+    fn updates(launcher: proton.core.models.Launcher, folders: Vec<str>, online: Vec<proton.core.feeds.Entry>, kept: Vec<str>) -> Vec<proton.core.install.Update> { proton.core.install.updates(launcher, folders, online, kept) }
+    fn tool_dir(launcher: proton.core.models.Launcher, category: proton.core.models.Category) -> Option<str> { proton.core.library.tool_dir(launcher, category) }
+    fn canonicalize(path: str) -> str { proton.core.paths.canonicalize(path) }
+    fn dir_exists(path: str) -> bool { proton.core.paths.dir_exists(path) }
+    fn exists(path: str) -> bool { std.sys.Fs.exists(path) ?? false }
+    fn game_running() -> bool { proton.core.processes.game_running() }
+    fn running(launcher: proton.core.models.Launcher) -> bool { proton.core.processes.running(launcher) }
+    fn drive(prefix: str) -> Option<str> { proton.core.runner.drive(prefix) }
+    fn custom_launcher(folder: str) -> proton.core.models.Launcher { proton.core.scan.custom_launcher(folder) }
+    fn tool_dirs(launcher: proton.core.models.Launcher) -> Vec<(str, proton.core.models.Category)> { proton.core.scan.tool_dirs(launcher) }
+    fn tool_name(folder: str) -> str { proton.core.scan.tool_name(folder) }
+    fn takes_files(dir: str) fails { proton.core.archive.Failure } { proton.core.store.takes_files(dir)? }
+    fn problems(launcher: proton.core.models.Launcher, set: str, tool: Option<str>, installed: Vec<str>, names: Vec<(str, str)>, system: proton.core.system.System) -> Vec<proton.core.status.Problem> { proton.core.status.problems(launcher, set, tool, installed, names, system) }
+    fn words(choice: Option<str>) -> proton.i18n.Words { proton.i18n.chosen(choice) }
+}

@@ -5,7 +5,7 @@ fn game(id: u64, options: Option<str>) -> proton.core.models.Game {
 }
 
 test "an untouched panel saves nothing and an edit saves the options" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let one = game(1, .Some(" mangohud %command% -novid "))
         let e = open(one)
         assert e.before == "mangohud"
@@ -25,7 +25,7 @@ test "an untouched panel saves nothing and an edit saves the options" {
 }
 
 test "an untouched panel keeps options that differ between games" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let games: Vec<proton.core.models.Game> = [game(1, .Some("A=1 %command%")), game(2, .None)]
         let e = open_bulk("steam-0", games)
         assert e.draft == ""
@@ -39,7 +39,7 @@ test "an untouched panel keeps options that differ between games" {
 }
 
 test "a recommended version is only for games that run in Proton" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let native = game(1, .None)
         native.runner = .Some("steamlinuxruntime_sniper")
         let fixed = game(2, .None)
@@ -56,7 +56,7 @@ test "a recommended version is only for games that run in Proton" {
 }
 
 test "Lutris settings are saved one by one and an empty field removes its key" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let one = game(1, .None)
         one.settings = std.json.Value.parse("{\"wine\":{\"dxvk\":true},\"system\":{\"gamescope_flags\":\"-f\"}}") catch { _ => std.json.Value.Null }
         let e = open(one)

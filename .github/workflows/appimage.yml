@@ -35,23 +35,27 @@ jobs:
 
       - name: Read the version
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' proton-manager-blood/package.blood)
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "The tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            echo "The tag $GITHUB_REF_NAME does not match version $version in package.blood"
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
+      - name: Install Blood and the libraries
+        run: packaging/setup.sh
 
       - name: Test
-        run: cargo test --workspace --locked
+        working-directory: proton-manager-blood
+        run: blood test
 
+      # `generic`, because Blood builds for processors of 2013 and newer if nothing is said.
       - name: Build
-        run: cargo build --release --locked
+        env:
+          BLOOD_CPU: generic
+        run: |
+          (cd proton-manager-blood && blood build)
+          packaging/stage.sh stage
 
       - name: Build .deb, .rpm and pacman packages
         env:
@@ -74,7 +78,7 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.arch }}.AppImage
           chmod +x linuxdeploy-*.AppImage
           ./linuxdeploy-${{ matrix.arch }}.AppImage --appdir AppDir \
-            --executable target/release/proton-manager \
+            --executable stage/bin/proton-manager \
             --desktop-file assets/proton-manager.desktop \
             --icon-file assets/logo.png --icon-filename proton-manager
           cp assets/logo.png AppDir/.DirIcon
@@ -117,7 +121,7 @@ jobs:
       # Decky Loader wants one folder at the top of the archive.
       - name: Pack
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../../Cargo.toml | head -n 1)
+          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' ../../proton-manager-blood/package.blood)
           npm pkg set version="$version"
           mkdir -p pack/proton-manager/dist
           cp main.py plugin.json package.json ../../LICENSE pack/proton-manager/

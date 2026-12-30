@@ -1,4 +1,4 @@
-# Makes the .deb, .rpm and pacman packages: VERSION=1.1.0 ARCH=amd64 nfpm package -f packaging/nfpm.yaml -p deb -t dist/
+# After packaging/stage.sh stage, makes the .deb, .rpm and pacman packages: VERSION=1.1.0 ARCH=amd64 nfpm package -f packaging/nfpm.yaml -p deb -t dist/
 name: proton-manager
 version: ${VERSION}
 release: "1"
@@ -9,8 +9,11 @@ section: games
 license: GPL-3.0-or-later
 description: Install, update and remove Proton, Wine, DXVK and VKD3D versions for Steam and other launchers
 contents:
-  - src: target/release/proton-manager
+  - src: stage/bin/proton-manager
     dst: /usr/bin/proton-manager
+    file_info: { mode: 0755 }
+  - src: stage/lib/proton-manager/libwgpu_native.so
+    dst: /usr/lib/proton-manager/libwgpu_native.so
     file_info: { mode: 0755 }
   - src: assets/proton-manager.desktop
     dst: /usr/share/applications/proton-manager.desktop
@@ -24,18 +27,19 @@ contents:
 # The glibc version is the one of the build system, Ubuntu 22.04.
 overrides:
   deb:
-    depends: [libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libegl1, libvulkan1]
+    depends: [libc6 (>= 2.35), libgcc-s1, libxcb1, libxcb-randr0, libxkbcommon0, libwayland-client0, libfreetype6, libharfbuzz0b, libfontconfig1, libvulkan1]
   rpm:
     # Library names, because Fedora and openSUSE name the packages differently.
     depends:
       - libc.so.6(GLIBC_2.35)(64bit)
       - libgcc_s.so.1()(64bit)
       - libxcb.so.1()(64bit)
+      - libxcb-randr.so.0()(64bit)
       - libxkbcommon.so.0()(64bit)
-      - libxkbcommon-x11.so.0()(64bit)
       - libwayland-client.so.0()(64bit)
-      - libwayland-egl.so.1()(64bit)
-      - libEGL.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libharfbuzz.so.0()(64bit)
+      - libfontconfig.so.1()(64bit)
       - libvulkan.so.1()(64bit)
   archlinux:
-    depends: [glibc>=2.35, gcc-libs, libxcb, libxkbcommon, libxkbcommon-x11, wayland, libglvnd, vulkan-icd-loader]
+    depends: [glibc>=2.35, gcc-libs, libxcb, libxkbcommon, wayland, freetype2, harfbuzz, fontconfig, vulkan-icd-loader]

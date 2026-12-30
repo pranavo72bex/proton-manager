@@ -1,7 +1,7 @@
 namespace proton.app
 
 /// The first state, from what is on this computer. Releases are asked for by the window loop.
-pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> proton.state.State needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.Launcher>, data: str = "", config: str = "") -> proton.state.State needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, proton.core.look.Disk } {
     let s = proton.state.initial()
     let (loaded, problem) = proton.jobs.settings(dirs)
     s.settings = loaded
@@ -22,7 +22,14 @@ pub fn bootstrap(dirs: proton.core.paths.Dirs, customs: Vec<proton.core.models.L
     if s.settings.check_updates_on_start { s.outbox.push(.CheckApp) }
     for job in measure { s.outbox.push(job.clone()) }
     s.outbox.push(.FindOldSettings)
+    write_notes(mut s)
     s
+}
+
+/// The window code cannot write files, so it leaves the lines for the log here.
+fn write_notes(mut s: proton.state.State) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    for text in s.notes { proton.core.log.note(text) }
+    s.notes = []
 }
 
 /// The families for the window, best first, as the Rust app looks for them.
@@ -38,14 +45,19 @@ fn family(installed: str) -> Option<str> {
     .None
 }
 
-fn installed_fonts() -> str needs { std.sys.Process } {
-    let list = std.sys.command("fc-list")
-    list.args = [":", "family"]
+fn installed_fonts() -> str needs { std.sys.Process } { ask_fonts("fc-list", [":", "family"]) }
+
+/// The family that the desktop uses for Japanese.
+fn wide_family() -> str needs { std.sys.Process } { ask_fonts("fc-match", ["-f", "%{family[0]}", "Noto Sans CJK JP:lang=ja"]).trim().clone() }
+
+fn ask_fonts(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let list = std.sys.command(program)
+    list.args = args.clone()
     try { std.text.from_utf8_lossy(std.sys.Process.run(list)?.stdout) } catch { _ => "" }
 }
 
 /// Runs the window. Local changes run on one task, downloads on another, release lists on a few.
-pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Unix, std.sys.Poll, std.sys.Random } {
+pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Unix, std.sys.Poll, std.sys.Random, proton.core.look.Disk } {
     let state = bootstrap(dirs, [], data, config)
     let data_root = if data.is_empty() { proton.core.paths.join(dirs.home.clone(), ".local/share") } else { data.clone() }
     let programs = proton.core.paths.environment(data_root)
@@ -79,12 +91,17 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let e = fork { theme_task(dialog, dark, env) }
         dispatch(mut state, files, net, lists, counts, runs, scalers, asks, reports)
         let r = ui.app.Runner.open<ui.app.Main, proton.msg.Msg>()
+        let fonts = ui.app.FontSet.new()
         if family(installed_fonts()) is .Some(name) {
-            let fonts = ui.app.FontSet.new()
             fonts.add(proton.ui.SANS, name, 0)
             fonts.add(proton.ui.SEMIBOLD, name, 1)
-            r.set_fonts(move fonts)
         }
+        let wide = wide_family()
+        if !wide.is_empty() {
+            fonts.add(proton.ui.SANS + proton.ui.WIDE, wide, 0)
+            fonts.add(proton.ui.SEMIBOLD + proton.ui.WIDE, wide, 1)
+        }
+        if fonts.len() > 0 { r.set_fonts(move fonts) }
         let opened = false
         let pads = proton.core.gamepad.none()
         let taps = proton.core.gamepad.Taps {}
@@ -102,7 +119,12 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             if s.presses { sh.at("pads", 0, proton.msg.Msg.Pads) }
         }, { _: ui.app.Main, s: proton.state.State, mut v: ui.View<proton.msg.Msg> => proton.ui.draw(s, mut v) }, { mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg> =>
             let now = std.sys.Clock.now()
-            if msg is .Pads { press_pads(mut s, mut presses, mut taps, host, seen, mut cmds) }
+            if msg is .ScrollPage { down } {
+                // Steps of 18 px: less than the lowest page of the editor, or than the lowest list.
+                let steps: f32 = if proton.state.in_overlay(s) { 4.0 } else { 12.0 }
+                presses.push(.Scroll { down: if down { steps } else { -steps } })
+                press_pads(mut s, mut presses, mut taps, host, seen, mut cmds)
+            } else if msg is .Pads { press_pads(mut s, mut presses, mut taps, host, seen, mut cmds) }
             else if msg is .Escape { if proton.core.gamepad.repeats(mut taps.escapes, "keys", .Escape, now) { return } }
             else if by_user(msg) && !proton.core.gamepad.act(mut taps, now) { return }
             if msg is .PasteFiles(_) { proton.state.apply(mut s, .PasteFiles(ui.engine.host_clipboard_read(host) ?? "")) } else { proton.ui.update(mut s, move msg, mut cmds) }
@@ -204,7 +226,7 @@ fn read_pads(mut s: proton.state.State, mut pads: proton.core.gamepad.Pads, mut 
 }
 
 /// Does what the presses on the controllers mean, mostly by typing the matching key.
-fn press_pads(mut s: proton.state.State, mut presses: Vec<proton.core.gamepad.Press>, mut taps: proton.core.gamepad.Taps, host: u64, size: (f32, f32), mut cmds: ui.Cmds<proton.msg.Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+fn press_pads(mut s: proton.state.State, mut presses: Vec<proton.core.gamepad.Press>, mut taps: proton.core.gamepad.Taps, host: u64, size: (f32, f32), mut cmds: ui.Cmds<proton.msg.Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio, proton.core.look.Disk } {
     let over = proton.state.in_overlay(s)
     let now = std.sys.Clock.now()
     for press in presses {
@@ -234,7 +256,7 @@ fn press_pads(mut s: proton.state.State, mut presses: Vec<proton.core.gamepad.Pr
 
 /// A message that comes from a click or a key, not from a clock, a task, the mouse that moves or typed text.
 fn by_user(msg: proton.msg.Msg) -> bool {
-    match msg { .Tick | .Pads | .Report(_) | .Active(_) | .Tip { .. } | .Query(_) => false, _ => true }
+    match msg { .Tick | .Pads | .ScrollPage { .. } | .Report(_) | .Active(_) | .Tip { .. } | .Query(_) => false, _ => true }
 }
 
 const SHIFT: u64 = 2
@@ -244,7 +266,8 @@ fn type_key(host: u64, code: i64, mods: u64) needs { ui.WindowHost } {
     let _ = ui.WindowHost.post_event(host, ui.engine.EV_KEY_UP.to_u64(), mods, code, 0)
 }
 
-fn dispatch(mut s: proton.state.State, files: std.sync.Channel<proton.jobs.Job>, net: std.sync.Channel<proton.jobs.Job>, lists: std.sync.Channel<proton.jobs.Job>, counts: std.sync.Channel<proton.jobs.Job>, runs: std.sync.Channel<proton.jobs.Job>, scalers: std.sync.Channel<proton.jobs.Job>, asks: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>) needs { std.sys.Fs, std.sys.Env, std.sys.Unix } {
+fn dispatch(mut s: proton.state.State, files: std.sync.Channel<proton.jobs.Job>, net: std.sync.Channel<proton.jobs.Job>, lists: std.sync.Channel<proton.jobs.Job>, counts: std.sync.Channel<proton.jobs.Job>, runs: std.sync.Channel<proton.jobs.Job>, scalers: std.sync.Channel<proton.jobs.Job>, asks: std.sync.Channel<proton.jobs.Dialog>, reports: std.sync.Channel<proton.jobs.Report>) needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    write_notes(mut s)
     for job in s.outbox {
         if job is .Install { .. } {
             let _ = net.send(job.clone())

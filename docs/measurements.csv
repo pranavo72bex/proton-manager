@@ -11,3 +11,4 @@ round,date,change,size_mb,ram_mb,cpu_ms,start_ms
 9,2026-12-27,Read launch options once and keep the OptiScaler archive,48.1,153,0.38,4.0
 10,2026-12-27,Handle linked game folders in backup and reset,48.1,152,0.45,4.0
 11,2026-12-27,Keep Save in view in a low window,48.1,152,0.36,4.0
+12,2026-12-30,Rewrite in Blood,19.7,161,1.67,5.9

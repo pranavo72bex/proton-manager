@@ -150,7 +150,7 @@ fn untar<E>(root: str, fill: (mut std.bytes.Bytes) -> u64 fails E) needs { std.s
                 .Directory => { let _ = enter(mut t, parts_of(header.path)?.view_of())? }
                 .Regular => {
                     let full = vacant(mut t, header.path)?
-                    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(full), .CreateNew, (header.mode & 511) | 384)?
+                    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(full), .CreateNew, (header.mode & 511) | 256)?
                     defer std.sys.Fs.close_quiet(move fd)
                     loop {
                         match next_step<E>(mut reader, mut chunk, fill)? {

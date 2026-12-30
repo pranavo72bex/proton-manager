@@ -279,13 +279,29 @@ pub struct Dirs {
 }
 
 /// The folders that the environment names.
-pub fn dirs() -> Dirs needs { std.sys.Env } {
-    let home = std.sys.Env.var("HOME") ?? ""
+pub fn dirs() -> Dirs needs { std.sys.Env, std.sys.Fs } {
+    let named = std.sys.Env.var("HOME") ?? ""
+    let home = if named.is_empty() { listed_home() } else { named }
     Dirs {
         home: home.clone()
         config: join(xdg("XDG_CONFIG_HOME", home.clone(), ".config"), "proton-manager")
         cache: join(xdg("XDG_CACHE_HOME", home.clone(), ".cache"), "proton-manager")
     }
+}
+
+/// The home folder in the list of users, for a service or script that starts the app without `HOME`.
+/// shortcut: finds local users only, ask `getpwuid_r` when a user of a network directory needs it.
+fn listed_home() -> str needs { std.sys.Fs } {
+    let user = ""
+    for line in (std.sys.Fs.read_text("/proc/self/status") ?? "").lines() {
+        if line.starts_with("Uid:") { user = (line.split_whitespace().get(1) ?? "").clone() }
+    }
+    if user.is_empty() { return "" }
+    for line in (std.sys.Fs.read_text("/etc/passwd") ?? "").lines() {
+        let fields = std.text.split(line, ":")
+        if fields.len() > 5 && fields[2] == user { return fields[5].clone() }
+    }
+    ""
 }
 
 /// The specification ignores a value that is not absolute.

@@ -1,8 +1,7 @@
-# core (crate `proton-core`)
+# Sources and archive rules
 
-Provider table and archive rules: names, variants and install folders. All in `core/src/lib.rs`, with its tests.
-
-- No UI, file or network code here; the crate has no dependencies. Keep it so.
-- Kani proofs sit at the end of the file. They cover safe folder names, version comparison, escaping,
-  line splitting and archive dates. Keep them passing when you change those functions.
-- Quick check without a display: `cargo test -p proton-core`
+- `proton-manager-blood/src/core/catalog.blood`: the table of sources: names, variants and install folders.
+- `core/versions.blood`: comparing versions. `core/archive.blood`, `zip.blood`, `sevenz.blood`: unpacking.
+- Archives and lists from the internet are untrusted: refuse unsafe names, links out of the folder and sizes over the limits.
+- `core/random_tests.blood` feeds random input to the parsers. Keep it passing when you change one.
+- Quick check of one test: `blood test -k "part of its name"`

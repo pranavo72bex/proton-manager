@@ -72,6 +72,7 @@ test "a damaged zip file is read or refused without a trap" (seed: u64, mut rand
         let found = try { items(bad)? } catch { _ => continue }
         for one in found { let _ = try contents(bad, one) }
     }
+    assert !items(good)?.is_empty()
 }
 
 test "an archive that gives a wrong size stops with a reason" {

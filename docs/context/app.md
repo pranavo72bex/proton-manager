@@ -1,18 +1,19 @@
-# App logic (`src/*.rs`, without the window)
+# App logic (`proton-manager-blood/src/`, without the window)
 
 | Task | File |
 |---|---|
-| Releases, install, uninstall, Steam's files | `proton.rs` |
-| Launchers and their folders | `launcher.rs` |
-| Games of each launcher | `library.rs`, `lutris.rs`, `shortcuts.rs` |
-| Downloads, sources the user adds | `download.rs`, `catalog.rs` |
-| Launch options | `options.rs`, `options/overlay.rs` |
-| Ratings, reports, what blocks a game | `compat.rs`, `community.rs`, `status.rs`, `help.rs` |
-| Saved setups | `history.rs`, `profiles.rs` |
-| Prefix backup, reset and leftovers | `cleanup.rs` |
-| The app's own files | `store.rs`, `settings.rs`, `folders.rs` |
-| Command line | `cli.rs` |
+| Releases, install, uninstall | `core/feeds.blood`, `core/releases.blood`, `core/install.blood` |
+| Launchers and their folders | `core/scan.blood`, `core/folders.blood` |
+| Games of each launcher | `core/library.blood`, `core/library_edit.blood`, `core/shortcuts.blood`, `core/lutris_sqlite.blood` |
+| Edits that wait until a launcher closes | `core/changes.blood` |
+| Downloads, sources the user adds | `core/download.blood`, `core/proxy.blood`, `core/catalog.blood` |
+| Launch options | `core/options.blood`, `core/overlay.blood` |
+| Ratings, reports, what blocks a game | `core/compat.blood`, `core/community.blood`, `core/status.blood`, `core/help.blood` |
+| Saved setups | `core/history.blood`, `core/profiles.blood` |
+| Prefix backup, reset and leftovers | `core/cleanup.blood` |
+| The app's own files | `core/store.blood`, `core/settings.blood`, `core/log.blood` |
+| Command line | `cli.blood` |
 
-- Find folders with `xdg()` in `launcher.rs`.
+- Never bypass the proxy setting: every download goes through `core/download.blood`.
 - The Decky plugin reads the command line's `--json` output. Check `integrations/decky/main.py` before you change it.
-- `tests/offline.rs` runs the whole program against stand-in launchers and a local download server.
+- `offline.py` runs the whole program against stand-in launchers and a local download server. Run `blood build` first.

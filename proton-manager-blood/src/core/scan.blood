@@ -174,7 +174,6 @@ fn lutris_folder(root: str, config: str, key: str, default: str) -> Option<str> 
             return .None
         }
         let norm = proton.core.paths.normalize(value)
-        if proton.core.paths.is_under(norm.clone(), root.clone()) { return .Some(norm) }
         return .Some(norm)
     }
     .Some(proton.core.paths.join(root, default))
@@ -489,31 +488,4 @@ pub fn games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec
         .Heroic | .Bottles | .Lutris | .Faugus | .ProtonAutogen | .Epic | .EpicLinux => proton.core.library.games(launcher, home, mut problems)
         _ => []
     }
-}
-
-/// Read problems for the diagnostics tab.
-pub fn problems(launcher: proton.core.models.Launcher) -> Vec<proton.core.models.Diagnostic> needs { std.sys.Fs } {
-    let out: Vec<proton.core.models.Diagnostic> = []
-    if !dir_exists(launcher.root.clone()) {
-        out.push(proton.core.models.Diagnostic {
-            launcher_id: launcher.id.clone()
-            path: launcher.root.clone()
-            problem: "launcher folder is missing"
-        })
-        return out
-    }
-    if launcher.kind == .Steam {
-        for file in ["steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"] {
-            let path = proton.core.paths.join(launcher.root.clone(), file)
-            match read_opt(path.clone()) {
-                .Some(_) => {}
-                .None => out.push(proton.core.models.Diagnostic {
-                    launcher_id: launcher.id.clone()
-                    path: path
-                    problem: "library list is missing or unreadable"
-                })
-            }
-        }
-    }
-    out
 }

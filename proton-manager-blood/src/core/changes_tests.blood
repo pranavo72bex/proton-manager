@@ -205,3 +205,53 @@ test "the default version of Steam is the one of game 0" {
         assert default_tool("/s") is .None
     }
 }
+
+test "a twin has the same name for Steam" {
+    provide { std.sys.MemFs } {
+        for (folder, name) in [("Proton-tg-1", "Proton-tg"), ("Proton-tg-2", "Proton-tg"), ("Other", "Other")] {
+            put("/t/$folder/compatibilitytool.vdf", "\"compatibilitytools\"\n{\n\"compat_tools\"\n{\n\"$name\"\n{\n\"install_path\" \".\"\n}\n}\n}")?
+        }
+        assert has_twin("/t/Proton-tg-1")
+        assert !has_twin("/t/Other")
+    }
+}
+
+test "only the version of a Faugus game or an Autogen profile changes" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-json")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let dirs = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        let problems: Vec<str> = []
+
+        let faugus = launcher(.Faugus, "faugus", "$root/faugus")
+        put("$root/faugus/games.json", "[{\"title\": \"Fox\", \"gameid\": \"fox\", \"runner\": \"GE-Proton9-1\", \"zeta\": 1, \"alpha\": \"é\"}, {\"gameid\": \"owl\", \"title\": \"Owl\", \"runner\": \"Default\"}, {\"gameid\": \"nat\", \"title\": \"Pine\", \"runner\": \"Linux-Native\"}]")?
+        let games = proton.core.library.games(faugus, root.clone(), mut problems)
+        assert games.len() == 3
+        assert games[0].runner == .Some("GE-Proton9-1") && games[1].runner == .None && games[2].runner == .Some("Linux-Native")
+        apply([tool_edit(faugus, games[1].app_id, "GE-Proton9-2"), edit(faugus, .Tool { app_id: games[0].app_id, tool: .None })], [], dirs)?
+        assert (try apply([edit(faugus, .Tool { app_id: games[2].app_id, tool: .None })], [], dirs)) is .Err(_)
+        let saved = std.sys.Fs.read_text("$root/faugus/games.json")?
+        let last = 0
+        for key in ["title", "gameid", "runner", "zeta", "alpha"] {
+            let at = saved.find("\"$key\"") ?? 0
+            assert at > last
+            last = at
+        }
+        assert saved.contains("\"é\"")
+        let after = proton.core.library.games(faugus, root.clone(), mut problems)
+        assert after[0].runner == .None && after[1].runner == .Some("GE-Proton9-2") && after[2].runner == .Some("Linux-Native")
+        assert problems.is_empty()
+
+        let autogen = launcher(.ProtonAutogen, "proton-autogen", "$root/autogen")
+        put("$root/autogen/games/fox.json", "{\"path\": \"/g/fox.exe\", \"name\": \"Fox\", \"proton\": \"/old/GE-Proton9-1\", \"env\": {\"A\": \"1\"}}")?
+        put("$root/autogen/games/broken.json", "{")?
+        let profiles = proton.core.library.games(autogen, root.clone(), mut problems)
+        assert profiles.len() == 1 && profiles[0].runner == .Some("GE-Proton9-1")
+        assert profiles[0].start == ["proton-autogen", "run", "/g/fox.exe"]
+        assert problems.len() == 1 && problems[0].contains("broken.json")
+        apply([tool_edit(autogen, profiles[0].app_id, "GE-Proton9-2")], [], dirs)?
+        let profile = std.sys.Fs.read_text("$root/autogen/games/fox.json")?
+        assert profile.contains("/compatibilitytools.d/GE-Proton9-2\"") && profile.contains("\"A\": \"1\"")
+    }
+}

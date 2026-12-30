@@ -103,4 +103,5 @@ test "releases of an added source need https" {
 test "a damaged catalog is read or refused without a trap" (seed: u64, mut random: std.Tape) {
     let good = list(tool("", ""))
     for _ in 0..proton.core.random.TRIES { let _ = try parse(proton.core.random.damaged_text(mut random, good)) }
+    assert parse(good)?.len() == 1
 }

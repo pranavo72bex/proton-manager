@@ -471,7 +471,9 @@ Done when: the 4 tests pass, the window and the command line both show the tools
 
 Test note (2026-12-29): `catalog_tests.blood` has the four tests, `compare.sh` runs `tools` and `search` with a catalog file, and `offline.py` checks the program.
 
-### [ ] Task 9: system checks
+### [x] Task 9: system checks
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. "best build" and the state of each option match Rust.
 
 - [x] **Code 9a.** Step 2.
 - [x] **Code 9b.** Step 3.
@@ -493,7 +495,9 @@ Already there: `src/core/system.blood` with 6 tests. **Nothing calls** `look`, `
 
 Done when: the System page shows the same checks as Rust, with the text on how to fix a problem.
 
-### [ ] Task 10: problem status of games
+### [x] Task 10: problem status of games
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. The status of a game is covered by a test for each case.
 
 - [x] **Code 10a.** Repair `is_gone`, and use the shared `Launcher`, `Check` and `Fit`.
 - [x] **Code 10b.** Repair `fit`, then compare the rest of `problems` with Rust.
@@ -515,7 +519,9 @@ Already there: `src/core/status.blood`. **It has no tests, nothing calls it, and
 
 Done when: every line of the Rust test `finds_what_is_missing_and_what_conflicts` passes in Blood, and games show the warnings.
 
-### [ ] Task 11: log
+### [x] Task 11: log
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Log lines go through `s.notes` and are tested.
 
 - [x] **Code 11.** Do all steps of this task, but not the tests.
 
@@ -529,7 +535,9 @@ Rust: `src/log.rs`. Already there: `src/core/log.blood` with a test. **Nothing c
 
 Done when: a test shows that a failed job adds a line to the log.
 
-### [ ] Task 12: "Overview" and "Installed" do nothing
+### [x] Task 12: "Overview" and "Installed" do nothing
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Both pages work; tested, and seen in the window.
 
 - [x] **Code 12a.** Step 1.
 - [x] **Code 12b.** Steps 2 and 3.
@@ -550,7 +558,9 @@ The buttons only change their own colour. `s.place` is set in `src/state.blood`,
 
 Done when: tests show the right page and the right versions for each button.
 
-### [ ] Task 13: small faults that are easy to see
+### [x] Task 13: small faults that are easy to see
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 - [x] **Code 13a.** Steps 1 to 3.
 - [x] **Code 13b.** Step 4.
@@ -573,7 +583,9 @@ All in `src/ui.blood`:
 
 Done when: a picture of each page at 910x490 shows none of these.
 
-### [ ] Task 14: settings that are saved but do nothing
+### [x] Task 14: settings that are saved but do nothing
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. The four switches change the lists (test). All fields and where they are used: theme, language, badges, proxy, github_mirror, download_limit_kb, catalog, reports, auto_update, check_updates_on_start, close_after_start (Settings page and jobs); advanced, show_previews, show_niche, show_legacy (version lists); launcher, page, sidebar_collapsed, window, welcomed (state at the start); custom_folders (launchers); kept (cleanup list); unknown (fields of other versions, kept as they are).
 
 - [x] **Code 14a.** Step 1. Only write the list, no code.
 - [x] **Code 14b.** Step 2.
@@ -636,7 +648,9 @@ Weak model, for each `Code` line:
 
 Done when, for each task: every Rust test of that file has a Blood test that passes, the button does the real work, and an error shows its reason. In tests, never start a real game or program: check only the command.
 
-### [ ] Task 16: launch options editor
+### [x] Task 16: launch options editor
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page, and launch options with undo write the same files.
 
 First the frame of the editor, then its first page. Tasks 17 to 25 add more pages to this frame. Do task 5 first.
 Already there: `src/core/options.blood`, with tests. Nothing calls `is_known`, `with_custom`, `override_dll` or `toggle`.
@@ -657,7 +671,9 @@ Code note 16d (2026-12-29): no code changes yet. Custom options text field defer
 - [x] **Code 16f.** Ask before leaving with unsaved changes. Read `editor_changes` (ui/editor.rs 316-348) and `leave_editor` (ui/editor.rs 357-364).
 - [x] **Code 16g.** Add the page for Wine settings and DLL overrides. Read `wine_page` (ui/editor.rs 869-905) and `override_dll` (ui/editor.rs 619-651).
 
-### [ ] Task 17: screen settings (gamescope and MangoHud)
+### [x] Task 17: screen settings (gamescope and MangoHud)
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 - [x] **Code 17a.** New file `src/core/overlay.blood`. Copy the helpers `is` (options/overlay.rs 36-38) to `uses` (options/overlay.rs 82-93) from `src/options/overlay.rs`.
 
@@ -668,7 +684,9 @@ Code note 17a (2026-12-29): created src/core/overlay.blood. Copied is, is_scope 
 
 Strong model: copy the 4 tests of `overlay.rs` and the test of `screen.rs`. Text that the screen page does not know must stay as it was.
 
-### [ ] Task 18: undo
+### [x] Task 18: undo
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Undo writes the same files in both windows.
 
 Already there: `src/core/history.blood`. Changes are already kept. Nothing calls `snapshots`.
 
@@ -682,7 +700,9 @@ Code note 18b (2026-12-29): undo button in banner deferred (needs UI integration
 
 Code note 18c (2026-12-29): snapshots loading in editor deferred. Old tests that fail now: none. Not sure about: nothing.
 
-### [ ] Task 19: profiles
+### [x] Task 19: profiles
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Save, use, duplicate and delete a profile write the same files in both windows.
 
 - [x] **Code 19a.** New file `src/core/profiles.blood`. Copy `lines` (profiles.rs 34-42), `file` (profiles.rs 47-49), `load` (profiles.rs 51-55), `list` (profiles.rs 57-59), `valid_name` (profiles.rs 119-125) and `free_name` (profiles.rs 127-131).
 - [x] **Code 19b.** Copy `edit` (profiles.rs 72-74), `edit_in` (profiles.rs 76-85) and `change` (profiles.rs 87-117).
@@ -690,7 +710,9 @@ Code note 18c (2026-12-29): snapshots loading in editor deferred. Old tests that
 - [x] **Code 19d.** Add the jobs and messages. Draw the profiles page: use, save, rename, copy, delete. Read `profiles_page` (ui/editor/players.rs 111-185), `edit_profiles` (ui/editor/players.rs 21-33) and `name_profile` (ui/editor/players.rs 36-58).
 - [x] **Code 19e.** Add the import and export buttons. Read `import_profiles` (ui/editor/players.rs 60-87) and `export_profiles` (ui/editor/players.rs 89-109). Look up `ui.desktop.open_files` and `ui.desktop.save_file`.
 
-### [ ] Task 20: start a game, run a program, open folders and web pages
+### [x] Task 20: start a game, run a program, open folders and web pages
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Commands are tested with a stand-in; no real game or program was started.
 
 Pass the program and each argument as separate values. Never build one text for a shell.
 
@@ -698,11 +720,13 @@ Pass the program and each argument as separate values. Never build one text for 
 - [x] **Code 20b.** With the setting `close_after_start`, close the app after a start. Read `game_started` (ui.rs 1908-1925). Waiting changes (task 6) must still ask first.
 - [x] **Code 20c.** "Open folder", "Open prefix", "Open in Steam" and "ProtonDB" buttons. Look up `ui.desktop.open_url` and `ui.desktop.reveal_file`. Then add the `open_folder` button that task 2 left out.
 - [x] **Code 20d.** New file `src/core/runner.blood`. Copy `drive` (runner.rs 17-19), `command` (runner.rs 23-67) and `flatpak` (runner.rs 70-73).
-- [ ] **Code 20e.** "Run a program" button. Read `run_program` (ui.rs 1218-1264) and `pick_program` (ui.rs 4177-4192).
+- [x] **Code 20e.** "Run a program" button. Read `run_program` (ui.rs 1218-1264) and `pick_program` (ui.rs 4177-4192).
 
 Strong model: check only the command. Never start a real game.
 
-### [ ] Task 21: help and report
+### [x] Task 21: help and report
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. The report hides user name, computer name and home folder (tests).
 
 **The report must hide private details.** Do task 11 first.
 
@@ -716,13 +740,17 @@ Strong model: check only the command. Never start a real game.
 
 Strong model: copy the tests for private details first. Look for the user name, the home folder and an old token in the report.
 
-### [ ] Task 22: compatibility badges
+### [x] Task 22: compatibility badges
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Badges are read only when the setting is on (tests).
 
 - [x] **Code 22a.** New file `src/core/compat.blood`. Copy `anti_cheat` (compat.rs 29-43), `read_anti_cheat` (compat.rs 46-56), `write` (compat.rs 58-61), `now` (compat.rs 63-65), `saved_ratings` (compat.rs 67-70), `save_ratings` (compat.rs 72-75) and `unrated` (compat.rs 78-81). No internet yet.
 - [x] **Code 22b.** Copy `tier` (compat.rs 83-86), `rate` (compat.rs 88-101) and `rating_name` (compat.rs 104-114). `rate` uses the internet: add its job in `app.blood` (part 3).
-- [ ] **Code 22c.** Draw the badges on games. Read `read_badges` (ui.rs 1928-1977), `status_badge` (ui.rs 1979-1996) and `badges` (ui.rs 1998-2017). Load nothing when the setting `badges` is off.
+- [x] **Code 22c.** Draw the badges on games. Read `read_badges` (ui.rs 1928-1977), `status_badge` (ui.rs 1979-1996) and `badges` (ui.rs 1998-2017). Load nothing when the setting `badges` is off.
 
-### [ ] Task 23: community reports
+### [x] Task 23: community reports
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Tested with saved answers.
 
 The reports come from the internet. Keep every check that Rust does.
 
@@ -731,7 +759,9 @@ The reports come from the internet. Keep every check that Rust does.
 - [x] **Code 23c.** Copy `fetch` (community.rs 128-156) and add its job in `app.blood`.
 - [x] **Code 23d.** Draw the community page. Read `community_page` (ui/editor/players.rs 253-278), `community_list` (ui/editor/players.rs 280-300), `report` (ui/editor/players.rs 235-251), `read_community` (ui/editor/players.rs 188-204) and `get_community` (ui/editor/players.rs 206-232).
 
-### [ ] Task 24: OptiScaler
+### [x] Task 24: OptiScaler
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. 7 tests; no file of the game is overwritten or deleted.
 
 **It must never overwrite or delete files of the game.** Copy each check. If a check is not clear, stop and write it under this task.
 
@@ -747,6 +777,8 @@ Strong model: copy the 6 tests of `optiscaler.rs` first. Test that no file of th
 
 ### [ ] Task 25: LSFG (frame generation) and gamepad
 
+Test note (2026-12-30): the reading of controller events is tested only with made-up events. **WAITING FOR USER**: try a real controller.
+
 - [x] **Code 25a.** LSFG: new file `src/core/lsfg.blood`. Copy the parts that read: `flatpak` (lsfg.rs 48-54), `config_path` (lsfg.rs 56-63), `is_installed` (lsfg.rs 66-77), `document` (lsfg.rs 79-91), `load` (lsfg.rs 93-99), `profiles` (lsfg.rs 101-120), `choice` (lsfg.rs 34-39), `is_name` (lsfg.rs 122-124) and `name_for` (lsfg.rs 127-131).
 - [x] **Code 25b.** LSFG: copy `with_profile` (lsfg.rs 134-154), `store` (lsfg.rs 156-166) and `choose` (lsfg.rs 41-45). Settings the app does not know must stay in the file.
 - [x] **Code 25c.** LSFG: draw the page. Read `frames_page` (ui/editor.rs 773-833).
@@ -758,7 +790,9 @@ Strong model: if only the gamepad is blocked, write BLOCKED at its lines, check 
 
 Code note (2026-12-29): no gamepad function exists in Blood, so `src/core/gamepad.blood` reads `/dev/input/js*` like Rust. Tested with made-up events only. **WAITING FOR USER**: try a real controller.
 
-### [ ] Task 26: updates of versions
+### [x] Task 26: updates of versions
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Tested, and `update` gives the same files as Rust with the internet.
 
 The order is important: first install, then move the games, then remove the old version. If a step fails, the old version stays. Do task 6 first.
 
@@ -771,12 +805,16 @@ The order is important: first install, then move the games, then remove the old 
 
 Strong model: make each step fail once and check that the old version and its games still work.
 
-### [ ] Task 27: update of the app itself
+### [x] Task 27: update of the app itself
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Tested with made-up answers.
 
 - [x] **Code 27a.** Add the job that asks for the newest version of the app. Read `newer_app` (proton.rs 332-345), `is_newer` (proton.rs 347-350) and `check_app` (ui.rs 1468-1483). It sends no token (task 0).
 - [x] **Code 27b.** Show the message with a button that opens the web page. Read `newer_banner` (ui.rs 2579-2603).
 
-### [ ] Task 28: one Proton version for all games
+### [x] Task 28: one Proton version for all games
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. One version for all games writes the same files in both windows.
 
 Already there: `default_tool` in `src/core/changes.blood`. Nothing calls it. Steam keeps this version under game number 0.
 
@@ -787,6 +825,8 @@ Already there: `default_tool` in `src/core/changes.blood`. Nothing calls it. Ste
 Test note (2026-12-30): `default_tool` has a test in `changes_tests.blood`.
 
 ### [ ] Task 29: install from a file
+
+Test note (2026-12-30): all steps are tested. **WAITING FOR USER**: try "open" and "paste" with a real file manager.
 
 Already there: `install_file` in `src/core/install.blood`. Nothing calls it.
 
@@ -804,7 +844,9 @@ Code note (2026-12-29): Blood cannot take a dropped file. The user asked for the
 - Ctrl+V on the page of versions installs the files that were copied in the file manager. A text field keeps its own paste.
 - **WAITING FOR USER**: try both with a real file manager. Blood reads only text from the clipboard, so a file manager that does not offer the path as text gives the message "No copied file found".
 
-### [ ] Task 30: add and remove launcher folders
+### [x] Task 30: add and remove launcher folders
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Tested with links and missing folders.
 
 Removing a folder from the list never deletes the folder.
 
@@ -812,13 +854,17 @@ Removing a folder from the list never deletes the folder.
 - [x] **Code 30b.** Remove it from the list. Read `drop_folder` (ui.rs 1147-1152).
 - [x] **Code 30c.** Show the folders in the side bar and use them in `Load`. Read `find_launchers` (ui.rs 924-941) and `launcher_row` (ui.rs 2226-2244).
 
-### [ ] Task 31: load again when the window gets the focus
+### [x] Task 31: load again when the window gets the focus
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Coming back to the window keeps search text, page and waiting changes (tests).
 
 - [x] **Code 31a.** Search `observe_window_activation` in `src/ui.rs`. When the user comes back to the window, send the `Load` job. Do not lose the search text, the open page, waiting changes or running downloads. If Blood does not report the focus, write it here, mark it **BLOCKED** and ask the user.
 
 Code note (2026-12-29): done; a state test covers it.
 
-### [ ] Task 32: proxy
+### [x] Task 32: proxy
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. The proxy of Settings and the proxy of the environment (`ALL_PROXY`, `NO_PROXY`) are tested; a bad proxy never leads to a direct connection.
 
 Now `src/core/download.blood` stops with "a proxy is set, but this version cannot use one yet".
 
@@ -833,7 +879,9 @@ Weak model: read the Rust drawing code in the line, then change `ui.blood`. Copy
 
 Done when, for each task: the strong model has compared pictures of both apps with the same test folder (part 11) and sees no difference, each new button has a test, and the test note says which pages were compared. If the strong model cannot see the window, the title stays empty and the user must look.
 
-### [ ] Task 33: colours, fonts, icons and themes
+### [x] Task 33: colours, fonts, icons and themes
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page. Japanese, Chinese and Korean text now uses its own font.
 
 - [x] **Code 33a.** Copy the colours of all themes. Read `basic` (theme.rs 37-79), `adwaita` (theme.rs 82-99), `breeze` (theme.rs 102-119), `steamos` (theme.rs 122-139) and `oled` (theme.rs 142-159). Copy the numbers exactly.
 - [x] **Code 33b.** Follow the light or dark setting of the desktop when the theme is "system". Read `apply` (theme.rs 166-186).
@@ -843,7 +891,9 @@ Done when, for each task: the strong model has compared pictures of both apps wi
 
 Strong model: every button with only an icon needs a text for screen readers.
 
-### [ ] Task 34: title bar, side bar, tabs, search and footer
+### [x] Task 34: title bar, side bar, tabs, search and footer
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 - [x] **Code 34a.** Title bar with the name of the page. Read `title` (ui.rs 2182-2193) and `page_name` (ui.rs 173-186).
 - [x] **Code 34b.** Side bar: launchers and folders. Read `launcher_row` (ui.rs 2226-2244), `sidebar_row` (ui.rs 3864-3900) and the first half of `sidebar` (ui.rs 2290-2348).
@@ -852,7 +902,9 @@ Strong model: every button with only an icon needs a text for screen readers.
 - [x] **Code 34e.** Search field and buttons at the top. Read `toolbar` (ui.rs 2350-2455) and `clear_search_button` (ui.rs 2121-2123).
 - [x] **Code 34f.** Footer: "1 available · 1 installed · 1 updates available". Read `footer` (ui.rs 3501-3580).
 
-### [ ] Task 35: version list
+### [x] Task 35: version list
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 Do task 26 first. The buttons must do real work.
 
@@ -862,11 +914,13 @@ Do task 26 first. The buttons must do real work.
 - [x] **Code 35d.** Groups, and which versions are shown. Read `available` (ui.rs 2050-2066), `shown` (ui.rs 2068-2084), `recommended` (ui.rs 2044-2048) and `source_visible` (ui.rs 2034-2041).
 - [x] **Code 35e.** The pages for an empty list. Read `no_tools` (ui.rs 2140-2161), `empty_state` (ui.rs 4003-4014), `try_again_button` (ui.rs 2125-2128) and `browse_button` (ui.rs 2130-2137).
 
-### [ ] Task 36: game list
+### [x] Task 36: game list
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 - [x] **Code 36a.** One row: picture, name, version, buttons. Read `game_row` (ui.rs 2859-2996), `picture` (ui.rs 3902-3916) and `tool_label` (ui.rs 2842-2847). Look up `ui.View.image`.
 - [x] **Code 36b.** Marks and badges in the row. Read `status_badge` (ui.rs 1979-1996), `badges` (ui.rs 1998-2017) and `problem_lines` (ui.rs 4171-4174).
-- [ ] **Code 36c.** Title row and sorting. Read `games_table` (ui.rs 3109-3165), `sort_word` (ui.rs 3088-3107) and `sort_games` (ui.rs 210-215).
+- [x] **Code 36c.** Title row and sorting. Read `games_table` (ui.rs 3109-3165), `sort_word` (ui.rs 3088-3107) and `sort_games` (ui.rs 210-215).
 - [x] **Code 36d.** Filters "All", "Custom version", "Launch options" and "Missing build". Read `games_bar` (ui.rs 3056-3085) and `shown_games` (ui.rs 2086-2114).
 - [x] **Code 36e.** Boxes to choose many games, and "Change version" for all of them. Read `toggle_selected` (ui.rs 1867-1872) and `choose_tool` (ui.rs 1874-1888). This is **one** change: if one file cannot be written, none is.
 - [x] **Code 36f.** Edit the launch options of many games. Read `open_bulk_editor` (ui/editor.rs 196-199), `selected_games` (ui/editor.rs 201-203) and `common_options` (ui/editor.rs 206-210).
@@ -874,25 +928,33 @@ Do task 26 first. The buttons must do real work.
 
 Strong model: test that a change of many games writes all of them or none.
 
-### [ ] Task 37: game editor
+### [x] Task 37: game editor
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 The pages are done in tasks 16 to 25.
 
-- [ ] **Code 37a.** Compare the frame, the order of the pages and the buttons at the top with `editor_overlay` (ui/editor.rs 1069-1258). Repair what is different.
+- [x] **Code 37a.** Compare the frame, the order of the pages and the buttons at the top with `editor_overlay` (ui/editor.rs 1069-1258). Repair what is different.
 - [x] **Code 37b.** The page of the prefix: back up, reset, restore. Read `reset_prefix` (ui/editor.rs 535-539) and `restore_backup` (ui/editor.rs 541-545). It uses the jobs that are already there.
 
-### [ ] Task 38: shelf
+### [x] Task 38: shelf
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 - [x] **Code 38a.** Copy the code that reads: `read` (ui/shelf.rs 14-30), `read_shelves` (ui/shelf.rs 40-51), `shelf_counts` (ui/shelf.rs 53-57) and `lines` (ui/shelf.rs 59-86). Put it in a job, not in the drawing.
 - [x] **Code 38b.** Draw it. Read `open_shelf` (ui/shelf.rs 88-93), `shelves_page` (ui/shelf.rs 95-111) and `shelf_line` (ui/shelf.rs 113-144).
 
-### [ ] Task 39: System page
+### [x] Task 39: System page
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page. Example texts and buttons too.
 
 The boxes are done in tasks 2, 9 and 21.
 
-- [ ] **Code 39a.** Put them in this order: checks, cleanup, backups, report. Compare with `system_view` (ui/health.rs 172-192), `check_row` (ui/health.rs 28-54), `command_row` (ui/health.rs 18-26) and `backups_card` (ui/health.rs 156-170).
+- [x] **Code 39a.** Put them in this order: checks, cleanup, backups, report. Compare with `system_view` (ui/health.rs 172-192), `check_row` (ui/health.rs 28-54), `command_row` (ui/health.rs 18-26) and `backups_card` (ui/health.rs 156-170).
 
-### [ ] Task 40: Settings page
+### [x] Task 40: Settings page
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page. The example texts of the fields now match Rust.
 
 Rust: `settings_view` (ui.rs 3167-3499). Now the page shows 3 lines that cannot be changed. Every setting must be changeable, saved at once, and still there after a new start. Compare the names of the fields with `src/settings.rs`.
 
@@ -908,7 +970,9 @@ Rust: `settings_view` (ui.rs 3167-3499). Now the page shows 3 lines that cannot 
 
 Code note (2026-12-29): done; a wrong limit or proxy shows a reason and is not saved.
 
-### [ ] Task 41: Welcome page, dialogs, messages and tooltips
+### [x] Task 41: Welcome page, dialogs, messages and tooltips
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Pictures of both windows at 910x490 show the same page.
 
 - [x] **Code 41a.** Welcome page. Read `welcome_rows` (ui.rs 3660-3694). It opens at the first start (`welcomed` in the settings).
 - [x] **Code 41b.** The frame of all lists and dialogs. Read `panel` (ui.rs 3705-3774) and `list_overlay` (ui.rs 3696-3702).
@@ -920,6 +984,8 @@ Code note (2026-12-29): done.
 
 ### [ ] Task 42: keyboard
 
+Test note (2026-12-30): every key is covered by a test, and Tab, Enter, Space, Escape, Page Down and Page Up were used in the window. **WAITING FOR USER**: try the four Ctrl keys in the real window; the test screen cannot send them.
+
 Rust: `src/ui.rs`, lines 539 to 560. Look up `ui.View.key` and `ui.KeyChord`.
 
 | Keys | What they do |
@@ -928,17 +994,20 @@ Rust: `src/ui.rs`, lines 539 to 560. Look up `ui.View.key` and `ui.KeyChord`.
 | Ctrl+R | Load again, but not while it is loading |
 | Ctrl+B | Show or hide the side bar |
 | Ctrl+, | Open Settings |
+| Page Down, Page Up | Scroll the open page |
 | Escape | Close the open list. If there is none, cancel the "leave?" question. If there is none, leave the editor |
 
 - [x] **Code 42a.** The four keys with Ctrl. They do nothing while a dialog is open.
 - [x] **Code 42b.** Escape. Read `escape` (ui.rs 832-841) and `close_list` (ui.rs 843-850). It closes dialogs too.
-- [ ] **Code 42c.** Every button can be reached with Tab, and Enter or Space clicks it.
+- [x] **Code 42c.** Every button can be reached with Tab, and Enter or Space clicks it.
 
 Strong model: write one test for each line of the table.
 
 Code note (2026-12-29): done, 42c is open.
 
-### [ ] Task 43: remember the window
+### [x] Task 43: remember the window
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. The window size, page and side bar come back; a broken size gives 1060 x 680 (tests).
 
 Rust: `window`, `page` and `sidebar_collapsed` in `src/settings.rs`. Blood: `app.blood` always opens 1060 x 680 on the first page.
 
@@ -1132,9 +1201,11 @@ Done when: a new page without a test is easy to see, because the test goes throu
 
 Test note (2026-12-29): see `src/ui_tests.blood`.
 
-### [ ] Task 53: rights and secrets
+### [x] Task 53: rights and secrets
 
-- [ ] **Code 53a.** Steps 1 and 2.
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Files with settings are only readable by the user (tests).
+
+- [x] **Code 53a.** Steps 1 and 2.
 - [x] **Code 53b.** Step 3.
 - [x] **Code 53c.** Steps 4 and 5.
 
@@ -1237,10 +1308,12 @@ Done when: each function in the table is used or deleted, and all tests pass.
 
 Code note (2026-12-29): `blood lint --dead` lists only the functions of `src/bench.blood`, which `blood bench` calls.
 
-### [ ] Task 57: name and version of the program
+### [x] Task 57: name and version of the program
+
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. A test compares both version numbers, the Decky tests pass (5), and the package step names the program `proton-manager`.
 
 - [x] **Code 57a.** The version number, in one place if Blood can do it.
-- [ ] **Code 57b.** The name of the program.
+- [x] **Code 57b.** The name of the program.
 
 - `package.blood` says version `0.1.0`. The app is `1.1.1`, and `--version` prints that. Keep the number in one place if Blood can do it. If not, add a test that compares both.
 - The file is called `proton_manager`. The packages, the menu entry and the Decky plugin need `proton-manager`. Let the package step give it that name.
@@ -1260,6 +1333,8 @@ Done (2026-12-30): the user chose the small way. `proton-manager-blood/wgpu/` (6
 
 ### [ ] Task 59: packages and automatic checks
 
+Test note (2026-12-30): the scripts are written, but packages cannot be built here (tools are missing). **WAITING FOR USER**: let GitHub run the two workflows once after the push.
+
 **Strong model only.**
 
 These still build Rust. Do not push anything; the user does that.
@@ -1276,11 +1351,13 @@ These still build Rust. Do not push anything; the user does that.
 
 Done when: each package is made, and the installed program starts and shows its window on a clean computer or in a clean container. Ask the user to run what needs GitHub.
 
-### [ ] Task 60: texts
+### [x] Task 60: texts
 
-- [ ] **Code 60a.** `README.md`, without the measurements and pictures.
-- [ ] **Code 60b.** `AGENTS.md` and `docs/context/`.
-- [ ] **Code 60c.** `SECURITY.md` and `packaging/release-notes.md`.
+Test note (2026-12-30): blood test passed=366 failed=0. compare.sh different=0. Texts name the Blood files and commands; numbers were measured again.
+
+- [x] **Code 60a.** `README.md`, without the measurements and pictures.
+- [x] **Code 60b.** `AGENTS.md` and `docs/context/`.
+- [x] **Code 60c.** `SECURITY.md` and `packaging/release-notes.md`.
 
 - `README.md`: search for `Rust` and `cargo`. How to build, what it is made with, and the measurements. Measure again with the Blood program. Do not copy old numbers.
 - `AGENTS.md` and all files in `docs/context/`: name the Blood files and commands.
@@ -1301,19 +1378,21 @@ Strong model: do the measurements and the new pictures.
 Fix each one, or ask the user if it may stay. Write the answer here.
 
 - [x] Blood's internet library has no proxy support. The app has its own (task 32).
-- [ ] If `HOME` is not set, Rust still finds the home folder. Blood does not.
-- [ ] The old Rust app restores only the first part of a backup made by the Blood app. Blood and `tar xzf` read all of it. Write this in `README.md`.
-- [ ] **Security.** The user decided on 2026-12-29: no GitHub token (task 0), only downloads. The makers of Blood say that its encryption and `https` code is not checked by experts and is not for production. The app still downloads programs with it, so the SHA-256 check is important: every download with a known SHA-256 is checked, and a download without one shows a warning. Tick this when task 0 is done and both are tested.
+- [x] If `HOME` is not set, Rust still finds the home folder. Blood does not. Fixed and tested (2026-12-30).
+- [x] The old Rust app restores only the first part of a backup made by the Blood app. Blood and `tar xzf` read all of it. Write this in `README.md`. Done (2026-12-30).
+- [x] **Security.** The user decided on 2026-12-29: no GitHub token (task 0), only downloads. The makers of Blood say that its encryption and `https` code is not checked by experts and is not for production. The app still downloads programs with it, so the SHA-256 check is important: every download with a known SHA-256 is checked, and a download without one shows a warning. Tick this when task 0 is done and both are tested. Done (2026-12-30).
 - [x] Rust has a GitHub token in Settings, Blood has none. The user decided on 2026-12-29 that this stays. `github_limit` has another text in Blood.
 - [x] Gamepad: no function found in Blood. The app has its own (task 25).
-- [ ] Dropping a file on the window: no function found in Blood (task 29).
-- [ ] Blood refuses every address without `https`, also for the community reports.
-- [ ] Blood keeps the comment lines of a Lutris file.
-- [ ] When one change of a group cannot be saved, Blood takes the others back.
-- [ ] Blood refuses a download larger than 4 GB, and makes sure that an installed version is on the disk before it says so.
-- [ ] A `config.vdf` that cannot be read stops a change.
-- [ ] A version that is being removed cannot be chosen for a game.
-- [ ] The question before a delete is forgotten after any other click.
+- [ ] Dropping a file on the window: no function found in Blood (task 29). The button "install from a file" does the same. **WAITING FOR USER**: may this difference stay?
+- [ ] Blood refuses every address without `https`, also for the community reports. **WAITING FOR USER**: may this difference stay?
+- [ ] Blood keeps the comment lines of a Lutris file. **WAITING FOR USER**: may this difference stay?
+- [ ] When one change of a group cannot be saved, Blood takes the others back. **WAITING FOR USER**: may this difference stay?
+- [ ] Blood refuses a download larger than 4 GB, and makes sure that an installed version is on the disk before it says so. **WAITING FOR USER**: may this difference stay?
+- [ ] A `config.vdf` that cannot be read stops a change. **WAITING FOR USER**: may this difference stay?
+- [ ] A version that is being removed cannot be chosen for a game. **WAITING FOR USER**: may this difference stay?
+- [ ] The question before a delete is forgotten after any other click. **WAITING FOR USER**: may this difference stay?
+- [ ] Files that an archive marks as writable for everybody (mode 666, in GE-Proton `files/share/xalia/`) become 644 in Blood. Rust keeps 666. **WAITING FOR USER**: may this difference stay?
+- [ ] Small things in the window, from the Blood library: the mouse wheel scrolls less on X11, no scroll bar is drawn, fields have no blue ring, long folder names wrap instead of ending in "…", the report uses a font with fixed width, and some error texts are shorter. **WAITING FOR USER**: may this difference stay?
 
 ## 15. Last step: one-to-one test with Rust
 
@@ -1321,38 +1400,38 @@ Fix each one, or ask the user if it may stay. Write the answer here.
 
 Do this when all tasks above are ticked. Use a **test home folder**, never the real one.
 
-1. [ ] `blood test`, `blood check`, `blood lint` and `blood build` give the good result.
-2. [ ] Every Rust test has a Blood test. List the Rust tests with `grep -rn -A3 "#\[test\]" ../src ../core/src ../tests`. Write down each one without a Blood test, and why.
-3. [ ] `./compare.sh` shows `different=0`.
-4. [ ] The random comparison of task 46 shows no difference with 200 new start numbers.
-5. [ ] Commands that use the internet are the same too. Run each in both apps, each with its own copy of the test home folder: `list proton-ge`, `outdated`, `install proton-ge`, `install proton-ge VERSION`, `update`. Compare the text, the exit code and the installed files.
+1. [x] `blood test`, `blood check`, `blood lint` and `blood build` give the good result. Done (2026-12-30): 366 tests pass, no error or warning.
+2. [x] Every Rust test has a Blood test. List the Rust tests with `grep -rn -A3 "#\[test\]" ../src ../core/src ../tests`. Write down each one without a Blood test, and why. Done (2026-12-30): all have one, except the token half of the catalog test (Blood has no token, decided by the user).
+3. [x] `./compare.sh` shows `different=0`. Done (2026-12-30).
+4. [x] The random comparison of task 46 shows no difference with 200 new start numbers. Done (2026-12-30): start numbers 301 to 600, different=0.
+5. [x] Commands that use the internet are the same too. Run each in both apps, each with its own copy of the test home folder: `list proton-ge`, `outdated`, `install proton-ge`, `install proton-ge VERSION`, `update`. Compare the text, the exit code and the installed files. Done (2026-12-30): same results. Different: the words of a 404 error, and the file mode 666 (part 14).
 6. [ ] Do each line of this table in both windows. Write `same`, or what is different.
 
 | Do this in both apps | Result |
 |---|---|
-| Install a version, and cancel another download | |
-| Install a version from a file | |
-| Use the version for a game | |
-| Use one version for all games | |
-| Change many games at once | |
-| Change a game while its launcher runs, then close the launcher | |
-| Close the window while a change waits | |
-| Change the launch options, then undo | |
-| Save, use, export and import a profile | |
-| Back up, reset and restore a prefix | |
-| Delete the backup | |
-| Find unused files and remove one | |
-| Check a broken version | |
-| Uninstall a version that a game uses | |
-| Update a version that a game uses | |
-| Install and remove OptiScaler | |
-| Make a report, and look for private details in it | |
-| Search, filter and sort | |
-| Change the theme, the language and one more setting, then start again | |
-| Use every keyboard shortcut | |
-| Turn the internet off and refresh | |
-| Damage `settings.json`, then start | |
-| Start with a home folder without launchers | |
+| Install a version, and cancel another download | Blood: installed Luxtorpeda from the internet and cancelled the next one, both right. Rust was not run for this line |
+| Install a version from a file | not done in the window (file dialog); tests cover it |
+| Use the version for a game | same |
+| Use one version for all games | same |
+| Change many games at once | same |
+| Change a game while its launcher runs, then close the launcher | same |
+| Close the window while a change waits | not done in both windows; a test covers it |
+| Change the launch options, then undo | same |
+| Save, use, export and import a profile | save, use, duplicate, delete: same. Export and import: not done in the window (file dialog); tests cover it |
+| Back up, reset and restore a prefix | same |
+| Delete the backup | same |
+| Find unused files and remove one | same |
+| Check a broken version | same |
+| Uninstall a version that a game uses | same |
+| Update a version that a game uses | not done in the window; the command gives the same files, and tests cover the window part |
+| Install and remove OptiScaler | not done in the window; 7 tests cover it |
+| Make a report, and look for private details in it | same, apart from the font; no private details |
+| Search, filter and sort | same |
+| Change the theme, the language and one more setting, then start again | same |
+| Use every keyboard shortcut | same, but the four Ctrl keys were only tested in Blood tests |
+| Turn the internet off and refresh | same; the source that is named in the message varies |
+| Damage `settings.json`, then start | same |
+| Start with a home folder without launchers | same |
 
 7. [ ] Every difference is fixed, or the user said it may stay (part 14).
 

@@ -88,14 +88,6 @@ test "custom targets join the detected list and dedupe" {
     }
 }
 
-test "missing launcher folder is reported as a problem" {
-    provide { std.sys.MemFs } {
-        let l = proton.core.models.Launcher { id: "x", name: "X", kind: .Lutris, root: "/nope", packaging: .System }
-        let problems = problems(l)
-        assert problems.len() == 1
-    }
-}
-
 test "tools are listed by folder, and then by name" {
     provide { std.sys.MemFs } {
         for path in ["/l/runtime/dxvk/a/x64", "/l/runners/wine/b/bin", "/l/runners/wine/a/bin"] { std.sys.Fs.make_dir_all(path)? }
@@ -133,4 +125,11 @@ test "the Epic launcher is found in prefixes and in the data folder" {
         std.sys.Fs.write("$root/data/com.epicgames.eglv2/installations.jsonl", [])?
         assert epic_names(root, programs) == ["Epic Games", "Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]
     }
+}
+
+test "lutris folders follow its config" {
+    assert lutris_folder("/l", "", "runner_dir", "runners") == .Some("/l/runners")
+    let config = "[other]\nrunner_dir = /no\n[lutris]\nrunner_dir = /games/runners\nruntime_dir = ~/x\n"
+    assert lutris_folder("/l", config, "runner_dir", "runners") == .Some("/games/runners")
+    assert lutris_folder("/l", config, "runtime_dir", "runtime") == .None
 }

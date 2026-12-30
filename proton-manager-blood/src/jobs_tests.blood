@@ -75,7 +75,8 @@ test "nothing is listed when a game file cannot be read" {
         std.sys.Fs.write("/work/bin/steam", std.bytes.of_str(""))?
         std.sys.Fs.make_dir_all("$root/compatibilitytools.d/GE-Proton9-20")?
         std.sys.Fs.make_dir_all("$root/steamapps")?
-        // No libraryfolders.vdf - so game files cannot be read.
+        // The list of libraries is there and is no text.
+        std.sys.Fs.write("$root/steamapps/libraryfolders.vdf", [255, 254, 0])?
         let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
         let launcher = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: root.clone(), packaging: .System }
         let out = files(.FindUnused { launcher: launcher }, dirs, "", "", proton.core.paths.Programs { commands: ["/work/bin"] })

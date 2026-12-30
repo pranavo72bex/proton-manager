@@ -16,6 +16,8 @@ pub enum Msg {
     Tick
     /// Time to read the controllers.
     Pads
+    /// Page Down or Page Up: moves what is in the middle of the window.
+    ScrollPage { down: bool }
     /// The next or the previous page, for a controller.
     StepView { next: bool }
     /// The pointer is on a control that has a word to show; empty text when it left.
@@ -47,7 +49,6 @@ pub enum Msg {
     MakeReport { copy: bool }
     GetSteam
     BackUpLeftover { path: str }
-    RemoveCleanupTool { path: str, name: str }
     CopyOldSettings
     InstallEntry { game_index: u64, entry: proton.core.feeds.Entry }
     ChooseLauncher(u64)

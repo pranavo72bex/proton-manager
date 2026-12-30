@@ -9,7 +9,7 @@ test "a lutris override is added and removed" {
 }
 
 test "optiscaler is changed once at a time, in the folder of the chosen program" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.settings.advanced = true
         apply(mut s, .OpenEditor(0))
@@ -42,7 +42,7 @@ test "optiscaler is changed once at a time, in the folder of the chosen program"
 }
 
 test "a new lsfg profile is chosen for the game" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
         s.settings.advanced = true
         apply(mut s, .OpenEditor(0))

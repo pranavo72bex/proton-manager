@@ -1,4 +1,4 @@
-/// Sends every download through the HTTP proxy from the settings, with a CONNECT tunnel per connection.
+/// Sends every download through the HTTP proxy from the settings or the environment, with a CONNECT tunnel per connection.
 namespace proton.core.proxy
 
 /// An HTTP proxy; `auth` is the value for `Proxy-Authorization`, or empty.
@@ -70,9 +70,67 @@ fn stands_for(addr: std.sys.SocketAddr) -> Option<u64> {
     .None
 }
 
-fn setting(path: str) -> str needs { std.sys.Fs } {
+/// The proxy from the settings, or else from the environment; empty without one.
+fn setting(path: str, env: Outside) -> str needs { std.sys.Fs } {
+    let own = saved(path)
+    if own.is_empty() { env.proxy.clone() } else { own }
+}
+
+fn saved(path: str) -> str needs { std.sys.Fs } {
     let (saved, _) = proton.core.settings.load(path)
     saved.proxy.trim().clone()
+}
+
+/// What the environment says: the proxy, and the names that go around it.
+pub struct Outside { pub proxy: str = "", pub except: str = "" }
+
+/// Takes the first proxy that can be used. When none can, the first one, so that the download stops.
+pub fn outside() -> Outside needs { std.sys.Env } {
+    let except = std.sys.Env.var("NO_PROXY") ?? std.sys.Env.var("no_proxy") ?? ""
+    let first = ""
+    for name in ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+        let value = (std.sys.Env.var(name) ?? "").trim().clone()
+        if value.is_empty() { continue }
+        if try { let _ = parse(value)?; true } catch { _ => false } { return Outside { proxy: value, except: except } }
+        if first.is_empty() { first = value }
+    }
+    Outside { proxy: first, except: except }
+}
+
+/// Whether `list`, the text of `NO_PROXY`, names this host.
+fn is_excluded(list: str, host: str) -> bool {
+    let host = host.lower()
+    for part in list.split(",") {
+        let one = part.trim().lower()
+        if one.is_empty() { continue }
+        if one == "*" || one == host { return true }
+        if one.starts_with("*") && host.ends_with(one[1..]) { return true }
+        if one.starts_with(".") && host.ends_with(one) { return true }
+        if one.ends_with("*") && host.starts_with(one[..one.len() - 1]) { return true }
+        if one.ends_with(".") && host.starts_with(one) { return true }
+    }
+    false
+}
+
+/// `NO_PROXY` belongs to the proxy of the environment only.
+fn goes_around(path: str, env: Outside, host: str) -> bool needs { std.sys.Fs } {
+    saved(path).is_empty() && is_excluded(env.except, host)
+}
+
+/// How an address that `NO_PROXY` allows is kept between the names; no name has a space.
+fn direct(addr: std.sys.SocketAddr) -> str {
+    match addr {
+        .V4 { ip, .. } => "direct ${std.sys.Ipv4Addr.text(ip)}"
+        .V6 { ip, .. } => "direct ${std.sys.Ipv6Addr.text(ip)}"
+    }
+}
+
+/// Whether the connection needs no proxy.
+fn is_free(path: str, env: Outside, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>, addr: std.sys.SocketAddr) -> bool needs { std.sys.Fs } {
+    if stands_for(addr) is .Some(_) { return false }
+    if setting(path, env).is_empty() { return true }
+    let mark = direct(addr)
+    saved(path).is_empty() && std.sync.Shared.with_mutex<Vec<str>, bool>(names, { mut all => all.contains(mark) })
 }
 
 /// The `host:port` the proxy must reach.
@@ -125,9 +183,18 @@ fn ask(fd: std.os.Fd, text: str, until: u64) needs { std.sys.Net, std.sys.Clock 
 }
 
 /// Gives a stand-in address for every name while a proxy is set.
-pub layer Lookup(settings: str, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>): http.HostLookup needs { http.HostLookup, std.sys.Fs } {
+pub layer Lookup(settings: str, env: Outside, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>): http.HostLookup needs { http.HostLookup, std.sys.Fs } {
     fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
-        if setting(settings).is_empty() { return http.HostLookup.resolve(host)? }
+        if setting(settings, env).is_empty() { return http.HostLookup.resolve(host)? }
+        if goes_around(settings, env, host) {
+            let found = http.HostLookup.resolve(host)?
+            for one in found {
+                let ip: Option<std.sys.IpAddr> = try { std.sys.IpAddr.parse(one)? }
+                let mark = direct(std.sys.SocketAddr.from_ip(ip ?? continue, 0))
+                std.sync.Shared.with_mutex<Vec<str>, ()>(names, { mut all => if !all.contains(mark) { all.push(mark.clone()) } })
+            }
+            return found
+        }
         if http.parse_ip(host) is .Some(_) { return [host.clone()] }
         let at = std.sync.Shared.with_mutex<Vec<str>, u64>(names, { mut all =>
             for i in 0..all.len() { if all[i] == host { return i } }
@@ -139,16 +206,16 @@ pub layer Lookup(settings: str, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>
 }
 
 /// Opens every connection through the proxy while one is set, and never around it.
-pub layer Tunnels(settings: str, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.sys.Net needs { std.sys.Net, std.sys.Fs, std.sys.Clock, http.HostLookup } {
+pub layer Tunnels(settings: str, env: Outside, names: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.sys.Net needs { std.sys.Net, std.sys.Fs, std.sys.Clock, http.HostLookup } {
     fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
-        let set = setting(settings)
-        if set.is_empty() && stands_for(addr) is .None { return std.sys.Net.connect_start(addr)? }
+        let set = setting(settings, env)
+        if is_free(settings, env, names, addr) { return std.sys.Net.connect_start(addr)? }
         let proxy = try { parse(set)? } catch { _ => fail refused(.Invalid) }
         .Connected { fd: tunnel(proxy, target_of(names, addr)?)? }
     }
     fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } {
-        let set = setting(settings)
-        if set.is_empty() && stands_for(addr) is .None { return std.sys.Net.connect(addr, timeout)? }
+        let set = setting(settings, env)
+        if is_free(settings, env, names, addr) { return std.sys.Net.connect(addr, timeout)? }
         let proxy = try { parse(set)? } catch { _ => fail refused(.Invalid) }
         let fd = tunnel(proxy, target_of(names, addr)?)?
         try { std.sys.Net.set_nonblocking(fd, false)? } catch { e => { std.sys.Net.close_quiet(move fd); fail e } }

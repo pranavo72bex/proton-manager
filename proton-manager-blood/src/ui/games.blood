@@ -17,11 +17,16 @@ fn game_actions_width(s: proton.state.State, launcher: proton.core.models.Launch
 }
 
 fn tick(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, move msg: proton.msg.Msg) needs { Paint } {
-    let style = ui.Style.plain().with_radius(4.0).with_border(1.0, if on { bar_color() } else { muted_color() }).with_color(on_accent()).with_font(font(11.0, SANS))
+    let style = ui.Style.plain().with_radius(4.0).with_border(1.0, if on { bar_color() } else { muted_color() })
     if on { style = style.with_bg(bar_color()) }
-    v.button_box(key, if on { "✓" } else { "" }, .Fixed { pt: 18.0 }, .Fixed { pt: 18.0 }, v.style(style), msg)
-    v.describe_click_label(word)
-    v.describe_switch(on)
+    v.stack(key, ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, style: v.style(style) }) {
+        mut v => {
+            v.on_click(msg)
+            v.describe_click_label(word)
+            v.describe_switch(on)
+            if on { icon(mut v, "tick", "tick", 18.0, on_accent()) }
+        }
+    }
 }
 
 fn tag_label(mut v: ui.View<proton.msg.Msg>, key: str, word: str, color: ui.Color) needs { Paint } {
@@ -146,7 +151,7 @@ fn games_bar(s: proton.state.State, launcher: proton.core.models.Launcher, mut v
             let filters: Vec<(proton.state.GameFilter, str)> = [(.All, "filter_all"), (.Custom, "filter_custom")]
             if s.settings.advanced && editable(launcher) { filters.push((.Options, "launch_options")) }
             filters.push((.Missing, "filter_missing"))
-            for one in filters { pill(mut v, one.1, proton.i18n.t(s.lang, one.1), look(s.game_filter == one.0), true, .FilterGames(one.0)) }
+            for one in filters { pill(mut v, one.1, proton.i18n.t(s.lang, one.1), tab_look(s.game_filter == one.0), true, .FilterGames(one.0)) }
             if s.selected.is_empty() { return }
             v.spacer("bar-grow", .Fill, .Hug)
             v.text("selected-count", "${s.selected.len()} ${proton.i18n.t(s.lang, "selected")}", small_text_style(mut v, muted_color()))

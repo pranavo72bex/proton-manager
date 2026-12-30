@@ -5,9 +5,9 @@ fn toggle_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, o
     hint_row(mut v, key, word, if about.is_empty() { "" } else { proton.i18n.t(s.lang, about) }, { mut v => switch(mut v, "switch", word, on, true, .Set(msg.clone())) })
 }
 
-fn input(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, value: str, make: |str| -> proton.msg.Msg) needs { Paint } {
-    let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_radius(8.0).with_color(text_color()).with_font(body_text()).with_pad_xy(8.0, 0.0))
-    v.field("input", proton.i18n.t(s.lang, key), value, ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 34.0 }, style: style }, { move text => make(text) })
+fn input(mut v: ui.View<proton.msg.Msg>, example: str, value: str, make: |str| -> proton.msg.Msg) needs { Paint } {
+    let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_radius(8.0).with_color(if value.is_empty() { muted_color() } else { text_color() }).with_font(body_text()).with_pad_xy(8.0, 0.0))
+    v.field("input", example, value, ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 34.0 }, style: style }, { move text => make(text) })
 }
 
 fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
@@ -33,15 +33,15 @@ fn draw_settings(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { 
         })
         launcher_part(s, mut v)
         part(mut v, "network", proton.i18n.t(s.lang, "settings_network"), "", { mut v =>
-            hint_row(mut v, "proxy", proton.i18n.t(s.lang, "proxy"), proxy_note(s), { mut v => input(s, mut v, "proxy", set.proxy, { text => .Set(.Proxy(text.clone())) }) })
-            hint_row(mut v, "github_mirror", proton.i18n.t(s.lang, "github_mirror"), proton.i18n.t(s.lang, "github_mirror_hint"), { mut v => input(s, mut v, "github_mirror", set.github_mirror, { text => .Set(.Mirror(text.clone())) }) })
+            hint_row(mut v, "proxy", proton.i18n.t(s.lang, "proxy"), proxy_note(s), { mut v => input(mut v, "http://127.0.0.1:8080", set.proxy, { text => .Set(.Proxy(text.clone())) }) })
+            hint_row(mut v, "github_mirror", proton.i18n.t(s.lang, "github_mirror"), proton.i18n.t(s.lang, "github_mirror_hint"), { mut v => input(mut v, "https://", set.github_mirror, { text => .Set(.Mirror(text.clone())) }) })
             hint_row(mut v, "catalog", proton.i18n.t(s.lang, "catalog"), proton.i18n.t(s.lang, "catalog_hint"), { mut v =>
                 pill(mut v, "load", proton.i18n.t(s.lang, "catalog_load"), .Plain, true, .LoadCatalog)
-                input(s, mut v, "catalog", set.catalog, { text => .Set(.Catalog(text.clone())) })
+                input(mut v, "/home/…/tools.json, https://", set.catalog, { text => .Set(.Catalog(text.clone())) })
             })
-            if set.advanced { hint_row(mut v, "reports_place", proton.i18n.t(s.lang, "reports_place"), proton.i18n.t(s.lang, "reports_place_hint"), { mut v => input(s, mut v, "reports_place", set.reports, { text => .Set(.Reports(text.clone())) }) }) }
+            if set.advanced { hint_row(mut v, "reports_place", proton.i18n.t(s.lang, "reports_place"), proton.i18n.t(s.lang, "reports_place_hint"), { mut v => input(mut v, proton.core.community.PROJECT, set.reports, { text => .Set(.Reports(text.clone())) }) }) }
             hint_row(mut v, "download_limit", proton.i18n.t(s.lang, "download_limit"), proton.i18n.t(s.lang, "download_limit_hint"), { mut v =>
-                input(s, mut v, "download_limit", if set.download_limit_kb == 0 { "" } else { "${set.download_limit_kb}" }, { text => .Set(.Limit(text.clone())) })
+                input(mut v, "0", if set.download_limit_kb == 0 { "" } else { "${set.download_limit_kb}" }, { text => .Set(.Limit(text.clone())) })
             })
         })
         part(mut v, "maintenance", proton.i18n.t(s.lang, "maintenance"), "", { mut v =>

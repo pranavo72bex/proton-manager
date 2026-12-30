@@ -10,14 +10,15 @@ pub fn main() -> u8 {
     provide { http.Client.Host } {
         let settings = proton.core.paths.join(proton.core.paths.dirs().config, "settings.json")
         let names = proton.core.proxy.names()
+        let env = proton.core.proxy.outside()
         defer std.sync.Shared.release_mutex(move names)
-        provide { proton.core.proxy.Tunnels(settings, names) } {
-            provide { proton.core.proxy.Lookup(settings, names) } {
+        provide { proton.core.proxy.Tunnels(settings, env, names) } {
+            provide { proton.core.proxy.Lookup(settings, env, names) } {
                 // No connection is kept, so none made without the proxy is used after the user sets one.
                 provide { http.Client.Reactor(http.ClientReactorConfig.default().with_max_idle_per_host(0)) } {
                     provide { http.Client.Redirects(http.RedirectConfig {}) } {
                         if rest.is_empty() {
-                            provide { ui.WindowHost } {
+                            provide { ui.WindowHost, proton.core.look.Disk.Live } {
                                 code = proton.app.window(proton.core.paths.dirs(), std.sys.Env.var("XDG_DATA_HOME") ?? "", std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
                             }
                         } else {

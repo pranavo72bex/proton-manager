@@ -108,3 +108,16 @@ test "an option switched on and off leaves random text as it was" (seed: u64, mu
         assert toggle(on, option) == (if text == "%command%" { "" } else { text })
     }
 }
+
+test "every catalog option has a description in every language" {
+    let missing = ""
+    for (code, _) in proton.i18n.LANGUAGES {
+        let words = proton.i18n.load(.Some(code.clone()))
+        for group in catalog() {
+            for known in group.options {
+                if !words.local.contains(known.option) { missing = "$missing$code ${known.option} | " }
+            }
+        }
+    }
+    assert missing == ""
+}

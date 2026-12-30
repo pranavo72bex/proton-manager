@@ -73,28 +73,31 @@ fn wrapper_package(program: str) -> Option<str> {
     .None
 }
 
+/// Options that do something on one make of graphics card only.
+const ONLY_FOR: [(str, Gpu); 12] = [
+    ("ENABLE_LAYER_MESA_ANTI_LAG=1", .Amd),
+    ("PROTON_DLSS_UPGRADE=1", .Nvidia),
+    ("PROTON_DLSS_INDICATOR=1", .Nvidia),
+    ("PROTON_STREAMLINE_UPGRADE=1", .Nvidia),
+    ("PROTON_ENABLE_NGX_UPDATER=1", .Nvidia),
+    ("PROTON_HIDE_NVIDIA_GPU=1", .Nvidia),
+    ("PROTON_NVIDIA_LIBS=1", .Nvidia),
+    ("NVPRESENT_ENABLE_SMOOTH_MOTION=1", .Nvidia),
+    ("__NV_PRIME_RENDER_OFFLOAD=1", .Nvidia),
+    ("__VK_LAYER_NV_optimus=NVIDIA_only", .Nvidia),
+    ("__GLX_VENDOR_LIBRARY_NAME=nvidia", .Nvidia),
+    ("PROTON_HIDE_INTEL_GPU=1", .Intel),
+]
+
 fn only_for_gpu(option: str) -> Option<Gpu> {
-    if option == "ENABLE_LAYER_MESA_ANTI_LAG=1" { return .Some(.Amd) }
-    if option == "PROTON_DLSS_UPGRADE=1" { return .Some(.Nvidia) }
-    if option == "PROTON_DLSS_INDICATOR=1" { return .Some(.Nvidia) }
-    if option == "PROTON_STREAMLINE_UPGRADE=1" { return .Some(.Nvidia) }
-    if option == "PROTON_ENABLE_NGX_UPDATER=1" { return .Some(.Nvidia) }
-    if option == "PROTON_HIDE_NVIDIA_GPU=1" { return .Some(.Nvidia) }
-    if option == "PROTON_NVIDIA_LIBS=1" { return .Some(.Nvidia) }
-    if option == "NVPRESENT_ENABLE_SMOOTH_MOTION=1" { return .Some(.Nvidia) }
-    if option == "__NV_PRIME_RENDER_OFFLOAD=1" { return .Some(.Nvidia) }
-    if option == "__VK_LAYER_NV_optimus=NVIDIA_only" { return .Some(.Nvidia) }
-    if option == "__GLX_VENDOR_LIBRARY_NAME=nvidia" { return .Some(.Nvidia) }
-    if option == "PROTON_HIDE_INTEL_GPU=1" { return .Some(.Intel) }
+    for (name, gpu) in ONLY_FOR { if name == option { return .Some(gpu) } }
     .None
 }
 
 pub fn fit(system: System, option: str) -> Fit {
     let parts = std.text.split(option, " ")
     let program = if parts.len() == 0 { "" } else { parts[0].clone() }
-    let wrappers_list: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
-    let is_wrapper = wrappers_list.contains(program.clone())
-    if is_wrapper && !system.wrappers.contains(program.clone()) {
+    if WRAPPERS.contains(program.clone()) && !system.wrappers.contains(program.clone()) {
         return .NotInstalled
     }
     match only_for_gpu(option.clone()) {
@@ -160,7 +163,7 @@ fn system_install(system: System, packages: Vec<str>) -> Option<str> {
 }
 
 /// The programs that a launch option can put before the game.
-pub const WRAPPERS: [str; 6] = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
+pub const WRAPPERS: Vec<str> = ["gamemoderun", "mangohud", "gamescope", "scopebuddy", "game-performance", "obs-gamecapture"]
 
 pub fn look(root: str, available: Vec<str>, forced: Option<str>, libraries: Vec<str>) -> System needs { std.sys.Fs } {
     let cards = cards_of(root)
@@ -683,8 +686,6 @@ pub fn version_order(name: str) -> (str, Vec<u64>) {
     (family, nums)
 }
 
-// note: str may not have push_char. Use std.text.push_scalar? Let me instead build via concatenation.
-// I'll rewrite version_order using a different approach: collect chars into a Vec then join.
 
 fn numbers(name: str) -> Vec<u64> {
     let out: Vec<u64> = []
