@@ -199,6 +199,8 @@ pub struct State {
     pub update_ticks: u64 = 0
     /// Whether the user has been warned about closing with pending changes.
     pub close_warned: bool = false
+    /// Where the scroll bar is drawn. None if the whole list is on the screen.
+    pub bar: Option<ui.Rect> = .None
     /// Missing versions for each game, found by the Load job.
     pub missing: Vec<Option<proton.core.feeds.Entry>> = []
     /// System info, read once on Load.

@@ -236,6 +236,7 @@ test "closing the window with pending changes asks first" {
         apply(mut s, .CloseWindow)
         assert !s.quit
         assert s.close_warned
+        assert s.error_next.is_empty()
         // Second attempt clears pending and quits.
         s.pending = []
         apply(mut s, .CloseWindow)

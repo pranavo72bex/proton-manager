@@ -49,9 +49,26 @@ fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
             }
             if s.editor is .Some(e) { draw_editor(s, e, mut v) }
             draw_picker(s, mut v)
+            draw_bar(s, mut v)
             draw_list(s, mut v)
             draw_tip(s, mut v)
         }
+    }
+}
+
+/// The scroll bar for a list at `list`, of which `hidden` points are not on the screen and `above` points are above it.
+pub fn bar_of(list: ui.Rect, hidden: f32, above: f32) -> Option<ui.Rect> {
+    if hidden < 1.0 || list.h < 48.0 { return .None }
+    let h = std.f32.max(list.h * list.h / (list.h + hidden), 24.0)
+    let part = std.f32.min(std.f32.max(above / hidden, 0.0), 1.0)
+    .Some(ui.Rect { x: list.x + list.w - 6.0, y: list.y + (list.h - h) * part, w: 4.0, h: h })
+}
+
+/// The library draws no scroll bar. This one only shows the place; it cannot be dragged.
+fn draw_bar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let bar = s.bar ?? return
+    v.col("bar-place", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: ui.Insets { left: bar.x, top: bar.y, right: 0.0, bottom: 0.0, specified: true } }) {
+        mut v => v.rect("bar", ui.Box { w: .Fixed { pt: bar.w }, h: .Fixed { pt: bar.h }, style: v.style(ui.Style { bg: .Some(muted_color()), radius: 2.0, opacity: 0.6 }) })
     }
 }
 

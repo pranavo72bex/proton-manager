@@ -634,3 +634,15 @@ test "the window is light or dark like its colours, so the focus ring can be see
         assert (window_theme(s) is .Light) == light
     }
 }
+
+test "the scroll bar shows which part of the list is on the screen" {
+    let list = ui.Rect { x: 200.0, y: 100.0, w: 300.0, h: 400.0 }
+    assert proton.ui.bar_of(list, 0.0, 0.0) is .None
+    let top = proton.ui.bar_of(list, 400.0, 0.0) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert top.y == 100.0 && top.h == 200.0 && top.x + top.w < 500.0
+    let end = proton.ui.bar_of(list, 400.0, 400.0) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert end.y + end.h == 500.0
+    // A very long list still has a bar that can be seen, and pulling past the end keeps it inside.
+    let long = proton.ui.bar_of(list, 100000.0, 200000.0) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert long.h == 24.0 && long.y + long.h == 500.0
+}

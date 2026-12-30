@@ -114,7 +114,8 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let width = std.f32.max(if known.len() == 2 { known[0] } else { 1060.0 }, 720.0)
         let height = std.f32.max(if known.len() == 2 { known[1] } else { 680.0 }, 480.0)
         while r.next(mut state, { s: proton.state.State, mut sh: ui.app.Shell<ui.app.Main, proton.msg.Msg> =>
-            sh.window_with(ui.app.MAIN, "Proton Manager", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: width, h: height } }, theme: proton.ui.window_theme(s) })
+            sh.window_with(ui.app.MAIN, "Proton Manager", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: width, h: height }, close: .Ask }, theme: proton.ui.window_theme(s) })
+            sh.on_close(proton.msg.Msg.CloseWindow)
             sh.on_change({ now => proton.msg.Msg.Active(now.focused) })
             if s.presses { sh.at("pads", 0, proton.msg.Msg.Pads) }
         }, { _: ui.app.Main, s: proton.state.State, mut v: ui.View<proton.msg.Msg> => proton.ui.draw(s, mut v) }, { mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg> =>
@@ -140,6 +141,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
                 state.copied = ""
             }
             host = r.window_handle(ui.app.MAIN)
+            follow_scroll(mut state, mut r, seen)
             // Every message draws the whole window again, so what comes by itself is looked at here, without one.
             let now = std.sys.Clock.now()
             read_pads(mut state, mut pads, mut presses, host, now)
@@ -255,6 +257,18 @@ fn press_pads(mut s: proton.state.State, mut presses: Vec<proton.core.gamepad.Pr
 }
 
 /// A message that comes from a click or a key, not from a clock, a task, the mouse that moves or typed text.
+/// Moves the scroll bar to where the list in the middle of the window is now.
+fn follow_scroll(mut s: proton.state.State, mut r: ui.app.Runner<ui.app.Main, proton.msg.Msg>, size: (f32, f32)) {
+    let slot = r.take_slot(0) ?? return
+    let bar: Option<ui.Rect> = .None
+    if slot.session.scene.scroll_range(size.0 * 0.6, size.1 * 0.5) is .Some(range) {
+        let id = ui.Id { bits: range.key }
+        if slot.session.scene.rect_of(id) is .Some(list) { bar = proton.ui.bar_of(list, range.most, slot.session.scene.scroll_of(id)) }
+    }
+    r.restore_slot(0, move slot)
+    if bar != s.bar { s.bar = bar; r.invalidate(ui.app.MAIN); r.wake_now() }
+}
+
 fn by_user(msg: proton.msg.Msg) -> bool {
     match msg { .Tick | .Pads | .ScrollPage { .. } | .Report(_) | .Active(_) | .Tip { .. } | .Query(_) => false, _ => true }
 }

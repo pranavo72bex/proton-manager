@@ -7,6 +7,7 @@ pub fn next_step(what: str) -> str {
         "file_failed" => "next_file"
         "add_folder_failed" | "folder_is_known" => "next_folder"
         "games_lose_tool" => "next_choose"
+        "close_waiting" => ""
         "lsfg_failed" | "optiscaler_failed" | "restart_failed" | "run_failed" | "setup_failed" => "next_check"
         _ => "next_files"
     }
