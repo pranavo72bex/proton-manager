@@ -317,7 +317,7 @@ fn more(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes, s
     let events: Vec<std.sys.PollEvent> = []
     while events.is_empty() {
         if proton.core.download.is_cancelled(stop) { fail refused("the app closes") }
-        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(200000000))?
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(500000000))?
     }
     if std.sys.Fs.read_some(fd, mut input)? == 0 { fail refused("the desktop closed the connection") }
 }

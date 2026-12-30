@@ -1,6 +1,5 @@
 # Open gaps
 
-The move from Rust to Blood is done. The Rust code is on the `rust` branch. This file lists only what is still open; remove an entry when it is done.
 
 ## To try by hand
 

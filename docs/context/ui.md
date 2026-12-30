@@ -5,5 +5,6 @@
 - `ui/style.blood`: palettes. Take colours from there.
 - `i18n.blood`: `t("key")`. English is `locales/en.json`; every other locale needs the same keys.
 - `core/gamepad.blood`: controller input.
+- `core/graphics.blood`: keeps the OpenGL drivers out of memory when Vulkan surely draws the window.
 - The window and the state must not need files, internet or programs. They may only ask the read-only `core/look.blood`.
 - Tests read the drawn tree, not the pixels. Look at a visual change with `blood build && ./proton_manager`.

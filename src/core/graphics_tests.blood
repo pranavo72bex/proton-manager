@@ -1,0 +1,23 @@
+namespace proton.core.graphics
+
+fn sure(vendor: str, chip: str, driver: str) -> bool fails { std.sys.IoError } {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/usr/share/vulkan/icd.d")?
+        std.sys.write_text("/usr/share/vulkan/icd.d/$driver", "")?
+        std.sys.Fs.make_dir_all("/sys/class/drm/renderD128/device")?
+        std.sys.write_text("/sys/class/drm/renderD128/device/vendor", "$vendor\n")?
+        std.sys.write_text("/sys/class/drm/renderD128/device/device", "$chip\n")?
+        vulkan_is_sure()
+    }
+}
+
+test "only a chip with its own Vulkan driver does without OpenGL" {
+    assert sure("0x10de", "0x179c", "nvidia_icd.json")?
+    assert sure("0x1002", "0x163f", "radeon_icd.x86_64.json")?
+    assert sure("0x8086", "0x1916", "intel_icd.json")?
+    // A Sandy Bridge has the file but no Vulkan, and lavapipe is only a slow stand-in.
+    assert !sure("0x8086", "0x0126", "intel_icd.json")?
+    assert !sure("0x8086", "0x1916", "intel_hasvk_icd.json")?
+    assert !sure("0x1002", "0x163f", "lvp_icd.json")?
+    assert !sure("0x1af4", "0x1050", "virtio_icd.json")?
+}

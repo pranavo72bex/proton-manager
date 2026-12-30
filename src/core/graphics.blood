@@ -1,0 +1,38 @@
+/// Which graphics drivers the window loads.
+namespace proton.core.graphics
+
+/// The variable that names the OpenGL drivers to look at.
+pub const VENDORS: str = "__EGL_VENDOR_LIBRARY_FILENAMES"
+
+/// Whether Vulkan surely draws the window. The OpenGL drivers then only cost memory, about 45 MB.
+/// Everything that is not known to work keeps both: old Intel chips have no Vulkan of their own.
+pub fn vulkan_is_sure() -> bool needs { std.sys.Fs } {
+    let drivers: Vec<str> = []
+    for dir in ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"] {
+        for entry in std.sys.Fs.list(dir) ?? [] { drivers.push(entry.name.clone()) }
+    }
+    for entry in std.sys.Fs.list("/sys/class/drm") ?? [] {
+        if !entry.name.starts_with("renderD") { continue }
+        let device = "/sys/class/drm/${entry.name}/device"
+        let maker = (std.sys.Fs.read_text("$device/vendor") ?? "").trim().clone()
+        let chip = (std.sys.Fs.read_text("$device/device") ?? "").trim().clone()
+        let driver = match maker {
+            "0x1002" => "radeon_icd"
+            "0x10de" => "nvidia_icd"
+            "0x8086" => if chip.is_empty() || chip.starts_with("0x0") || chip.starts_with("0x2") || chip.starts_with("0xa0") { continue } else { "intel_icd" }
+            _ => continue
+        }
+        for name in drivers { if name.starts_with(driver) { return true } }
+    }
+    false
+}
+
+pub extern service Libc {
+    fn setenv(name: std.ffi.CStr, value: std.ffi.CStr, replace: i32) -> i32 = "setenv"
+    fn unsetenv(name: std.ffi.CStr) -> i32 = "unsetenv"
+}
+
+/// Keeps the OpenGL drivers out, or lets them in again for the programs that start later.
+pub fn skip_opengl(on: bool) needs { Libc } {
+    let _ = if on { Libc.setenv(c"__EGL_VENDOR_LIBRARY_FILENAMES", c"/dev/null", 0) } else { Libc.unsetenv(c"__EGL_VENDOR_LIBRARY_FILENAMES") }
+}

@@ -18,7 +18,7 @@ pub fn main() -> u8 {
                 provide { http.Client.Reactor(http.ClientReactorConfig.default().with_max_idle_per_host(0)) } {
                     provide { http.Client.Redirects(http.RedirectConfig {}) } {
                         if rest.is_empty() {
-                            provide { ui.WindowHost, proton.core.look.Disk.Live } {
+                            provide { ui.WindowHost, proton.core.look.Disk.Live, proton.core.graphics.Libc } {
                                 code = proton.app.window(proton.core.paths.dirs(), std.sys.Env.var("XDG_DATA_HOME") ?? "", std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
                             }
                         } else {

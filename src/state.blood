@@ -630,6 +630,9 @@ pub fn moves(s: State) -> bool {
     s.running || s.counting is .Some(_) || s.scaling is .Some(_) || s.restart is .Some(_) || reopening || tip
 }
 
+/// Whether no work, timer or waiting change needs the window to look often.
+pub fn is_quiet(s: State) -> bool { !moves(s) && !is_busy(s) && s.loading == 0 && s.game_ticks == 0 && s.quit_ticks == 0 }
+
 /// One minute.
 pub const GAME_TICKS: u64 = 600
 /// Ticks the pointer rests on a control before its word shows: half a second.

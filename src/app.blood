@@ -57,7 +57,7 @@ fn ask_fonts(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
 }
 
 /// Runs the window. Local changes run on one task, downloads on another, release lists on a few.
-pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Unix, std.sys.Poll, std.sys.Random, proton.core.look.Disk } {
+pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs { ui.WindowHost, http.Client, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks, std.sys.Stdio, std.sys.Unix, std.sys.Poll, std.sys.Random, proton.core.look.Disk, proton.core.graphics.Libc } {
     let state = bootstrap(dirs, [], data, config)
     let data_root = if data.is_empty() { proton.core.paths.join(dirs.home, ".local/share") } else { data.clone() }
     let programs = proton.core.paths.environment(data_root)
@@ -75,6 +75,8 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
     let dialog = proton.core.download.Progress {}
     // Other tasks cannot read the environment, so they get a copy.
     let env = std.sys.Env.snapshot()
+    let only_vulkan = std.sys.Env.var(proton.core.graphics.VENDORS) is .None && proton.core.graphics.vulkan_is_sure()
+    if only_vulkan { proton.core.graphics.skip_opengl(true) }
     let dark: std.sync.Channel<bool> = std.sync.Channel.unbounded()
     let code: u8 = 0
     scope {
@@ -107,6 +109,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let taps = proton.core.gamepad.Taps {}
         let presses: Vec<proton.core.gamepad.Press> = []
         let ticked: u64 = 0
+        let acted: u64 = 0
         let host: u64 = 0
         let resized = false
         let seen: (f32, f32) = (0.0, 0.0)
@@ -120,6 +123,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             if s.presses { sh.at("pads", 0, proton.msg.Msg.Pads) }
         }, { _: ui.app.Main, s: proton.state.State, mut v: ui.View<proton.msg.Msg> => proton.ui.draw(s, mut v) }, { mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg> =>
             let now = std.sys.Clock.now()
+            acted = now
             if msg is .ScrollPage { down } {
                 // Steps of 18 px: less than the lowest page of the editor, or than the lowest list.
                 let steps: f32 = if proton.state.in_overlay(s) { 4.0 } else { 12.0 }
@@ -146,6 +150,8 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             let now = std.sys.Clock.now()
             read_pads(mut state, mut pads, mut presses, host, now)
             if now >= ticked + TICK_NS {
+                // A quiet window ticks less often, but the clock for updates must not run slower.
+                if ticked > 0 { state.update_ticks += (now - ticked) / TICK_NS - 1 }
                 ticked = now
                 let changed = proton.state.moves(state)
                 while reports.try_recv() is .Ok(report) { proton.state.apply(mut state, .Report(report)); changed = true }
@@ -154,13 +160,15 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
                 if state.counting is .Some(_) { state.counting = .Some((counting.done.load(.Relaxed), counting.total.load(.Relaxed))) }
                 if state.scaling is .Some(_) { state.scaling = .Some((scaling.done.load(.Relaxed), scaling.total.load(.Relaxed), scaling.retrying.load(.Relaxed))) }
                 proton.state.apply(mut state, .Tick)
+                if changed || !state.outbox.is_empty() || !proton.state.is_quiet(state) { acted = now }
                 if changed || !state.outbox.is_empty() { r.invalidate(ui.app.MAIN) }
                 progress.cancelled.store(state.stopping, .Relaxed)
                 dispatch(mut state, files, net, lists, counts, runs, scalers, asks, reports)
                 if state.quit { r.request_quit() }
             }
-            r.set_idle_wait_ms(if proton.core.gamepad.connected(pads) { 16 } else { 100 })
+            r.set_idle_wait_ms(if proton.core.gamepad.connected(pads) { 16 } else if now < acted + QUIET_NS { 100 } else { 500 })
             if !opened {
+                if only_vulkan { proton.core.graphics.skip_opengl(false) }
                 ui.WindowHost.set_min_size(r.window_handle(ui.app.MAIN), 720.0, 480.0)
                 ui.WindowHost.set_logical_size(r.window_handle(ui.app.MAIN), width.to_u32(), height.to_u32())
                 opened = true
@@ -215,6 +223,8 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
 }
 
 const TICK_NS: u64 = 100000000
+/// The window wakes up less often when nothing happened for this long.
+const QUIET_NS: u64 = 10000000000
 
 /// Reads the controllers only while the window is active and no game was just started.
 fn read_pads(mut s: proton.state.State, mut pads: proton.core.gamepad.Pads, mut presses: Vec<proton.core.gamepad.Press>, host: u64, now: u64) needs { std.sys.Fs } {

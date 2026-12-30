@@ -631,9 +631,15 @@ test "a started game keeps the controller for a minute or until the window is us
         assert s.game_ticks == GAME_TICKS
         apply(mut s, .Tick)
         assert s.game_ticks == GAME_TICKS - 1
+        assert !is_quiet(s)
         apply(mut s, .Active(false))
         apply(mut s, .Active(true))
         assert s.game_ticks == 0
+        s.loading = 0
+        assert is_quiet(s)
+        s.loading = 1
+        assert !is_quiet(s)
+        s.loading = 0
     }
 }
 

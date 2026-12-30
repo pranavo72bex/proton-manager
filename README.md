@@ -370,7 +370,7 @@ translate the values.
     history, profiles, cleanup                              earlier setups, profiles, backups
     store, settings, log                                    the app's own files
     look                                                    the only way for the window to read the disk
-    gamepad, portal                                         controllers and file dialogs
+    gamepad, portal, graphics                               controllers, file dialogs, graphics drivers
   src/**/*_tests.blood   tests, beside the code they test
   src/bench.blood        speed tests, for `blood bench`
   offline.py             the whole program against stand-in launchers and a local server
