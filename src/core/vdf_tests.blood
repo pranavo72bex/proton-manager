@@ -120,3 +120,11 @@ test "a damaged file is read without a trap" (seed: u64, mut random: std.Tape) {
     assert !compat_tools(CONFIG).is_empty()
     assert !library_paths(LIBRARY).is_empty()
 }
+
+test "every short text is escaped and read back, and every short line is read" {
+    for text in proton.core.random.every(["a", "\\", "\"", "\t", "\n", "é", "{", "}"], 4) {
+        assert unescape(escape(text)) == text
+        let _ = unescape(text)
+        let _ = parse(text)
+    }
+}

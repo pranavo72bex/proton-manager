@@ -75,5 +75,7 @@ pub fn report_date_key(name: str) -> i64 {
         }
     }
     let d = std.num.parse_i64(digits.trim()) ?? 0
+    // The name comes from the network, and a huge number would overflow.
+    if y < 1 || y > 9999 || d < 1 || d > 31 { return 0 }
     y * 10000 + month * 100 + d
 }

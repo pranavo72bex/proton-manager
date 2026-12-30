@@ -10,6 +10,20 @@ pub fn text(mut random: std.Tape, pieces: [str], most: u64) -> str {
     out
 }
 
+/// Every text of at most `most` pieces, for a rule that must hold without exception.
+pub fn every(pieces: [str], most: u64) -> Vec<str> {
+    let all: Vec<str> = [""]
+    let from: u64 = 0
+    for _ in 0..most {
+        let to = all.len()
+        for at in from..to {
+            for piece in pieces { all.push("${all[at]}$piece") }
+        }
+        from = to
+    }
+    all
+}
+
 /// A file that is cut, empty, very long or not UTF-8, or that has changed bytes.
 pub fn damaged(mut random: std.Tape, good: [u8]) -> Vec<u8> {
     let out = good.to_vec()

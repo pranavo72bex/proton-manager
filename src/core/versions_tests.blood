@@ -17,3 +17,20 @@ test "report archive dates" {
     assert report_date_key("reports_sep1_2026.tar.gz") > report_date_key("reports_aug31_2026.tar.gz")
     assert report_date_key("reports_sep1_2026.tar.gz") == 20260901
 }
+
+test "every short name is its own version, in either order" {
+    let names = proton.core.random.every(["a", "1", "v", " ", ".", "/", "-x86_64"], 2)
+    assert names.len() == 57
+    for a in names {
+        assert same_version(a, a)
+        for b in names { assert same_version(a, b) == same_version(b, a) }
+    }
+}
+
+test "every report name gives a date or 0" {
+    for text in proton.core.random.every(["sep", "_", "9", "-", " ", "é", ".tar.gz", "9223372036854775807"], 4) {
+        let key = report_date_key("reports_$text")
+        assert key == 0 || key > 100 && key < 100000000
+    }
+    assert report_date_key("reports_sep1_9223372036854775807.tar.gz") == 0
+}

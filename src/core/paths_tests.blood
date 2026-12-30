@@ -181,3 +181,14 @@ test "is_component rejects unsafe names" {
     assert is_component("Proton Experimental")
     assert is_component("GE-Proton11-14")
 }
+
+test "every short name that is accepted stays in its folder" {
+    let accepted: u64 = 0
+    for name in proton.core.random.every(["a", "1", " ", ".", "/", "\\", "\0"], 4) {
+        if !is_component(name) { continue }
+        accepted += 1
+        assert normalize("/tools/$name") == "/tools/$name"
+        assert !name.contains("\\") && !name.contains("\0")
+    }
+    assert accepted == 338
+}
