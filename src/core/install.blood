@@ -1,0 +1,218 @@
+namespace proton.core.install
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+fn of_io(e: std.sys.IoError) -> proton.core.archive.Failure { proton.core.archive.io_failure(e) }
+
+/// Whether a launcher can use a tool.
+pub fn supports(launcher: proton.core.models.Launcher, provider: str, category: proton.core.models.Category) -> bool needs { std.sys.Fs } {
+    if proton.core.feeds.is_script(provider) { return launcher.id == "steam" && !proton.core.tinkergame.on_steamos() }
+    proton.core.library.tool_dir(launcher, category) is .Some(_)
+}
+
+/// The folder name of a version in a launcher.
+pub fn folder_in(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry) -> str {
+    // Bottles finds these builds only under its own name for them.
+    if launcher.kind == .Bottles && entry.category == .Wine { "kron4ek-${entry.folder}" } else { entry.folder.clone() }
+}
+
+/// Whether the folder at `path` holds this version: under its install name, its release name, or an
+/// older name that still carries the architecture.
+pub fn holds(launcher: proton.core.models.Launcher, path: str, entry: proton.core.feeds.Entry) -> bool needs { std.sys.Fs } {
+    let dir = proton.core.library.tool_dir(launcher, entry.category) ?? return false
+    if proton.core.paths.parent(path) != dir { return false }
+    let folder = proton.core.paths.basename(path)
+    proton.core.versions.same_version(folder, folder_in(launcher, entry)) || proton.core.versions.same_version(folder, entry.folder) || proton.core.versions.same_version(folder, entry.name)
+}
+
+/// The installed folder of a version.
+pub fn folder_of(launcher: proton.core.models.Launcher, folders: Vec<str>, entry: proton.core.feeds.Entry) -> Option<str> needs { std.sys.Fs } {
+    for path in folders { if holds(launcher, path, entry) { return .Some(path.clone()) } }
+    .None
+}
+
+/// A newer version, and the newest installed one, which it replaces.
+pub struct Update { pub old: str, pub latest: proton.core.feeds.Entry }
+
+/// The newest stable release of each installed tool that lacks it. `online` holds the newest first.
+pub fn updates(launcher: proton.core.models.Launcher, folders: Vec<str>, online: Vec<proton.core.feeds.Entry>, kept: Vec<str>) -> Vec<Update> needs { std.sys.Fs } {
+    let out: Vec<Update> = []
+    // `online` follows the order of the sources.
+    let providers: Vec<str> = []
+    for entry in online { if !providers.contains(entry.provider) { providers.push(entry.provider.clone()) } }
+    for provider in providers {
+        let latest: Option<proton.core.feeds.Entry> = .None
+        for entry in online {
+            if entry.provider != provider || entry.preview { continue }
+            let newest = match latest {
+                .Some(found) => found.clone()
+                .None => {
+                    if folder_of(launcher, folders, entry) is .Some(_) { break }
+                    latest = .Some(entry.clone())
+                    entry.clone()
+                }
+            }
+            if folder_of(launcher, folders, entry) is .Some(old) {
+                if !kept.contains(old) {
+                    out.push(Update { old: old, latest: newest })
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Downloads and unpacks a version; returns the folder it was installed to.
+pub fn install(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dirs: proton.core.paths.Dirs, net: proton.core.download.Net, progress: proton.core.download.Progress) -> str needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    let dir = proton.core.library.tool_dir(launcher, entry.category) ?? fail failure("this launcher cannot use this tool")
+    if proton.core.download.is_cancelled(progress) { fail failure("cancelled") }
+    let sha256 = entry.sha256.clone()
+    if sha256 is .None && entry.sums is .Some(sums) {
+        let text = try { proton.core.feeds.small_file(sums.0, net)? } catch { e => fail failure("the checksum could not be read: ${e.why}") }
+        sha256 = proton.core.download.checksum(text, sums.1)
+    }
+    progress.unverified.store(sha256.is_none(), .Relaxed)
+    let part = proton.core.download.part_path(dirs.cache, entry.url)
+    try { std.sys.Fs.make_dir_all(proton.core.paths.parent(part))? } catch { e => fail of_io(e) }
+    sweep(proton.core.paths.parent(part))
+    let folder = try {
+        std.sys.Fs.with_lock<str>(part, .ExclusiveNonBlocking, { => locked(launcher, entry, dir, part, sha256, net, progress)? })?
+    } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        std.sys.IoError { kind, path } => fail if kind == .WouldBlock { failure("this version is already being downloaded") } else { of_io(std.sys.IoError { kind: kind, path: path }) }
+    }
+    // The version is there and works, so a list that cannot be written only costs its badge.
+    proton.core.folders.add(dirs, folder) ?? ()
+    folder
+}
+
+fn locked(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dir: str, part: str, sha256: Option<str>, net: proton.core.download.Net, progress: proton.core.download.Progress) -> str needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    proton.core.download.fetch(part, entry.url, sha256, net, progress)?
+    let size = try { proton.core.paths.stat(part)?.len } catch { e => fail of_io(e) }
+    // A version is at least twice as large as its archive.
+    proton.core.download.has_space(proton.core.store.nearest(dir), size * 2)?
+    // The bar runs once more, because unpacking can take as long.
+    progress.done.store(0, .Relaxed)
+    progress.total.store(size, .Relaxed)
+    progress.unpacking.store(true, .Relaxed)
+    let file = proton.core.paths.basename(entry.url.split("?")[0])
+    let folder = proton.core.archive.install(part, file, dir, folder_in(launcher, entry), { done, total =>
+        progress.done.store(done, .Relaxed)
+        progress.total.store(total, .Relaxed)
+        !proton.core.download.is_cancelled(progress)
+    }, entry.provider)?
+    proton.core.download.settle(folder)
+    proton.core.download.forget(part)
+    folder
+}
+
+/// Unfinished downloads are kept for a week, so that they can go on.
+const KEEP_NS: i64 = 604800000000000
+
+fn sweep(downloads: str) needs { std.sys.Fs, std.sys.Clock } {
+    for entry in std.sys.Fs.list(downloads) ?? [] {
+        if !entry.name.ends_with(".part") { continue }
+        let path = proton.core.paths.join(downloads, entry.name)
+        let stat = proton.core.paths.stat(path) ?? continue
+        if std.sys.Clock.wall().ns - stat.modified.ns < KEEP_NS { continue }
+        forget_unused(path)
+    }
+}
+
+/// Removes an unfinished download, unless it is running: then it is locked.
+fn forget_unused(part: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.with_lock<()>(part, .ExclusiveNonBlocking, { => proton.core.download.forget(part) })? } catch { _ => () }
+}
+
+/// Installs an archive that the user has. A version that is there already stays as it is.
+pub fn install_file(launcher: proton.core.models.Launcher, file: str, dirs: proton.core.paths.Dirs) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let folders = proton.core.scan.tool_dirs(launcher)
+    if folders.is_empty() { fail failure("this launcher takes no tools") }
+    let folder = try { place_file(launcher, file, folders[0].0)? } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        std.sys.IoError { kind, path } => fail of_io(std.sys.IoError { kind: kind, path: path })
+    }
+    proton.core.download.settle(folder)
+    proton.core.folders.add(dirs, folder) ?? ()
+    folder
+}
+
+fn place_file(launcher: proton.core.models.Launcher, file: str, tools: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let archive = proton.core.paths.basename(file)
+    std.sys.Fs.make_dir_all(tools)?
+    proton.core.download.has_space(tools, proton.core.paths.stat(file)?.len * 4)?
+    let staging = proton.core.archive.stage(tools, "file")?
+    defer std.sys.Fs.remove_tree(staging) ?? ()
+    let fresh = "$staging/new"
+    let zip = archive.ends_with(".zip")
+    if zip { proton.core.archive.unzip(file, fresh, { _, _ => true })? } else { proton.core.archive.unpack(file, archive, fresh, { _, _ => true })? }
+    let folder = fresh.clone()
+    let name = if archive.ends_with(".tar") { archive[..archive.len() - 4].clone() } else { proton.core.versions.strip_archive_extension(archive) }
+    if proton.core.archive.kind_of(fresh) is .None && proton.core.archive.only_folder(fresh)? is .Some(inner) {
+        if proton.core.archive.kind_of(inner) is .Some(_) {
+            name = proton.core.paths.basename(inner)
+            folder = inner
+        }
+    }
+    let category = proton.core.archive.kind_of(folder) ?? fail failure("no Proton, Wine, DXVK or VKD3D was found in it")
+    let dir = proton.core.library.tool_dir(launcher, category) ?? fail failure("${launcher.name} does not take ${proton.core.models.category_label(category)}")
+    if !proton.core.paths.is_component(name) { fail failure("not a version name: $name") }
+    let destination = proton.core.paths.join(dir, name)
+    if (try std.sys.Fs.lstat(destination)) is .Ok(_) { fail failure("$name is installed already") }
+    std.sys.Fs.make_dir_all(dir)?
+    // shortcut: a launcher whose tool folders lie on two file systems gets an error here, copy instead if someone has that.
+    std.sys.Fs.rename(folder, destination)?
+    destination
+}
+
+/// The bytes that a folder takes.
+pub fn size_of(dir: str) -> u64 needs { std.sys.Fs } {
+    let seen: Set<str> = Set.new()
+    add_size(dir, mut seen)
+}
+
+fn add_size(dir: str, mut seen: Set<str>) -> u64 needs { std.sys.Fs } {
+    let sum: u64 = 0
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        let path = proton.core.paths.join(dir, entry.name)
+        let stat = std.sys.Fs.lstat(path) ?? continue
+        if stat.kind == .Dir {
+            sum += add_size(path, mut seen)
+            continue
+        }
+        // A file with several names takes its place on the disk once.
+        let id = "${stat.dev}/${stat.inode}"
+        if stat.nlink > 1 {
+            if seen.contains(id) { continue }
+            seen.insert(id)
+        }
+        sum += stat.len
+    }
+    sum
+}
+
+/// Removes the release lists and the kept or unfinished downloads. A running download stays.
+pub fn clear_cache(cache: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    for entry in std.sys.Fs.list(cache) ?? [] {
+        let path = proton.core.paths.join(cache, entry.name)
+        if entry.kind == .Dir && entry.name == "downloads" {
+            for one in std.sys.Fs.list(path) ?? [] {
+                if one.name.ends_with(".part") { forget_unused(proton.core.paths.join(path, one.name)) }
+            }
+            continue
+        }
+        try { if entry.kind == .Dir { std.sys.Fs.remove_tree(path)? } else { std.sys.Fs.remove(path)? } } catch { e => fail of_io(e) }
+    }
+}
+
+/// Removes one installed version and resets the games that used it.
+pub fn remove(launchers: Vec<proton.core.models.Launcher>, launcher: proton.core.models.Launcher, path: str, dirs: proton.core.paths.Dirs) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let edits: Vec<proton.core.changes.Edit> = []
+    for user in proton.core.changes.users(launchers, dirs.home, path)? {
+        if user.fixed { fail failure("${user.name} uses this version; choose another one for it in ${user.launcher.name} first") }
+        edits.push(proton.core.changes.Edit { launcher: user.launcher.clone(), change: .Tool { app_id: user.app_id, tool: .None } })
+    }
+    if !edits.is_empty() { proton.core.history.save_closed(edits, launchers, dirs)? }
+    proton.core.changes.uninstall(launcher, path, dirs)?
+}

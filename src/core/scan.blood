@@ -1,0 +1,483 @@
+namespace proton.core.scan
+
+fn read_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    .Some(text)
+}
+
+/// Names a file that is there and cannot be used, so that its games do not vanish without a word.
+pub fn note(path: str, why: str, mut problems: Vec<str>) {
+    let line = if why.starts_with(path) { why.clone() } else { "$path: $why" }
+    if !problems.contains(line) { problems.push(line) }
+}
+
+/// The text of a file, or `None` with a line in `problems` when it is there and cannot be used.
+pub fn text_or_note(path: str, mut problems: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { kind, path: at } => {
+            if kind != .NotFound { note(path, proton.core.archive.io_failure(std.sys.IoError { kind, path: at }).why, mut problems) }
+            .None
+        }
+        std.Malformed { .. } => { note(path, "stream did not contain valid UTF-8", mut problems); .None }
+    }
+}
+
+fn list_opt(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    try { std.sys.Fs.list(dir)? } catch {
+        std.sys.IoError { .. } => []
+    }
+}
+
+
+fn add_epic_prefix(prefix: str, mut roots: Vec<str>) needs { std.sys.Fs } {
+    let marker = proton.core.paths.join(prefix, "drive_c/ProgramData/Epic/EpicGamesLauncher")
+    if proton.core.paths.dir_exists(marker) {
+        let canon = proton.core.paths.canonicalize(prefix)
+        if !roots.contains(canon.clone()) { roots.push(canon) }
+    }
+}
+
+/// A folder that the user added as a place for tools.
+pub fn custom_launcher(folder: str) -> proton.core.models.Launcher {
+    proton.core.models.Launcher {
+        id: "folder:$folder"
+        name: proton.core.paths.basename(folder)
+        kind: .Custom
+        root: folder.clone()
+        packaging: proton.core.paths.packaging_for(folder)
+    }
+}
+
+/// Launchers that exist on disk, de-duplicated by kind and canonical root.
+pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+    let out: Vec<proton.core.models.Launcher> = []
+    let seen: Vec<(proton.core.models.LauncherKind, str)> = []
+    let base = if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }
+    for candidate in proton.core.paths.candidates_xdg(home, base, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }, programs) {
+        let canon = proton.core.paths.canonicalize(candidate.root)
+        let duplicate = false
+        for old in seen.view_of() {
+            if old.0 == candidate.kind && old.1 == canon { duplicate = true }
+        }
+        if duplicate { continue }
+        seen.push((candidate.kind, canon))
+        out.push(candidate.clone())
+    }
+    // Epic's Linux program keeps a list of games in its folder.
+    let epic_root = proton.core.paths.join(base, "com.epicgames.eglv2")
+    if (std.sys.Fs.exists(proton.core.paths.join(epic_root, "installations.jsonl")) ?? false) {
+        out.push(proton.core.models.Launcher {
+            id: "epic"
+            name: "Epic Games"
+            kind: .EpicLinux
+            root: proton.core.paths.canonicalize(epic_root)
+            packaging: .Native
+        })
+    }
+    // Epic's Windows program lives in Wine prefixes of the usual game folders and launchers.
+    let parents: Vec<str> = [
+        proton.core.paths.join(base, "wineprefixes"),
+        proton.core.paths.join(home, "Games"),
+        proton.core.paths.join(home, "Games/Heroic/Prefixes"),
+        proton.core.paths.join(home, "Faugus"),
+    ]
+    parents.push(proton.core.paths.join(home, "Games/Heroic/Prefixes/default"))
+    for launcher in out.view_of() {
+        if launcher.kind == .Steam {
+            for library in steam_libraries(launcher.root) {
+                parents.push(proton.core.paths.join(library, "steamapps/compatdata"))
+            }
+        } else if launcher.kind == .Bottles {
+            parents.push(proton.core.paths.join(launcher.root, "bottles"))
+        }
+    }
+    let roots: Vec<str> = []
+    let winebase = proton.core.paths.join(home, ".wine")
+    add_epic_prefix(winebase, mut roots)
+    add_epic_prefix(proton.core.paths.join(winebase, "pfx"), mut roots)
+    for parent in parents.view_of() {
+        for entry in list_opt(parent) {
+            let path = proton.core.paths.join(parent, entry.name)
+            add_epic_prefix(path, mut roots)
+            add_epic_prefix(proton.core.paths.join(path, "pfx"), mut roots)
+        }
+    }
+    roots.sort_by { a, b => if a == b { .Equal } else if a < b { .Less } else { .Greater } }
+    for root in roots.view_of() {
+        let own = if root.ends_with("/pfx") { proton.core.paths.parent(root) } else { root.clone() }
+        let folder = proton.core.paths.basename(own)
+        out.push(proton.core.models.Launcher {
+            id: "epic:${root}"
+            name: "Epic Games (${folder})"
+            kind: .Epic
+            root: root.clone()
+            packaging: .Native
+        })
+    }
+    for custom in customs {
+        if !proton.core.paths.dir_exists(custom.root) { continue }
+        let canon = proton.core.paths.canonicalize(custom.root)
+        let duplicate = false
+        for old in seen.view_of() {
+            if old.1 == canon && old.0 == custom.kind { duplicate = true }
+        }
+        if duplicate { continue }
+        seen.push((custom.kind, canon))
+        out.push(custom.clone())
+    }
+    out
+}
+
+/// The name an installed tool gives itself in `compatibilitytool.vdf`, or its folder name.
+/// Fails when the file is there and cannot be read, so that no change is made with a wrong name.
+pub fn read_name(folder: str) -> str needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let text = try { std.sys.Fs.read_text("$folder/compatibilitytool.vdf")? } catch {
+        std.sys.IoError { kind, path } => {
+            if kind != .NotFound && kind != .NotDir { fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
+            ""
+        }
+        std.Malformed { .. } => ""
+    }
+    proton.core.vdf.tool_name(text) ?? proton.core.paths.basename(folder)
+}
+
+/// The same name for showing it.
+pub fn tool_name(folder: str) -> str needs { std.sys.Fs } {
+    read_name(folder) ?? proton.core.paths.basename(folder)
+}
+
+fn lutris_folder(root: str, config: str, key: str, default: str) -> Option<str> {
+    let section = ""
+    for raw in config.lines() {
+        let line = raw.trim()
+        if line.starts_with("[") {
+            section = line.clone()
+            continue
+        }
+        if section != "[lutris]" { continue }
+        let at = line.find("=") ?? continue
+        let name = line[..at].trim()
+        let value = line[at + 1..].trim()
+        if name != key || value.is_empty() { continue }
+        if !value.starts_with("/") || value.contains("%") {
+            return .None
+        }
+        let norm = proton.core.paths.normalize(value)
+        return .Some(norm)
+    }
+    .Some(proton.core.paths.join(root, default))
+}
+
+fn home_guess(root: str) -> str {
+    let suffix = "/.local/share/faugus-launcher"
+    if root.ends_with(suffix) { return root[..root.len() - suffix.len()].clone() }
+    let suffix2 = "/.config/faugus-launcher"
+    if root.ends_with(suffix2) { return root[..root.len() - suffix2.len()].clone() }
+    let suffix3 = "/.config/proton-autogen"
+    if root.ends_with(suffix3) { return root[..root.len() - suffix3.len()].clone() }
+    let suffix4 = "/.var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher"
+    if root.ends_with(suffix4) { return root[..root.len() - suffix4.len()].clone() }
+    let suffix5 = "/.var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher"
+    if root.ends_with(suffix5) { return root[..root.len() - suffix5.len()].clone() }
+    root.clone()
+}
+
+fn steam_tools_for(root: str) -> str needs { std.sys.Fs } {
+    let home = home_guess(root)
+    let native = proton.core.paths.join(home, ".local/share/Steam")
+    let flatpak = proton.core.paths.join(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam")
+    let steam = if !proton.core.paths.dir_exists(native) && proton.core.paths.dir_exists(flatpak) { flatpak } else { native }
+    proton.core.paths.join(steam, "compatibilitytools.d")
+}
+
+/// Folders that hold compatibility tools for one launcher.
+pub fn tool_dirs(launcher: proton.core.models.Launcher) -> Vec<(str, proton.core.models.Category)> needs { std.sys.Fs } {
+    let out: Vec<(str, proton.core.models.Category)> = []
+    match launcher.kind {
+        .Steam => out.push((proton.core.paths.join(launcher.root, "compatibilitytools.d"), .Proton))
+        .Lutris => {
+            let config_root = proton.core.paths.lutris_config_dir(launcher.root)
+            let config = read_opt(proton.core.paths.join(config_root, "lutris.conf")) ?? ""
+            let runners = lutris_folder(launcher.root, config, "runner_dir", "runners")
+            let runtime = lutris_folder(launcher.root, config, "runtime_dir", "runtime")
+            if runners is .Some(base) {
+                let wine = proton.core.paths.join(base, "wine")
+                out.push((wine.clone(), .Proton))
+                out.push((wine, .Wine))
+            }
+            if runtime is .Some(base) {
+                out.push((proton.core.paths.join(base, "dxvk"), .Dxvk))
+                out.push((proton.core.paths.join(base, "vkd3d"), .Vkd3d))
+            }
+        }
+        .Heroic => {
+            out.push((proton.core.paths.join(launcher.root, "tools/proton"), .Proton))
+            out.push((proton.core.paths.join(launcher.root, "tools/wine"), .Wine))
+        }
+        .Bottles => {
+            out.push((proton.core.paths.join(launcher.root, "runners"), .Proton))
+            out.push((proton.core.paths.join(launcher.root, "runners"), .Wine))
+            out.push((proton.core.paths.join(launcher.root, "dxvk"), .Dxvk))
+        }
+        .WineZgui => out.push((proton.core.paths.join(launcher.root, "Runners"), .Wine))
+        .Faugus => out.push((steam_tools_for(launcher.root), .Proton))
+        .ProtonAutogen => out.push((steam_tools_for(launcher.root), .Proton))
+        .Epic => {}
+        .EpicLinux => {}
+        .Custom => {
+            out.push((launcher.root.clone(), .Proton))
+            out.push((launcher.root.clone(), .Wine))
+            out.push((launcher.root.clone(), .Dxvk))
+        }
+    }
+    out
+}
+
+fn looks_whole(path: str) -> bool needs { std.sys.Fs } {
+    for name in ["proton", "toolmanifest.vdf", "compatibilitytool.vdf", "bin/wine", "bin/wine64", "files/bin/wine", "files/bin/wine64", "usr/bin/wine", "x64", "x32", "x86"] {
+        if std.sys.Fs.exists(proton.core.paths.join(path, name)) ?? false { return true }
+    }
+    false
+}
+
+/// Runner folders in a launcher's compatibility tools folders.
+pub fn installed_tools(launcher: proton.core.models.Launcher) -> Vec<proton.core.models.Runner> needs { std.sys.Fs } {
+    let out: Vec<proton.core.models.Runner> = []
+    let dirs = tool_dirs(launcher)
+    let seen: Vec<str> = []
+    for item in dirs.view_of() {
+        let dir = item.0
+        let category = item.1
+        for entry in list_opt(dir) {
+            if entry.name.starts_with(".proton-manager-") { continue }
+            let path = proton.core.paths.join(dir, entry.name)
+            if !proton.core.paths.dir_exists(path) { continue }
+            if launcher.kind == .Custom && !looks_whole(path) { continue }
+            if seen.contains(path.clone()) { continue }
+            seen.push(path.clone())
+            let name = tool_name(path)
+            out.push(proton.core.models.Runner {
+                id: "installed:${launcher.id}:$name"
+                name: name.clone()
+                version: name.clone()
+                source: .Custom
+                category: category
+                installed: true
+                folder: path.clone()
+                url: ""
+                sha256: ""
+                size: 0
+                notes: ""
+                launcher_id: launcher.id.clone()
+            })
+        }
+    }
+    // Two folders can have the same name: `uninstall` takes the first.
+    out.sort_by_key(|tool| (proton.core.paths.parent(tool.folder), proton.core.paths.basename(tool.folder)))
+    if launcher.kind == .Steam {
+        let system = "/usr/share/steam/compatibilitytools.d"
+        for entry in list_opt(system) {
+            let path = proton.core.paths.join(system, entry.name)
+            if !proton.core.paths.dir_exists(path) { continue }
+            let name = tool_name(path)
+            out.push(proton.core.models.Runner {
+                id: "system:$name"
+                name: name.clone()
+                version: name.clone()
+                source: .Custom
+                category: .Proton
+                installed: true
+                folder: path.clone()
+                url: ""
+                sha256: ""
+                size: 0
+                notes: "Distribution package"
+                launcher_id: launcher.id.clone()
+            })
+        }
+    }
+    out
+}
+
+/// Every Steam library root: the Steam root plus paths from both libraryfolders files.
+pub fn steam_libraries(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let unread: Vec<str> = []
+    read_libraries(root, mut unread)
+}
+
+fn read_libraries(root: str, mut problems: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let seen: Vec<str> = []
+    let canon_root = proton.core.paths.canonicalize(root)
+    seen.push(canon_root)
+    out.push(proton.core.paths.normalize(root))
+    for file in ["steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"] {
+        let text = text_or_note(proton.core.paths.join(root, file), mut problems) ?? ""
+        for path in proton.core.vdf.library_paths(text) {
+            let canon = proton.core.paths.canonicalize(path)
+            if !seen.contains(canon.clone()) {
+                seen.push(canon)
+                out.push(proton.core.paths.normalize(path))
+            }
+        }
+    }
+    out
+}
+
+fn is_valve_or_not_game(id: u64) -> bool {
+    for valve in [1493710u64, 2180100, 4628710, 3658110, 2805730, 2348590, 1887720, 1580130, 1420170, 1245040, 1113280, 1054830, 961940, 858280] {
+        if id == valve { return true }
+    }
+    for other in [228980u64, 1070560, 1391110, 1628350, 4183110] {
+        if id == other { return true }
+    }
+    false
+}
+
+/// The profile that Steam used last: its settings file is the newest one.
+pub fn localconfig(root: str) -> Option<str> needs { std.sys.Fs } {
+    let userdata = proton.core.paths.join(root, "userdata")
+    let newest: i64 = 0
+    let found: Option<str> = .None
+    for entry in list_opt(userdata) {
+        let path = proton.core.paths.join(userdata, "${entry.name}/config/localconfig.vdf")
+        let stat = try { proton.core.paths.stat(path)? } catch { _ => continue }
+        let modified = stat.modified.ns
+        if stat.kind != .File || (found is .Some(_) && modified < newest) { continue }
+        newest = modified
+        found = .Some(path)
+    }
+    found
+}
+
+pub fn shortcuts_file(root: str) -> Option<str> needs { std.sys.Fs } {
+    let config = localconfig(root)?
+    .Some(proton.core.paths.join(proton.core.paths.parent(config), "shortcuts.vdf"))
+}
+
+fn steam_launch_options(root: str, mut problems: Vec<str>) -> Vec<(u64, str)> needs { std.sys.Fs } {
+    let out: Vec<(u64, str)> = []
+    let path = localconfig(root) ?? return out
+    let text = text_or_note(path, mut problems) ?? ""
+    for pair in proton.core.vdf.parse(text) {
+        if pair.key != "LaunchOptions" { continue }
+        let parts = pair.path.split("/")
+        if parts.len() < 2 { continue }
+        let id = std.num.parse_u64(parts[parts.len() - 1].trim()) ?? continue
+        let value = pair.value.trim()
+        if value.is_empty() { continue }
+        let exists = false
+        for item in out.view_of() {
+            if item.0 == id { exists = true }
+        }
+        if !exists { out.push((id, value.clone())) }
+    }
+    out
+}
+
+/// Steam games from every library, with the per-game tool from `config.vdf`.
+pub fn steam_games(launcher: proton.core.models.Launcher, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+    let out: Vec<proton.core.models.Game> = []
+    let config = read_opt(proton.core.paths.join(launcher.root, "config/config.vdf")) ?? ""
+    let mappings = proton.core.vdf.compat_tools(config)
+    let options = steam_launch_options(launcher.root, mut problems)
+    let seen_ids: Vec<u64> = []
+    for library in read_libraries(launcher.root, mut problems) {
+        let steamapps = proton.core.paths.join(library, "steamapps")
+        for entry in list_opt(steamapps) {
+            let name = entry.name
+            let id_text = try { name.strip_prefix("appmanifest_")? } catch { std.NotFound { .. } => continue }
+            let id_str = try { id_text.strip_suffix(".acf")? } catch { std.NotFound { .. } => continue }
+            let id = std.num.parse_u64(id_str) ?? continue
+            if seen_ids.contains(id) || is_valve_or_not_game(id) { continue }
+            let text = text_or_note(proton.core.paths.join(steamapps, name), mut problems) ?? continue
+            let flags = proton.core.vdf.values(text, "StateFlags")
+            if flags.len() == 0 { continue }
+            let state = std.num.parse_u64(flags[0].clone()) ?? 0
+            if state & 4 == 0 { continue }
+            let names = proton.core.vdf.values(text, "name")
+            let title = if names.len() > 0 { names[0].clone() } else { continue }
+            if title.is_empty() || title.starts_with("Steam Linux Runtime") { continue }
+            let dirs = proton.core.vdf.values(text, "installdir")
+            let installdir = if dirs.len() > 0 { dirs[0].clone() } else { "" }
+            if installdir.is_empty() || installdir.starts_with("SteamLinuxRuntime") { continue }
+            seen_ids.push(id)
+            let tool: Option<str> = .None
+            for mapping in mappings.view_of() {
+                if mapping.app_id == id {
+                    tool = .Some(mapping.name.clone())
+                    break
+                }
+            }
+            let launch: Option<str> = .None
+            for item in options.view_of() {
+                if item.0 == id { launch = .Some(item.1.clone()) }
+            }
+            out.push(proton.core.models.Game {
+                app_id: id
+                name: title
+                launcher_id: launcher.id.clone()
+                runner: tool
+                folder: proton.core.paths.join(steamapps, "common/$installdir")
+                prefix: proton.core.paths.join(steamapps, "compatdata/$id")
+                launch_options: launch
+            })
+        }
+    }
+    // Read non-Steam games from the shortcuts.vdf file.
+    if shortcuts_file(launcher.root) is .Some(shortcuts_path) {
+        let bytes = try { std.sys.Fs.read(shortcuts_path)? } catch {
+            std.sys.IoError { kind, path } => {
+                if kind != .NotFound { note(shortcuts_path, proton.core.archive.io_failure(std.sys.IoError { kind, path }).why, mut problems) }
+                []
+            }
+        }
+        if bytes.len() > 0 {
+            let shortcuts = try { proton.core.shortcuts.games(bytes, launcher.root, launcher.id)? } catch {
+                proton.core.shortcuts.ShortcutError.Broken => { note(shortcuts_path, "the shortcuts file is damaged", mut problems); [] }
+            }
+            for game in shortcuts.view_of() {
+                if seen_ids.contains(game.app_id) { continue }
+                seen_ids.push(game.app_id)
+                let tool: Option<str> = .None
+                for mapping in mappings.view_of() {
+                    if mapping.app_id == game.app_id {
+                        tool = .Some(mapping.name.clone())
+                        break
+                    }
+                }
+                out.push(proton.core.models.Game {
+                    app_id: game.app_id
+                    name: game.name.clone()
+                    launcher_id: game.launcher_id.clone()
+                    runner: tool
+                    folder: game.folder.clone()
+                    prefix: game.prefix.clone()
+                    launch_options: game.launch_options.clone()
+                    program: game.program.clone()
+                    settings: game.settings.clone()
+                    start: game.start.clone()
+                    fixed_tool: game.fixed_tool
+                })
+            }
+        }
+    }
+    out.sort_by { a, b => {
+        let al = a.name.lower()
+        let bl = b.name.lower()
+        if al == bl { .Equal } else if al < bl { .Less } else { .Greater }
+    } }
+    out
+}
+
+/// Games of any launcher: Steam reads its libraries; the rest read their own files.
+pub fn games(launcher: proton.core.models.Launcher, home: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
+    match launcher.kind {
+        .Steam => steam_games(launcher, mut problems)
+        .Heroic | .Bottles | .Lutris | .Faugus | .ProtonAutogen | .Epic | .EpicLinux => proton.core.library.games(launcher, home, mut problems)
+        _ => []
+    }
+}

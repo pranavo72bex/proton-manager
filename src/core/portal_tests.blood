@@ -1,0 +1,106 @@
+namespace proton.core.portal
+
+/// A signal as the desktop sends it when the user closes the dialog or chooses a file.
+fn response(code: u32, uris: Vec<str>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(code)
+    let map = open_array(mut b, 8)
+    put_key(mut b, "choices", "a(ss)")
+    let choices = open_array(mut b, 8)
+    close_array(mut b, choices)
+    put_key(mut b, "current_filter", "(sa(us))")
+    pad(mut b, 8)
+    put_text(mut b, "Windows (.exe)")
+    let globs = open_array(mut b, 8)
+    b.push_u32_le(0)
+    put_text(mut b, "*.exe")
+    close_array(mut b, globs)
+    put_key(mut b, "uris", "as")
+    let list = open_array(mut b, 4)
+    for uri in uris { put_text(mut b, uri) }
+    close_array(mut b, list)
+    close_array(mut b, map)
+    b
+}
+
+test "a chosen file comes out of the answer" {
+    let body = response(0, ["file:///mnt/my%20games/a.exe"])
+    assert answer(std.bytes.Bytes.into_vec(move body))? == .Some(["/mnt/my games/a.exe"])
+    let two = response(0, ["file:///a.zip", "file:///b.tar.gz"])
+    assert answer(std.bytes.Bytes.into_vec(move two))? == .Some(["/a.zip", "/b.tar.gz"])
+    let closed = response(1, [])
+    assert answer(std.bytes.Bytes.into_vec(move closed))? is .None
+}
+
+test "copied files are read from the text of the clipboard" {
+    assert files_in("file:///d/GE%20Proton.tar.gz\r\n/d/b c.zip\n") == ["/d/GE Proton.tar.gz", "/d/b c.zip"]
+    assert files_in("copy\nhttps://example.com/a.zip\n\nfile:///%zz").is_empty()
+}
+
+test "an answer without a file on this computer is an error" {
+    let wrong: Vec<Vec<str>> = [["https://example.com/a.exe"], []]
+    for uris in wrong {
+        let body = response(0, uris)
+        let failed = false
+        try { let _ = answer(std.bytes.Bytes.into_vec(move body))? } catch { _ => failed = true }
+        assert failed
+    }
+}
+
+test "a cut or damaged answer is an error and never a trap" {
+    let whole = std.bytes.Bytes.into_vec(response(0, ["file:///a.exe"]))
+    for size in 0..whole.len() - 1 {
+        let failed = false
+        try { let _ = answer(whole.slice(0, size))? } catch { _ => failed = true }
+        assert failed
+    }
+    for i in 0..whole.len() {
+        let bad = whole.clone()
+        bad[i] = 255
+        let _ = answer(bad) ?? .None
+    }
+}
+
+test "a call reads back, also when it comes in parts" {
+    let body = question(.Open { title: "Run", folder: "/p/drive_c", name: "Windows (.exe)", glob: "*.[eE][xX][eE] *.zip", many: true }, "t")
+    let all = call(3, DESKTOP, PLACE, "org.freedesktop.portal.FileChooser", "OpenFile", "ssa{sv}", body)
+    assert parse(all.view_range(0, 10))? is .None
+    assert parse(all.view_range(0, all.len() - 1))? is .None
+    let (m, size) = parse(all.view_of())? ?? { assert false; return }
+    assert size == all.len()
+    assert m.member == "OpenFile"
+    assert m.path == PLACE
+    let r = Reader { bytes: m.body.clone() }
+    skip(mut r, "ssa{sv}", 0)?
+    assert r.at == m.body.len()
+}
+
+test "the socket is found in the address of the session" {
+    assert socket("unix:path=/run/user/1000/bus,guid=12") == .Some("/run/user/1000/bus")
+    assert socket("tcp:host=x;unix:guid=1,path=/a%20b") == .Some("/a b")
+    assert socket("unix:abstract=/tmp/x") is .None
+}
+
+/// A setting as the desktop sends it: its group, its name and a number in `depth` values.
+fn setting(group: str, key: str, value: u32, nested: bool) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    put_text(mut b, group)
+    put_text(mut b, key)
+    if nested { put_signature(mut b, "v") }
+    put_signature(mut b, "u")
+    pad(mut b, 4)
+    b.push_u32_le(value)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+test "the dark colours of the desktop are read" {
+    assert changed(setting(APPEARANCE, "color-scheme", 1, false))? == .Some(true)
+    assert changed(setting(APPEARANCE, "color-scheme", 1, true))? == .Some(true)
+    assert changed(setting(APPEARANCE, "color-scheme", 0, false))? == .Some(false)
+    assert changed(setting(APPEARANCE, "color-scheme", 2, false))? == .Some(false)
+    assert changed(setting(APPEARANCE, "accent-color", 1, false))? is .None
+    let failed = false
+    let cut = setting(APPEARANCE, "color-scheme", 1, false)
+    try { let _ = changed(cut.slice(0, cut.len() - 2))? } catch { _ => failed = true }
+    assert failed
+}

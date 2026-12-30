@@ -299,7 +299,7 @@ as it was:
 { "replaces": "proton-ge", "releases": "https://api.github.com/repos/NEW-OWNER/proton-ge-custom/releases" }
 ```
 
-The ids are in [catalog.blood](proton-manager-blood/src/core/catalog.blood).
+The ids are in [catalog.blood](src/core/catalog.blood).
 
 ## Build
 
@@ -319,12 +319,11 @@ Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-cd proton-manager-blood
 blood build && ./proton_manager   # build and start
 blood test                        # run the tests
 ```
 
-To publish a release, set the version in `proton-manager-blood/package.blood`, write what is new in
+To publish a release, set the version in `package.blood`, write what is new in
 `packaging/release-notes.md`, and push a tag such as `v1.1.0`. The GitHub
 workflow then builds the `.deb`, `.rpm`, pacman package and AppImage for x86-64
 and ARM, and attaches them to the release.
@@ -351,7 +350,6 @@ translate the values.
 ## For developers
 
 ```
-proton-manager-blood/
   main.blood             starts the window or the command line
   package.blood          name, version and packages
   src/app.blood          window loop: gives jobs to workers and results to the state
@@ -384,7 +382,6 @@ Tests need no launcher, no account and no internet. They run against stand-in
 launchers and a local download server. Close Steam first.
 
 ```sh
-cd proton-manager-blood
 export PATH="$HOME/.blood/bin:$PATH"
 blood test
 blood check

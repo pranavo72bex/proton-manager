@@ -1,0 +1,133 @@
+namespace proton.ui
+
+/// A box over the page with a title, a button to close it and rows that scroll.
+fn panel(mut v: ui.View<proton.msg.Msg>, key: str, title: str, subtitle: str, close: str, rows: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(overlay_backdrop()) }) }) {
+        mut v => {
+            window_keys(mut v)
+            v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_bg(ui.Color.clear())) })
+            v.on_click(.CloseList)
+            v.decorative()
+            v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) {
+                mut v => v.col("box", ui.Box { w: .Fixed { pt: 420.0 }, h: .Hug, max_h: 520.0, style: v.style(ui.Style { overlay: true, blocks_input: true, clip_children: true, ..ui.Style.plain().with_bg(background()).with_border(1.0, separator()).with_radius(12.0) }) }) {
+                    mut v => {
+                        v.describe_dialog()
+                        v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 12.0)) }) {
+                            mut v => {
+                                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) {
+                                    mut v => {
+                                        v.text("title", title, strong_style(mut v, text_color()))
+                                        if !subtitle.is_empty() { v.text_box("subtitle", subtitle, .Fill, .Fixed { pt: 19.0 }, small_text_style(mut v, muted_color())) }
+                                    }
+                                }
+                                icon_button(mut v, "close", "close", close, .CloseList)
+                            }
+                        }
+                        line(mut v, "head-line")
+                        v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: 460.0 }) { mut v => rows(mut v) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A row of a list where one thing is chosen.
+fn choice_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, chosen: bool, move msg: proton.msg.Msg) needs { Paint } {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 39.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_hover_bg(hover_bg()).with_focus_for(v.scope_id().child(key)).with_pad_xy(16.0, 0.0)) }) {
+        mut v => {
+            v.on_click(msg)
+            v.describe_click_label(word)
+            v.describe_radio(chosen)
+            v.text_box("word", word, .Fill, .Fixed { pt: 21.0 }, plain_text_style(mut v, text_color()))
+            let dot = ui.Style.plain().with_radius(7.0).with_border(1.0, if chosen { bar_color() } else { muted_color() })
+            v.rect("dot", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: v.style(if chosen { dot.with_bg(bar_color()) } else { dot }) })
+        }
+    }
+    line(mut v, "$key-line")
+}
+
+fn download_row(s: proton.state.State, nth: u64, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let one = s.queue[nth].clone()
+    let running = nth == 0 && s.running
+    let status = if running { progress_words(s) } else { proton.i18n.t(s.lang, "waiting") }
+    v.row("job-$nth", ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+        mut v => {
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) {
+                mut v => {
+                    v.text_box("name", one.entry.name, .Fill, .Fixed { pt: 21.0 }, plain_text_style(mut v, text_color()))
+                    v.text_box("status", "${one.launcher.name} · $status", .Fill, .Fixed { pt: 15.0 }, tiny_text_style(mut v, muted_color()))
+                    if running { hairline(mut v, "progress", fraction(s), .Fill) }
+                }
+            }
+            pill(mut v, "cancel", proton.i18n.t(s.lang, "cancel"), .Plain, true, .CancelAt(nth))
+        }
+    }
+    line(mut v, "job-$nth-line")
+}
+
+/// The guide for the first start.
+fn welcome_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    v.text_box("welcome-text", proton.i18n.t(s.lang, "welcome_text"), .Fill, .Hug, v.style(ui.Style.plain().with_color(text_color()).with_font(body_text()).with_pad_xy(16.0, 12.0)))
+    let names: Vec<str> = []
+    for one in s.launchers { names.push(one.name.clone()) }
+    if names.is_empty() { welcome_row(mut v, "launchers", "", proton.i18n.t(s.lang, "no_steam"), { mut v => steam_button(s, mut v) }) } else { welcome_row(mut v, "launchers", proton.i18n.t(s.lang, "launchers"), std.text.join(names, ", "), { mut _v => () }) }
+    let wrong: u64 = 0
+    for one in s.system.checks { if !one.ok { wrong += 1 } }
+    welcome_row(mut v, "system", proton.i18n.t(s.lang, "system"), if wrong == 0 { proton.i18n.t(s.lang, "check_ok") } else { "${proton.i18n.t(s.lang, "check_fix")}: $wrong" }, { mut v =>
+        pill(mut v, "details", proton.i18n.t(s.lang, "details"), .Plain, true, .PickView(proton.state.view_index(.System)))
+    })
+    if proton.state.recommended(s) is .Some(tool) {
+        if tool.entry is .Some(entry) {
+            let have = !tool.path.is_empty()
+            welcome_row(mut v, "version", proton.i18n.t(s.lang, "recommended_version"), tool.name, { mut v =>
+                pill(mut v, "install", proton.i18n.t(s.lang, if have { "installed" } else { "install" }), .Main, !have && proton.state.queued(s, entry) is .None, .InstallNew { entry: entry.clone(), replace: "" })
+            })
+        }
+    }
+    welcome_row(mut v, "guide", "", proton.i18n.t(s.lang, "guide_hint"), { mut v => pill(mut v, "open", proton.i18n.t(s.lang, "guide"), .Plain, true, .Open(GUIDE)) })
+}
+
+/// A row with a title when there is one, and small words under it.
+fn welcome_row(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+        mut v => {
+            v.col("label", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) {
+                mut v => {
+                    if !title.is_empty() { v.text("title", title, plain_text_style(mut v, text_color())) }
+                    v.text_box("words", words, .Fill, .Hug, small_text_style(mut v, muted_color()))
+                }
+            }
+            body(mut v)
+        }
+    }
+    line(mut v, "$key-line")
+}
+
+fn draw_list(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let close = proton.i18n.t(s.lang, "close")
+    match s.list {
+        .None => ()
+        .Welcome => panel(mut v, "welcome", proton.i18n.t(s.lang, "welcome"), "", close, { mut v => welcome_rows(s, mut v) })
+        .Downloads => panel(mut v, "downloads", proton.i18n.t(s.lang, "downloads"), "", close, { mut v => for nth in 0..s.queue.len() { download_row(s, nth, mut v) } })
+        .Languages => panel(mut v, "languages", proton.i18n.t(s.lang, "settings_language"), "", close, { mut v =>
+            choice_row(mut v, "system", proton.i18n.t(s.lang, "language_system"), s.settings.language is .None, .Set(.Language(.None)))
+            for (code, name) in proton.i18n.LANGUAGES { choice_row(mut v, code, name, s.settings.language == .Some(code.clone()), .Set(.Language(.Some(code.clone())))) }
+        })
+    }
+}
+
+fn draw_picker(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let picker = s.picker.clone() ?? return
+    let current: Option<str> = if picker.for_default { s.default_tool.clone() } else if picker.game_index < s.games.len() { s.games[picker.game_index].runner.clone() } else { .None }
+    let name = if picker.for_default { proton.i18n.t(s.lang, "steam_default_setting") } else if picker.bulk { "${s.selected.len()} ${proton.i18n.t(s.lang, "selected")}" } else if picker.game_index < s.games.len() { s.games[picker.game_index].name.clone() } else { "" }
+    panel(mut v, "picker", proton.i18n.t(s.lang, "choose_proton"), name, proton.i18n.t(s.lang, "close"), { mut v =>
+        let none = true
+        for nth in 0..picker.options.len() {
+            let (word, tool) = picker.options[nth].clone()
+            if tool is .Some(_) { none = false }
+            choice_row(mut v, "pick-$nth", word, !picker.bulk && current == tool, .ChooseRunner { game_index: picker.game_index, version: tool.clone() })
+        }
+        if none { v.col("no-tools", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style.plain().with_pad_xy(0.0, 24.0)) }) { mut v => empty_state(mut v, "empty", proton.i18n.t(s.lang, "empty_installed"), { mut v => browse_button(s, mut v) }) } }
+    })
+}

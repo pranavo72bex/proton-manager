@@ -1,0 +1,122 @@
+namespace proton.core.vdf
+
+const LIBRARY: str = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/games/steam\"\n\t}\n}\n"
+
+const CONFIG: str = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"570\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton9-20\"\n\t\t\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\t}\n\t\t\t\t\t\"0\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"proton_9\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+
+/// The launch options of every game in a `localconfig.vdf` text.
+fn launch_options(text: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for pair in parse(text) {
+        if pair.key != "LaunchOptions" { continue }
+        let parts = pair.path.split("/")
+        if parts.len() < 2 { continue }
+        if parts[parts.len() - 2] != "apps" { continue }
+        let id = std.num.parse_u64(parts[parts.len() - 1].trim()) ?? continue
+        let known = false
+        for item in out.view_of() {
+            if item.0 == id { known = true }
+        }
+        if !known { out.push((id, pair.value.clone())) }
+    }
+    out
+}
+
+test "library paths come from libraryfolders.vdf" {
+    let paths = library_paths(LIBRARY)
+    assert paths.len() == 2
+    assert paths[0] == "/home/u/.steam"
+    assert paths[1] == "/games/steam"
+}
+
+test "compatibility mappings keep the app id and tool name" {
+    let maps = compat_tools(CONFIG)
+    assert maps.len() == 2
+    assert maps[0].app_id == 570
+    assert maps[0].name == "GE-Proton9-20"
+    assert maps[1].app_id == 0
+    assert maps[1].name == "proton_9"
+}
+
+test "values finds a key anywhere" {
+    let names = values(CONFIG, "name")
+    assert names.len() == 2
+    assert names[0] == "GE-Proton9-20"
+}
+
+test "escaped quotes stay one string" {
+    let text = "\"k\" \"a \\\"b\\\" c\"\n"
+    let pairs = parse(text)
+    assert pairs.len() == 1
+    assert pairs[0].value == "a \"b\" c"
+}
+
+test "escape and unescape round trip" (seed: u64, mut random: std.Tape) {
+    let chars = ["a", "b", "\\", "\"", " ", "\t", "_"]
+    let s = ""
+    let count = random.pick(20)
+    let i: u64 = 0
+    while i < count {
+        s.push(chars[random.pick(chars.len())])
+        i += 1
+    }
+    assert unescape(escape(s)) == s
+}
+
+test "a game's tool is set, changed and cleared, and missing blocks are made whole" {
+    let bare = "\"InstallConfigStore\"\n{\n\t\"Steam\"\n\t{\n\t}\n}\n"
+    let empty = "\"InstallConfigStore\"\n{\n\t\"Steam\"\n\t{\n\t\t\"CompatToolMapping\"\n\t\t{\n\t\t}\n\t}\n}\n"
+    let one = set_compat_tool(bare, 5, .Some("GE-1"))?
+    assert compat_tools(one).len() == 1
+    assert one.contains("\t\t\t\"5\"\n\t\t\t{\n\t\t\t\t\"name\"\t\t\"GE-1\"\n\t\t\t\t\"config\"\t\t\"\"\n\t\t\t\t\"priority\"\t\t\"250\"\n\t\t\t}\n")
+    let two = set_compat_tool(one, 5, .Some("GE-2"))?
+    assert two == one.replace("GE-1", "GE-2")
+    assert set_compat_tool(two, 5, .None)? == empty
+    let refused = try { set_compat_tool(bare, 5, .Some("a\"b"))?; false } catch { _ => true }
+    assert refused
+}
+
+test "a tool entry without a name gets one inside its braces" {
+    let text = "\"Steam\"\n{\n\t\"CompatToolMapping\"\n\t{\n\t\t\"5\"\n\t\t{\n\t\t}\n\t}\n}"
+    assert set_compat_tool(text, 5, .Some("GE"))?.contains("\t\t{\n\t\t\t\"name\"\t\t\"GE\"\n\t\t}")
+}
+
+test "launch options are set, changed and cleared, and missing blocks are made whole" {
+    let bare = "\"UserLocalConfigStore\"\n{\n}\n"
+    assert set_launch_options(bare, 7, .None)? == bare
+    let one = set_launch_options(bare, 7, .Some("A=\"b\" %command%"))?
+    assert one == "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"7\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"A=\\\"b\\\" %command%\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+    assert launch_options(one)[0].1 == "A=\"b\" %command%"
+    let cleared = set_launch_options(one, 7, .Some(" "))?
+    assert launch_options(cleared).is_empty()
+    let again = set_launch_options(cleared, 7, .Some("x"))?
+    assert again.contains("{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"x\"\n")
+}
+
+test "a new value leaves every other byte of a random file as it was" (seed: u64, mut random: std.Tape) {
+    for _ in 0..proton.core.random.TRIES {
+        let words = ["a", " ", "\"", "\\", "{", "}", "é", "%command%", "="]
+        let head = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n"
+        for id in 1..random.pick(4) + 1 {
+            head.push("\t\t\t\t\t\"$id\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"${escape(proton.core.random.text(mut random, words, 6))}\"\n\t\t\t\t\t}\n")
+        }
+        head.push("\t\t\t\t\t\"77\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"")
+        let tail = "\"\n\t\t\t\t\t\t\"Other\"\t\t\"${escape(proton.core.random.text(mut random, words, 6))}\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+        let old = "x${proton.core.random.text(mut random, words, 8)}"
+        let new = "y${proton.core.random.text(mut random, words, 8)}".trim().clone()
+        let changed = set_launch_options("$head${escape(old)}$tail", 77, .Some(new.clone()))?
+        assert changed == "$head${escape(new)}$tail"
+    }
+}
+
+test "a damaged file is read without a trap" (seed: u64, mut random: std.Tape) {
+    for _ in 0..proton.core.random.TRIES {
+        let text = proton.core.random.damaged_text(mut random, CONFIG)
+        let _ = compat_tools(text)
+        let _ = library_paths(proton.core.random.damaged_text(mut random, LIBRARY))
+        let _ = try set_compat_tool(text, 570, .Some("GE"))
+        let _ = try set_launch_options(text, 570, .Some("x"))
+    }
+    assert !compat_tools(CONFIG).is_empty()
+    assert !library_paths(LIBRARY).is_empty()
+}

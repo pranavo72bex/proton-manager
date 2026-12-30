@@ -1,0 +1,334 @@
+namespace proton.core.yaml
+
+/// The YAML that launchers write, as JSON values. Layouts it does not know are refused:
+/// anchors, tags and flow lists or maps that are not JSON.
+pub fn parse(text: str) -> std.json.Value fails { proton.core.archive.Failure } {
+    let r = Reader { lines: [], at: 0 }
+    for line in text.lines() {
+        if line == "---" && r.lines.is_empty() { continue }
+        r.lines.push(line.clone())
+    }
+    let value = node(mut r, 0)?
+    if !skip_blank(mut r) { return value }
+    fail unknown(r)
+}
+
+/// The value of a key, or null.
+pub fn field(value: std.json.Value, key: str) -> std.json.Value {
+    try { value.get(key)? } catch { _ => std.json.Value.Null }
+}
+
+/// The object with a key set, or removed with null. Anything but an object starts empty.
+pub fn put(value: std.json.Value, key: str, new: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let placed = new.is_null()
+    if value is .Object { keys, values } {
+        let i: u64 = 0
+        while i < keys.len() {
+            if keys[i] != key { out.push(keys[i].clone(), values[i].clone()) }
+            else if !placed {
+                out.push(key, new)
+                placed = true
+            }
+            i += 1
+        }
+    }
+    if !placed { out.push(key, new) }
+    out.finish()
+}
+
+/// Equal without regard to the order of keys.
+pub fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a is .Object { keys, values } {
+        if !b.is_object() || keys.len() != b.len() { return false }
+        let i: u64 = 0
+        while i < keys.len() {
+            if b.get_view(keys[i]) is .Some(other) {
+                if !same(values[i], other) { return false }
+            } else { return false }
+            i += 1
+        }
+        return true
+    }
+    a.encode() == b.encode()
+}
+
+/// The text a setting shows as.
+pub fn scalar(value: std.json.Value) -> str {
+    if value.is_null() { return "" }
+    value.as_str() ?? value.encode()
+}
+
+struct Reader {
+    lines: Vec<str>
+    at: u64
+}
+
+fn unknown(r: Reader) -> proton.core.archive.Failure {
+    proton.core.archive.Failure { why: "line ${r.at + 1} has an unknown layout" }
+}
+
+fn indent(line: str) -> u64 {
+    let n: u64 = 0
+    while n < line.len() && line.byte(n) == 32 { n += 1 }
+    n
+}
+
+fn is_blank(line: str) -> bool {
+    let text = line.trim()
+    text.is_empty() || text.starts_with("#")
+}
+
+/// True when a line is left.
+fn skip_blank(mut r: Reader) -> bool {
+    while r.at < r.lines.len() && is_blank(r.lines[r.at]) { r.at += 1 }
+    r.at < r.lines.len()
+}
+
+fn is_item(text: str) -> bool { text == "-" || text.starts_with("- ") }
+
+/// The place after the quoted text that `text` starts with.
+fn quoted_end(text: str) -> Option<u64> {
+    let mark = text.byte(0)
+    let i: u64 = 1
+    while i < text.len() {
+        if text.byte(i) == 92 && mark == 34 { i += 2; continue }
+        if text.byte(i) == mark {
+            if mark == 34 || i + 1 >= text.len() || text.byte(i + 1) != 39 { return .Some(i + 1) }
+            i += 1
+        }
+        i += 1
+    }
+    .None
+}
+
+fn is_quoted(text: str) -> bool { text.starts_with("'") || text.starts_with("\"") }
+
+fn no_comment(text: str) -> str {
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) == 35 && (i == 0 || text.byte(i - 1) == 32 || text.byte(i - 1) == 9) { return text[..i].trim().clone() }
+        i += 1
+    }
+    text.trim().clone()
+}
+
+/// The key of a map line and what follows the colon.
+fn key_of(text: str) -> Option<(str, str)> {
+    if is_quoted(text) {
+        let end = quoted_end(text)?
+        let rest = text[end..].clone()
+        if rest != ":" && !rest.starts_with(": ") { return .None }
+        let key = unquote(text[..end])?
+        return .Some((key, rest[1..].trim().clone()))
+    }
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) == 35 && i > 0 && text.byte(i - 1) == 32 { return .None }
+        if text.byte(i) == 58 && (i + 1 == text.len() || text.byte(i + 1) == 32) {
+            return .Some((text[..i].trim().clone(), text[i + 1..].trim().clone()))
+        }
+        i += 1
+    }
+    .None
+}
+
+fn node(mut r: Reader, least: u64) -> std.json.Value fails { proton.core.archive.Failure } {
+    if !skip_blank(mut r) { return .Null }
+    let line = r.lines[r.at].clone()
+    let depth = indent(line)
+    if depth < least { return .Null }
+    // Each level is further to the right, so this also limits how deep the calls go.
+    if depth > 200 { fail unknown(r) }
+    let text = line.trim().clone()
+    if is_item(text) { return list(mut r, depth)? }
+    if !text.starts_with("{") && !text.starts_with("[") && key_of(text) is .Some(_) { return map(mut r, depth)? }
+    if least == 0 && !text.starts_with("{") { fail unknown(r) }
+    value_of(mut r, text, least - (if least > 0 { 1 } else { 0 }))?
+}
+
+fn list(mut r: Reader, depth: u64) -> std.json.Value fails { proton.core.archive.Failure } {
+    let items = std.buf.new<std.json.Value>()
+    while skip_blank(mut r) {
+        let line = r.lines[r.at].clone()
+        if indent(line) < depth || (indent(line) == depth && !is_item(line.trim())) { break }
+        if indent(line) > depth { fail unknown(r) }
+        // The item is read as if the dash were part of its indentation.
+        r.lines[r.at] = "${std.text.repeat(" ", depth + 1)}${line[depth + 1..]}"
+        items.push(node(mut r, depth + 1)?)
+    }
+    .List { items: items }
+}
+
+fn map(mut r: Reader, depth: u64) -> std.json.Value fails { proton.core.archive.Failure } {
+    let out = std.json.object()
+    let seen: Vec<str> = []
+    while skip_blank(mut r) {
+        let line = r.lines[r.at].clone()
+        if indent(line) < depth { break }
+        if indent(line) > depth || is_item(line.trim()) { fail unknown(r) }
+        let pair = key_of(line.trim()) ?? fail unknown(r)
+        if seen.contains(pair.0.clone()) || pair.0.is_empty() || is_special(pair.0) { fail unknown(r) }
+        seen.push(pair.0.clone())
+        let value: std.json.Value = .Null
+        if no_comment(pair.1).is_empty() {
+            r.at += 1
+            if skip_blank(mut r) {
+                let next = r.lines[r.at].clone()
+                // A list may stand at the depth of its key.
+                value = if indent(next) == depth && is_item(next.trim()) { list(mut r, depth)? } else { node(mut r, depth + 1)? }
+            }
+        } else { value = value_of(mut r, pair.1, depth)? }
+        out.push(pair.0, value)
+    }
+    out.finish()
+}
+
+/// Anchors, tags and the like.
+fn is_special(text: str) -> bool {
+    for mark in ["&", "*", "!", "%", "@", "`", "? "] {
+        if text.starts_with(mark) { return true }
+    }
+    false
+}
+
+/// A value that starts on this line and goes on in the lines that are deeper than `depth`.
+fn value_of(mut r: Reader, start: str, depth: u64) -> std.json.Value fails { proton.core.archive.Failure } {
+    if start.starts_with("|") || start.starts_with(">") { return block(mut r, start, depth)? }
+    if start.starts_with("{") || start.starts_with("[") {
+        let value = try { std.json.Value.parse(start)? } catch { _ => fail unknown(r) }
+        r.at += 1
+        return value
+    }
+    if is_quoted(start) {
+        let text = start.clone()
+        while quoted_end(text) is .None {
+            r.at += 1
+            if r.at >= r.lines.len() { fail unknown(r) }
+            fold(mut text, r.lines[r.at].trim())
+        }
+        let end = quoted_end(text) ?? 0
+        if !no_comment(text[end..]).is_empty() { fail unknown(r) }
+        let value = unquote(text[..end]) ?? fail unknown(r)
+        r.at += 1
+        return .Str { value: value }
+    }
+    if is_special(start) { fail unknown(r) }
+    let text = no_comment(start)
+    r.at += 1
+    let folded = false
+    while r.at < r.lines.len() {
+        let line = r.lines[r.at].clone()
+        if line.trim().starts_with("#") || (!line.trim().is_empty() && indent(line) <= depth) { break }
+        if line.trim().is_empty() {
+            // Blank lines after the value do not belong to it.
+            let next = r.at
+            while next < r.lines.len() && r.lines[next].trim().is_empty() { next += 1 }
+            if next >= r.lines.len() || indent(r.lines[next]) <= depth { break }
+        }
+        if key_of(line.trim()) is .Some(_) { fail unknown(r) }
+        fold(mut text, no_comment(line))
+        folded = true
+        r.at += 1
+    }
+    if folded { .Str { value: text } } else { plain(text) }
+}
+
+/// Joins a line to the text before it: with a space, or with a line break for a blank line.
+fn fold(mut text: str, line: str) {
+    let slashes: u64 = 0
+    while slashes < text.len() && text.byte(text.len() - 1 - slashes) == 92 { slashes += 1 }
+    if text.starts_with("\"") && slashes % 2 == 1 { text = text[..text.len() - 1].clone() }
+    else if line.is_empty() { text.push("\n") }
+    else if !text.ends_with("\n") { text.push(" ") }
+    text.push(line)
+}
+
+fn block(mut r: Reader, start: str, depth: u64) -> std.json.Value fails { proton.core.archive.Failure } {
+    let head = no_comment(start)
+    let inner: u64 = 0
+    for c in head[1..].chars() {
+        if c >= 49 && c <= 57 { inner = depth + (c - 48).to_u64() }
+        else if c != 43 && c != 45 { fail unknown(r) }
+    }
+    r.at += 1
+    let lines: Vec<str> = []
+    while r.at < r.lines.len() {
+        let line = r.lines[r.at].clone()
+        if !line.trim().is_empty() {
+            if inner == 0 { inner = indent(line) }
+            if indent(line) < inner || indent(line) <= depth { break }
+        }
+        lines.push(if line.len() > inner { line[inner..].clone() } else { "" })
+        r.at += 1
+    }
+    let ends: u64 = 0
+    while !lines.is_empty() && lines[lines.len() - 1].is_empty() {
+        let _ = lines.pop() ?? ""
+        ends += 1
+    }
+    let text = ""
+    if start.starts_with("|") { text = std.text.join(lines, "\n") }
+    else {
+        for line in lines.view_of() {
+            if text.is_empty() { text = line.clone() } else { fold(mut text, line) }
+        }
+    }
+    if head.contains("+") { text.push(std.text.repeat("\n", ends)) }
+    if !head.contains("-") && !lines.is_empty() { text.push("\n") }
+    .Str { value: text }
+}
+
+fn plain(text: str) -> std.json.Value {
+    if text.is_empty() || (text == "~" || text == "null" || text == "Null" || text == "NULL") { return .Null }
+    if (text == "true" || text == "True" || text == "TRUE") { return .Bool { value: true } }
+    if (text == "false" || text == "False" || text == "FALSE") { return .Bool { value: false } }
+    let value = try { std.json.Value.parse(text)? } catch { _ => return .Str { value: text.clone() } }
+    if value.is_number() { value } else { .Str { value: text.clone() } }
+}
+
+/// The text between quotes; nothing for an escape it does not know.
+fn unquote(text: str) -> Option<str> {
+    let inner = text[1..text.len() - 1].clone()
+    if text.starts_with("'") { return .Some(inner.replace("''", "'")) }
+    let out = ""
+    let i: u64 = 0
+    while i < inner.len() {
+        let start = i
+        while i < inner.len() && inner.byte(i) != 92 { i += 1 }
+        out.push(inner[start..i])
+        if i >= inner.len() { break }
+        let c = inner.byte(i + 1)
+        i += 2
+        let digits: u64 = if c == 120 { 2 } else if c == 117 { 4 } else if c == 85 { 8 } else { 0 }
+        if digits > 0 {
+            if i + digits > inner.len() { return .None }
+            let code: u32 = 0
+            for at in 0..digits {
+                let b = inner.byte(i + at)
+                let digit = if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { return .None }
+                code = code * 16 + digit.to_u32()
+            }
+            out.push(std.text.from_scalar(code))
+            i += digits
+            continue
+        }
+        let plain: u32 = match c {
+            32 | 34 | 47 | 92 => c.to_u32()
+            110 => 10
+            116 => 9
+            114 => 13
+            48 => 0
+            97 => 7
+            98 => 8
+            101 => 27
+            102 => 12
+            118 => 11
+            78 => 133
+            95 => 160
+            _ => return .None
+        }
+        out.push(std.text.from_scalar(plain))
+    }
+    .Some(out)
+}

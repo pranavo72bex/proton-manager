@@ -1,0 +1,166 @@
+namespace proton.core.tinkergame
+
+/// TinkerGame and SteamTinkerLaunch, its older form, have no release archive, only their source.
+/// `paths` names the data folder, and `own_data` puts that next to the script.
+struct Script { id: str, title: str, internal: str, paths: str, own_data: str }
+
+fn script(id: str) -> Option<Script> {
+    match id {
+        "tinkergame" => .Some(Script { id: "tinkergame", title: "TinkerGame", internal: "Proton-tg", paths: "lib/core/paths.sh", own_data: "SYSTEMSTLCFGDIR=\"$$TG_LIBDIR/..\"" })
+        "steamtinkerlaunch" => .Some(Script { id: "steamtinkerlaunch", title: "SteamTinkerLaunch", internal: "Proton-stl", paths: "steamtinkerlaunch", own_data: "SYSTEMSTLCFGDIR=\"$(dirname \"$(realpath \"$0\")\")\"" })
+        _ => .None
+    }
+}
+
+/// Both look for their data in the system folder unless this line names another.
+const SYSTEM_DATA: str = "SYSTEMSTLCFGDIR=\"$$PREFIX/share/$${PROGNAME,,}\""
+
+/// SteamOS replaces the system programs that these need with every update.
+pub fn on_steamos() -> bool needs { std.sys.Fs } {
+    for line in (std.sys.Fs.read_text("/etc/os-release") ?? "").lines() {
+        if line.replace("\"", "") == "ID=steamos" { return true }
+    }
+    false
+}
+
+fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
+    let stat = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    stat.kind == kind
+}
+
+/// Does the work of the install scripts. Does nothing for a tool that comes ready to use.
+pub fn prepare(provider: str, folder: str) needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let found = script(provider) ?? return
+    let program = proton.core.paths.join(folder, found.id)
+    let paths = proton.core.paths.join(folder, found.paths)
+    let whole = is_kind(program, .File) && is_kind(paths, .File)
+    for dir in ["collections", "eval", "guicfgs", "lang", "misc"] {
+        if !is_kind(proton.core.paths.join(folder, dir), .Dir) { whole = false }
+    }
+    let text = if whole { std.sys.Fs.read_text(paths) ?? "" } else { "" }
+    if text.split(SYSTEM_DATA).len() != 2 {
+        fail proton.core.archive.Failure { why: "this ${found.title} release has an unknown layout" }
+    }
+    std.sys.Fs.write(paths, std.bytes.of_str(text.replace(SYSTEM_DATA, found.own_data)))?
+    let tool = "\"compatibilitytools\"\n{\n  \"compat_tools\"\n  {\n    \"${found.internal}\"\n    {\n      \"install_path\" \".\"\n      \"display_name\" \"${found.title}\"\n      \"from_oslist\" \"windows\"\n      \"to_oslist\" \"linux\"\n    }\n  }\n}\n"
+    std.sys.Fs.write(proton.core.paths.join(folder, "compatibilitytool.vdf"), std.bytes.of_str(tool))?
+    let manifest = "\"manifest\"\n{\n  \"commandline\" \"/${found.id} run\"\n  \"commandline_waitforexitandrun\" \"/${found.id} waitforexitandrun\"\n}\n"
+    std.sys.Fs.write(proton.core.paths.join(folder, "toolmanifest.vdf"), std.bytes.of_str(manifest))?
+    let fresh = "$program.new"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(fresh), .CreateNew, 493)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.sys.Fs.read(program)?)?
+    std.sys.Fs.rename(fresh, program)?
+}
+
+/// The settings folders of SteamTinkerLaunch and TinkerGame under one config folder, when there is something to copy.
+pub fn old_settings_in(config: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let old = proton.core.paths.join(config, "steamtinkerlaunch")
+    let new = proton.core.paths.join(config, "tinkergame")
+    if is_kind(proton.core.paths.join(old, "global.conf"), .File) {
+        .Some((old, new))
+    } else {
+        .None
+    }
+}
+
+/// Copies the settings of SteamTinkerLaunch over those of TinkerGame. The old folder stays as
+/// it is, and TinkerGame's earlier settings are kept beside the new ones; returns that folder.
+pub fn copy_settings(old: str, new: str) -> Option<str> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let parent = proton.core.paths.parent(new)
+    if parent.is_empty() { fail proton.core.archive.Failure { why: "no settings folder" } }
+    // Symlink check
+    if is_kind(new, .Symlink) || is_kind(old, .Symlink) {
+        fail proton.core.archive.Failure { why: "a settings folder is a link" }
+    }
+    let staging = proton.core.paths.join(parent, ".tinkergame-staging")
+    let _ = try { std.sys.Fs.remove_tree(staging)? } catch { std.sys.IoError { .. } => {} }
+    try { std.sys.Fs.make_dir_all(staging)? } catch { e => fail proton.core.archive.io_failure(e) }
+    let made = proton.core.paths.join(staging, "new")
+    try { std.sys.Fs.make_dir_all(made)? } catch { e => fail proton.core.archive.io_failure(e) }
+    let had = is_kind(new, .Dir)
+    if had {
+        try { copy(new, made, .None)? } catch { e => fail e }
+    }
+    try { copy(old, made, .Some((old.clone(), new.clone())))? } catch { e => fail e }
+    // Find backup name
+    let backup: Option<str> = .None
+    if had {
+        let n: u64 = 1
+        while n < 1000 {
+            let candidate = proton.core.paths.join(parent, "tinkergame.backup-$n")
+            if !is_kind(candidate, .Dir) && !is_kind(candidate, .File) && !is_kind(candidate, .Symlink) {
+                backup = .Some(candidate)
+                break
+            }
+            n += 1
+        }
+    }
+    // Rename new to backup
+    if backup.clone() is .Some(b) {
+        try { std.sys.Fs.rename(new, b)? } catch { e => fail proton.core.archive.io_failure(e) }
+    }
+    // Rename made to new
+        let rename_result = try { std.sys.Fs.rename(made, new)?; true } catch { std.sys.IoError { ..} => false }
+    if !rename_result {
+        if backup.clone() is .Some(b) {
+            let _ = try { std.sys.Fs.rename(b, new)? } catch { std.sys.IoError { ..} => {} }
+        }
+        fail proton.core.archive.Failure { why: "rename failed" }
+    }
+    backup
+}
+
+/// Copy files from `from` to `to`. If `moved` is Some, transform names and content.
+fn copy(from: str, to: str, moved: Option<(str, str)>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    try { std.sys.Fs.make_dir_all(to)? } catch { e => fail proton.core.archive.io_failure(e) }
+    let entries = try { std.sys.Fs.list(from)? } catch { e => fail proton.core.archive.io_failure(e) }
+    for entry in entries {
+        let path = proton.core.paths.join(from, entry.name)
+        let name = entry.name.clone()
+        if moved.is_some() {
+            name = name.replace("SteamTinkerLaunch", "TinkerGame")
+        }
+        // Skip logs when copying from old
+        let skip_logs = false
+        if moved is .Some(mv) {
+            if from == mv.0 && entry.name == "logs" { skip_logs = true }
+        }
+        if skip_logs { continue }
+        let target = proton.core.paths.join(to, name)
+        if entry.kind == .Dir {
+            copy(path, target, moved)?
+            continue
+        }
+        if entry.kind != .File && entry.kind != .Symlink {
+            continue
+        }
+        // Remove target if exists
+        let _ = try { std.sys.Fs.remove(target)? } catch { std.sys.IoError { .. } => {} }
+        if entry.kind == .Symlink {
+            // Can't create symlinks in Blood, skip
+            continue
+        }
+        try { std.sys.Fs.copy_file_with(path, target, std.sys.CopyOptions { overwrite: std.sys.CopyOverwrite.Replace })? } catch { e => fail proton.core.archive.io_failure(e) }
+        // If moved and .conf file, transform content
+        if moved is .Some(old_new) && path.ends_with(".conf") {
+            let text = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
+            if !text.is_empty() {
+                let fixed = ""
+                let is_global = name == "global.conf"
+                for line in text.lines() {
+                    if is_global && line.starts_with("GLOBAL") {
+                        continue
+                    }
+                    let replaced = line.replace(old_new.0, old_new.1)
+                    fixed = "$fixed$replaced\n"
+                }
+                // Remove trailing newline if original didn't have one
+                // (simplified: always write with newline)
+                if fixed != text {
+                                        try { std.sys.Fs.write(target, std.bytes.of_str(fixed))? } catch { e => fail proton.core.archive.io_failure(e) } 
+                }
+            }
+        }
+    }
+}

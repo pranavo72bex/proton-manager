@@ -1,0 +1,499 @@
+namespace proton.ui
+
+const GUIDE: str = "https://github.com/pranavo72bex/proton-manager#install-choose-play"
+const RELEASES: str = "https://github.com/pranavo72bex/proton-manager/releases/latest"
+
+@derive(Copy, Eq)
+enum Mark {
+    /// The page that is open.
+    Page
+    /// The launcher in use, while its pages are elsewhere in the list.
+    Quiet
+    Off
+}
+
+struct SideRow {
+    key: str
+    mark: Mark = .Off
+    image: str
+    label: str
+    tip: str = ""
+    tag: str = ""
+    accent: bool = false
+    updates: u64 = 0
+    /// The folder that the cross takes from the list.
+    drop: str = ""
+    msg: proton.msg.Msg
+}
+
+fn sidebar_width(collapsed: bool) -> f32 { if collapsed { 49.0 } else { 208.0 } }
+
+/// Whether the tables have no room for all their columns.
+fn is_compact(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) -> bool { v.width() - sidebar_width(s.settings.sidebar_collapsed) < 800.0 }
+
+fn tiny_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style.plain().with_color(color).with_font(font(11.0, SANS)))
+}
+
+fn icon_button(mut v: ui.View<proton.msg.Msg>, key: str, name: str, word: str, move msg: proton.msg.Msg, ready: bool = true, chosen: bool = false, pad: f32 = 4.0) needs { Paint } {
+    let style = ui.Style.plain().with_radius(6.0).with_pad_all(pad + 1.0).with_hover_bg(hover_bg()).with_focus_for(v.scope_id().child(key))
+    if chosen { style = style.with_bg(chosen_bg()) }
+    if !ready { style = style.with_opacity(faded()) }
+    let side = 18.0 + pad * 2.0
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: v.style(style) }) {
+        mut v => {
+            if ready { v.on_click(msg) }
+            v.describe_click_label(word)
+            icon(mut v, "icon", name, 16.0, if chosen { accent_text() } else { muted_color() })
+        }
+    }
+    tip(mut v, word)
+}
+
+/// An icon, or the letters of a source that has none.
+fn picture(mut v: ui.View<proton.msg.Msg>, key: str, image: str, color: ui.Color) {
+    if std.text.char_count(image) > 2 { icon(mut v, key, image, 16.0, color); return }
+    v.text_box(key, image, .Fixed { pt: 16.0 }, .Hug, v.style(ui.Style.plain().with_color(color).with_font(font(10.0, SEMIBOLD, ui.TextAlign.Center))))
+}
+
+fn source_image(id: str) -> str {
+    match id {
+        "valve" => "kind-apps"
+        "proton-ge" => "GE"
+        "proton-cachyos" => "CO"
+        "dw-proton" => "DW"
+        "proton-cachyos-wineland" => "WL"
+        "proton-em" => "EM"
+        "proton-tkg" => "TK"
+        "luxtorpeda" => "LX"
+        "tinkergame" => "TG"
+        "steamtinkerlaunch" => "ST"
+        "proton-ge-rtsp" => "RT"
+        "rosemary" => "RO"
+        "we-proton" => "WE"
+        "proton-anime" => "AN"
+        "proton-hevc" => "HE"
+        "boxtron" => "BX"
+        "roberta" => "RB"
+        "wine-vanilla" => "WV"
+        "wine-staging" => "WS"
+        "wine-proton" => "WP"
+        "wine-staging-tkg" => "WT"
+        "dxvk-doitsujin" => "DX"
+        "dxvk-sarek" => "DS"
+        "dxvk-gplasync-ph42on" => "DG"
+        "dxvk-nightly" => "DN"
+        "vkd3d-proton" => "VK"
+        "vkd3d-lutris" => "VL"
+        "vkd3d-proton-nightly" => "VN"
+        _ => "kind-archives"
+    }
+}
+
+fn launcher_icon(kind: proton.core.models.LauncherKind) -> str {
+    match kind {
+        .Steam => "launcher-steam"
+        .Lutris => "launcher-lutris"
+        .Heroic => "launcher-heroic"
+        .Epic => "launcher-epic"
+        .EpicLinux => "launcher-epic"
+        .Bottles => "launcher-bottles"
+        .WineZgui => "launcher-winezgui"
+        .Faugus => "launcher-faugus"
+        .ProtonAutogen => "launcher-protonautogen"
+        .Custom => "kind-archives"
+    }
+}
+
+/// A thin bar that shows how far a download is.
+fn hairline(mut v: ui.View<proton.msg.Msg>, key: str, part: f32, w: ui.Sizing) needs { Paint } {
+    let cols: [ui.GridTrack; 2] = if part <= 0.0 { [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }] } else if part >= 1.0 { [.Fr { n: 1.0 }, .Fixed { pt: 0.0 }] } else { [.Fr { n: part }, .Fr { n: 1.0 - part }] }
+    v.grid(key, ui.Box { w: w, h: .Fixed { pt: 4.0 }, style: v.style(ui.Style { clip_children: true, ..ui.Style.plain().with_radius(2.0).with_bg(separator()) }) }, cols) {
+        mut v => {
+            v.describe_range(part, 0.0, 1.0)
+            v.rect("done", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: v.style(ui.Style.plain().with_radius(2.0).with_bg(bar_color())) })
+            v.spacer("rest", .Fill, .Fixed { pt: 4.0 })
+        }
+    }
+}
+
+/// How much of the running download is there, from 0 to 1.
+fn fraction(s: proton.state.State) -> f32 {
+    if s.progress.total == 0 { return 0.0 }
+    let part = s.progress.received.to_f32() / s.progress.total.to_f32()
+    if part > 1.0 { 1.0 } else { part }
+}
+
+fn percent(s: proton.state.State) -> str { share(s.progress.received, s.progress.total) }
+
+fn share(done: u64, total: u64) -> str {
+    if total == 0 { return "0%" }
+    let part = (done * 100 + total / 2) / total
+    "${if part > 100 { 100u64 } else { part }}%"
+}
+
+fn progress_words(s: proton.state.State) -> str {
+    let rate = proton.state.rate_text(s)
+    if rate.is_empty() { percent(s) } else { "${percent(s)} · $rate" }
+}
+
+fn draw_title(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let word = match s.view {
+        .All => proton.i18n.t(s.lang, "all_launchers")
+        .Games => proton.i18n.t(s.lang, games_word(s))
+        .System => proton.i18n.t(s.lang, "system")
+        .Settings => proton.i18n.t(s.lang, "sidebar_settings")
+        .Tools => match s.place {
+            .Overview => if proton.state.target(s) is .Some(l) { l.name.clone() } else { "Proton Manager" }
+            .Installed => proton.i18n.t(s.lang, "sidebar_installed")
+            .From(id) => proton.state.source_name(s, id)
+        }
+    }
+    v.row("titlebar", ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center, style: v.style(ui.Style.plain().with_bg(sidebar_color())) }) {
+        mut v => {
+            v.text_box("title", word, .Fill, .Hug, v.style(ui.Style.plain().with_color(text_color()).with_font(font(13.0, SEMIBOLD, ui.TextAlign.Center))))
+            v.describe_heading()
+        }
+    }
+    line(mut v, "titlebar-line")
+}
+
+fn games_word(s: proton.state.State) -> str { if proton.state.is_steam(s) { "sidebar_games" } else { "sidebar_library" } }
+
+fn search_id() -> ui.Id { ui.key("window").child("layout").child("toolbar").child("search-box").child("search") }
+
+fn search_field(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let word = proton.i18n.t(s.lang, if s.view == .Games { "search_games" } else { "search" })
+    let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_pressed_border(accent_color()).with_focus_for(search_id()).with_radius(8.0).with_pad_xy(11.0, 0.0))
+    v.row("search-box", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, min_w: 120.0, max_w: 280.0, gap: 6.0, align: .Center, style: style }) {
+        mut v => {
+            icon(mut v, "search-icon", "search", 16.0, muted_color())
+            v.field("search", word, s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 0.0), ..ui.Style.plain().with_bg(ui.Color.clear()).with_color(if s.query.is_empty() { muted_color() } else { text_color() }).with_font(font(14.0, SANS)) }) }, { move q => proton.msg.Msg.Query(q) })
+            if !s.query.is_empty() { icon_button(mut v, "clear-query", "close", proton.i18n.t(s.lang, "clear_search"), .Query(""), true, false, 1.0) }
+        }
+    }
+    tip(mut v, "$word (${proton.i18n.t(s.lang, "ctrl_key")}+F)")
+}
+
+fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    v.row("toolbar", ui.Box { w: .Fill, h: .Fixed { pt: 51.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween, style: v.style(ui.Style.plain().with_bg(sidebar_color()).with_pad(ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 1.0, specified: true })) }) {
+        mut v => {
+            search_field(s, mut v)
+            v.row("toolbar-right", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) {
+                mut v => {
+                    let games = proton.i18n.t(s.lang, "sidebar_library")
+                    let tools = proton.i18n.t(s.lang, "compat_tools")
+                    if s.view == .All {
+                        pill(mut v, "shelf-games", games, tab_look(s.shelf_filter == .Some(proton.state.View.Games)), true, .FilterShelf(.Games))
+                        pill(mut v, "shelf-tools", tools, tab_look(s.shelf_filter == .Some(proton.state.View.Tools)), true, .FilterShelf(.Tools))
+                    } else if proton.state.has_library(s) && s.selected.is_empty() {
+                        pill(mut v, "view-games", games, tab_look(s.view == .Games), true, .PickView(proton.state.view_index(.Games)))
+                        pill(mut v, "view-tools", tools, tab_look(s.view == .Tools), true, .PickView(proton.state.view_index(.Tools)))
+                    }
+                    if s.view == .Games && !s.selected.is_empty() {
+                        if proton.state.target(s) is .Some(launcher) {
+                            pill(mut v, "bulk-change", "${change_label(s, launcher)} (${s.selected.len()})", .Plain, true, .ChangeSelected, 34.0)
+                            if s.settings.advanced && editable(launcher) { pill(mut v, "bulk-options", proton.i18n.t(s.lang, "launch_options"), .Plain, true, .OpenBulkEditor, 34.0) }
+                        }
+                    }
+                    if s.view == .Tools {
+                        if s.settings.advanced { pill(mut v, "previews", proton.i18n.t(s.lang, "preview"), tab_look(s.settings.show_previews), true, .Set(.Previews(!s.settings.show_previews)), 34.0) }
+                        icon_button(mut v, "install-file", "kind-archives", "${with_keys(s, "install_file", "O")}\n${proton.i18n.t(s.lang, "paste_file")}", .ChooseFile, !s.tidying, false, 8.0)
+                        if !s.updates.is_empty() { pill(mut v, "update-all", proton.i18n.t(s.lang, "update_all"), .Main, true, .UpdateAll, 34.0) }
+                    }
+                    icon_button(mut v, "refresh", "refresh", with_keys(s, "refresh", "R"), .Refresh, s.loading == 0, false, 8.0)
+                }
+            }
+        }
+    }
+    line(mut v, "toolbar-line")
+}
+
+fn with_keys(s: proton.state.State, word: str, key: str) -> str { "${proton.i18n.t(s.lang, word)} (${proton.i18n.t(s.lang, "ctrl_key")}+$key)" }
+
+fn section(mut v: ui.View<proton.msg.Msg>, key: str, word: str, about: str = "") needs { Paint } {
+    let style = v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0, bottom: 4.0 } })
+    v.stack(key, ui.Box { w: .Fill, h: .Hug, style: style }) {
+        mut v => {
+            v.text("word", word, v.style(ui.Style.plain().with_color(muted_color()).with_font(font(11.0, SEMIBOLD))))
+            v.describe_heading()
+        }
+    }
+    if !about.is_empty() { tip(mut v, about) }
+}
+
+fn side_line(mut v: ui.View<proton.msg.Msg>, key: str) needs { Paint } {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style.plain().with_pad_xy(8.0, 6.0)) }) { mut v => line(mut v, "line") }
+}
+
+fn side_row(s: proton.state.State, one: SideRow, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let collapsed = s.settings.sidebar_collapsed
+    let style = ui.Style.plain().with_radius(6.0).with_border(1.0, ui.Color.clear()).with_focus_for(v.scope_id().child(one.key))
+    style = match one.mark {
+        .Page => style.with_bg(chosen_bg())
+        .Quiet => style.with_border(1.0, separator()).with_hover_bg(hover_bg())
+        .Off => style.with_hover_bg(hover_bg())
+    }
+    v.stack(one.key, ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, style: v.style(style) }) {
+        mut v => {
+            v.on_click(one.msg.clone())
+            v.describe_click_label(one.label)
+            if one.mark == .Page {
+                v.col("bar-place", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: v.style(ui.Style.plain().with_pad_xy(0.0, 5.0)) }) {
+                    mut v => v.rect("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_radius(1.5).with_bg(accent_text())) })
+                }
+            }
+            v.row("cells", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(8.0, 0.0)) }) {
+                mut v => {
+                    let color = match one.mark { .Page => accent_text(), .Quiet => text_color(), .Off => muted_color() }
+                    picture(mut v, "image", one.image, color)
+                    if collapsed { return }
+                    let words = ui.Style.plain().with_color(if one.mark == .Page { accent_text() } else { text_color() }).with_font(if one.mark == .Quiet { strong_text() } else { body_text() })
+                    v.text_box("label", one.label, .Fill, .Fixed { pt: 21.0 }, v.style(words))
+                    if one.updates > 0 { boxed(mut v, "updates", "${one.updates}", ui.Style.plain().with_radius(8.0).with_pad_xy(6.0, 0.0).with_bg(chosen_bg()), accent_text(), 11.0) }
+                    if !one.tag.is_empty() { tag_label(mut v, "tag", one.tag, if one.accent { accent_text() } else { muted_color() }) }
+                    if !one.drop.is_empty() { icon_button(mut v, "drop", "close", proton.i18n.t(s.lang, "remove_folder"), .DropFolder(one.drop.clone()), true, false, 0.0) }
+                }
+            }
+            if collapsed && one.updates > 0 {
+                v.row("dot-place", ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style.plain().with_pad_all(3.0)) }) {
+                    mut v => v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: v.style(ui.Style.plain().with_radius(3.5).with_bg(bar_color())) })
+                }
+            }
+        }
+    }
+    let about = if one.tip.is_empty() && collapsed { one.label.clone() } else { one.tip.clone() }
+    if !about.is_empty() { tip(mut v, about) }
+}
+
+fn launcher_row(s: proton.state.State, idx: u64, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let launcher = s.launchers[idx].clone()
+    let custom = launcher.kind == .Custom
+    let current = if proton.state.target(s) is .Some(one) { one.id == launcher.id } else { false }
+    let parts = launcher.name.replace(")", "").split(" (")
+    side_row(s, SideRow {
+        key: "launcher-${idx}"
+        mark: if current { .Quiet } else { .Off }
+        image: launcher_icon(launcher.kind)
+        label: if custom { launcher.name.clone() } else { parts[0].clone() }
+        tip: if custom { launcher.root.clone() } else { "" }
+        tag: if custom { "" } else if parts.len() > 1 { parts[1].clone() } else { proton.i18n.t(s.lang, "native") }
+        drop: if custom { launcher.root.clone() } else { "" }
+        msg: .ChooseLauncher(idx)
+    }, mut v)
+}
+
+fn view_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, view: proton.state.View, image: str, word: str, about: str = "") needs { Paint } {
+    side_row(s, SideRow { key: "view-$word", mark: if s.view == view { .Page } else { .Off }, image: image.clone(), label: proton.i18n.t(s.lang, word), tip: about.clone(), msg: .PickView(proton.state.view_index(view)) }, mut v)
+}
+
+fn place_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, place: proton.state.Place) needs { Paint } {
+    let label = match place {
+        .Overview => proton.i18n.t(s.lang, "sidebar_overview")
+        .Installed => proton.i18n.t(s.lang, "sidebar_installed")
+        .From(id) => proton.state.source_name(s, id)
+    }
+    let image = match place { .Overview => "place-all", .Installed => "place-finished", .From(id) => source_image(id) }
+    let updates = if place == .Installed { s.updates.len() } else { 0u64 }
+    let first = place == .From("proton-ge")
+    side_row(s, SideRow {
+        key: match place { .Overview => "overview", .Installed => "installed", .From(id) => "from-$id" }
+        mark: if s.view == .Tools && s.place == place { .Page } else { .Off }
+        image: image
+        label: label
+        tip: if updates > 0 { "$label · $updates ${proton.i18n.t(s.lang, "updates_available")}" } else { "" }
+        tag: if first { proton.i18n.t(s.lang, "start_here") } else { "" }
+        accent: first
+        updates: updates
+        msg: .OpenPlace(place.clone())
+    }, mut v)
+}
+
+/// The sources of this launcher, with a heading for each kind when there are several.
+fn source_rows(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let all: Vec<(str, proton.core.models.Category)> = []
+    if proton.state.is_steam(s) { all.push(("valve", .Proton)) }
+    for one in proton.state.sources(s) { if s.supported.contains(one.id) && proton.state.source_visible(s, one.id) { all.push((one.id.clone(), one.category)) } }
+    let kinds: Vec<(proton.core.models.Category, str)> = [(.Proton, "what_proton"), (.Wine, "what_wine"), (.Dxvk, "what_dxvk"), (.Vkd3d, "what_vkd3d")]
+    for (kind, why) in kinds {
+        let group: Vec<str> = []
+        for (id, category) in all { if category == kind { group.push(id.clone()) } }
+        if group.is_empty() { continue }
+        if !s.settings.sidebar_collapsed && group.len() < all.len() { section(mut v, why, proton.core.models.category_label(kind), proton.i18n.t(s.lang, why)) }
+        for id in group { place_row(s, mut v, .From(id.clone())) }
+    }
+}
+
+fn draw_sidebar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let collapsed = s.settings.sidebar_collapsed
+    let many = s.launchers.len() > 1
+    let known = false
+    for one in s.launchers { if one.kind != .Custom { known = true } }
+    v.col("sidebar", ui.Box { w: .Fixed { pt: sidebar_width(collapsed) - 1.0 }, h: .Fill, gap: 2.0, style: v.style(ui.Style.plain().with_bg(sidebar_color()).with_pad_all(8.0)) }) {
+        mut v => {
+            // One scrolling list: in a low window the sources would otherwise get no room at all.
+            v.scroll("sidebar-list", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) {
+                mut v => {
+                    if !collapsed && (many || known) { section(mut v, "launchers", proton.i18n.t(s.lang, "launchers")) }
+                    if many { view_row(s, mut v, .All, "place-all", "all_launchers") }
+                    for idx in 0..s.launchers.len() { if s.launchers[idx].kind != .Custom { launcher_row(s, idx, mut v) } }
+                    if !collapsed { section(mut v, "custom", proton.i18n.t(s.lang, "custom_folders")) }
+                    for idx in 0..s.launchers.len() { if s.launchers[idx].kind == .Custom { launcher_row(s, idx, mut v) } }
+                    side_row(s, SideRow { key: "add-folder", image: "plus", label: proton.i18n.t(s.lang, "add_folder"), msg: .AddFolder }, mut v)
+                    side_line(mut v, "line-1")
+                    place_row(s, mut v, .Overview)
+                    place_row(s, mut v, .Installed)
+                    if proton.state.has_library(s) { view_row(s, mut v, .Games, "place-games", games_word(s)) }
+                    side_line(mut v, "line-2")
+                    if s.settings.advanced { source_rows(s, mut v) }
+                    else { side_row(s, SideRow { key: "show-advanced", image: "plus", label: proton.i18n.t(s.lang, "show_advanced"), msg: .Set(.Advanced(true)) }, mut v) }
+                }
+            }
+            side_line(mut v, "line-3")
+            view_row(s, mut v, .System, "details", "system")
+            view_row(s, mut v, .Settings, "place-settings", "sidebar_settings", with_keys(s, "sidebar_settings", ","))
+            let word = if collapsed { "sidebar_open" } else { "sidebar_close" }
+            side_row(s, SideRow { key: "sidebar-toggle", image: if collapsed { "sidebar-open" } else { "sidebar-close" }, label: proton.i18n.t(s.lang, word), tip: with_keys(s, word, "B"), msg: .Set(.Sidebar(!collapsed)) }, mut v)
+        }
+    }
+    v.rect("sidebar-line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style.plain().with_bg(separator())) })
+}
+
+fn sidebar_key() -> ui.Id { ui.key("window").child("layout").child("body").child("sidebar") }
+
+pub fn sidebar_start(s: proton.state.State) -> ui.Id {
+    let first = "add-folder"
+    for idx in 0..s.launchers.len() { if s.launchers[idx].kind == .Custom && first == "add-folder" { first = "launcher-$idx" } }
+    for idx in 0..s.launchers.len() { if s.launchers[idx].kind != .Custom { first = "launcher-$idx"; break } }
+    if s.launchers.len() > 1 { first = "view-all_launchers" }
+    sidebar_key().child("sidebar-list").child(first)
+}
+
+pub fn sidebar_end() -> ui.Id { sidebar_key().child("sidebar-toggle") }
+
+fn shelf_counts(s: proton.state.State) -> str {
+    let tools: u64 = 0
+    for one in s.tools { if one.installed { tools += 1 } }
+    "${s.games.len()} ${proton.i18n.t(s.lang, "games")} · $tools ${proton.i18n.t(s.lang, "sidebar_installed").lower()}"
+}
+
+fn footer_counts(s: proton.state.State) -> str {
+    if s.view == .All { return shelf_counts(s) }
+    if s.view == .Games {
+        let launcher = proton.state.target(s) ?? return "0 ${proton.i18n.t(s.lang, "games")}"
+        let count: u64 = 0
+        for game in s.games { if game.launcher_id == launcher.id { count += 1 } }
+        return "$count ${proton.i18n.t(s.lang, "games")}"
+    }
+    let base = "${proton.state.available(s).len()} ${proton.i18n.t(s.lang, "available")} · ${s.installed_rows.len()} ${proton.i18n.t(s.lang, "sidebar_installed").lower()}"
+    if s.updates.is_empty() { base } else { "$base · ${s.updates.len()} ${proton.i18n.t(s.lang, "updates_available")}" }
+}
+
+fn draw_footer(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    line(mut v, "footer-line")
+    v.row("footer", ui.Box { w: .Fill, h: .Fixed { pt: 35.0 }, gap: 12.0, align: .Center, style: v.style(ui.Style.plain().with_bg(sidebar_color()).with_pad_xy(16.0, 0.0)) }) {
+        mut v => {
+            v.text("counts", footer_counts(s), small_text_style(mut v, muted_color()))
+            if !s.running || s.queue.is_empty() { return }
+            v.spacer("footer-grow", .Fill, .Hug)
+            v.row("downloads", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center, style: v.style(ui.Style.plain().with_radius(6.0).with_pad_xy(8.0, 4.0).with_hover_bg(hover_bg()).with_focus_for(v.scope_id().child("downloads"))) }) {
+                mut v => {
+                    v.on_click(.OpenList(.Downloads))
+                    v.describe_click_label(proton.i18n.t(s.lang, "downloads"))
+                    let more = s.queue.len() - 1
+                    let name = s.queue[0].entry.name.clone()
+                    v.text("name", if more == 0 { name } else { "$name +$more" }, small_text_style(mut v, muted_color()))
+                    hairline(mut v, "progress", fraction(s), .Fixed { pt: 120.0 })
+                    v.text("rate", progress_words(s), small_text_style(mut v, muted_color()))
+                }
+            }
+            tip(mut v, proton.i18n.t(s.lang, "downloads"))
+            pill(mut v, "cancel-download", proton.i18n.t(s.lang, if s.queue.len() == 1 { "cancel" } else { "cancel_all" }), .Plain, true, .CancelAll, 22.0)
+        }
+    }
+}
+
+/// A line above the page: an icon, what `body` draws, and a cross.
+fn banner(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, low: f32, name: str, color: ui.Color, chosen: bool, close: Option<proton.msg.Msg>, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
+    let style = ui.Style.plain().with_pad_xy(12.0, 4.0)
+    if chosen { style = style.with_bg(chosen_bg()) }
+    v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: low - 1.0, gap: 8.0, align: .Center, style: v.style(style) }) {
+        mut v => {
+            icon(mut v, "icon", name, 16.0, color)
+            body(mut v)
+            if close is .Some(msg) { icon_button(mut v, "close", "close", proton.i18n.t(s.lang, "hide_message"), msg.clone(), true, false, 3.0) }
+        }
+    }
+    line(mut v, "${key}-line")
+}
+
+fn banner_words(mut v: ui.View<proton.msg.Msg>, words: str) needs { Paint } {
+    v.text_box("words", words, .Fill, .Hug, plain_text_style(mut v, text_color()))
+}
+
+fn draw_banners(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    if !s.pending.is_empty() {
+        let steam = false
+        for edit in s.pending { if edit.launcher.kind == .Steam { steam = true } }
+        banner(s, mut v, "pending", 44.0, "details", accent_text(), true, .None, { mut v =>
+            banner_words(mut v, proton.i18n.t(s.lang, if steam { "steam_is_running" } else { "lutris_is_running" }))
+            let ready = if s.reopen is .Some(r) { r.ticks > 300 } else { true }
+            if steam { pill(mut v, "close-steam", proton.i18n.t(s.lang, "close_steam"), .Main, ready, .CloseSteam) }
+        })
+    }
+    let warnings = proton.state.warnings(s)
+    if (s.view == .Tools || s.view == .Games) && !warnings.is_empty() && warnings != s.hidden_warnings {
+        banner(s, mut v, "warnings", 37.0, "details", warning_color(), false, .Some(proton.msg.Msg.HideWarnings), { mut v =>
+            v.col("lines", ui.Box { w: .Fill, h: .Hug }) {
+                mut v => {
+                    for nth in 0..warnings.len() { if nth < 3 { v.text_box("line-$nth", warnings[nth], .Fill, .Hug, plain_text_style(mut v, text_color())) } }
+                    if warnings.len() > 3 { v.text("more", "+${warnings.len() - 3}", plain_text_style(mut v, muted_color())) }
+                }
+            }
+        })
+    }
+    if s.offer is .Some(offer) {
+        let here = if proton.state.target(s) is .Some(one) { one.id == offer.launcher.id } else { false }
+        if here { draw_offer(s, offer, mut v) }
+    }
+    if !s.newer.is_empty() {
+        banner(s, mut v, "newer", 37.0, "details", accent_text(), false, .Some(proton.msg.Msg.HideNewer), { mut v =>
+            banner_words(mut v, "${proton.i18n.t(s.lang, "new_app_version")}: ${s.newer}")
+            pill(mut v, "newer-notes", proton.i18n.t(s.lang, "release_notes"), .Plain, true, .Open(RELEASES))
+        })
+    }
+    draw_notice(s, mut v)
+}
+
+fn draw_offer(s: proton.state.State, offer: proton.state.Offer, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let words = if offer.warned && offer.restart { proton.i18n.t(s.lang, "restart_warning") }
+        else if !offer.tool.is_empty() { "${offer.tool}: ${proton.i18n.t(s.lang, "use_question")}" }
+        else { proton.i18n.t(s.lang, "restart_steam") }
+    banner(s, mut v, "offer", 44.0, "details", accent_text(), true, .Some(proton.msg.Msg.DropOffer), { mut v =>
+        banner_words(mut v, words)
+        if !offer.tool.is_empty() {
+            pill(mut v, "use-default", proton.i18n.t(s.lang, "use_default"), .Main, true, .OfferAll)
+            pill(mut v, "use-some", proton.i18n.t(s.lang, "use_some"), .Plain, true, .OfferSome)
+        }
+        if offer.restart { pill(mut v, "restart-now", proton.i18n.t(s.lang, "restart_now"), if offer.warned { .Danger } else { .Plain }, true, .RestartSteam) }
+    })
+}
+
+fn draw_notice(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let bad = !s.error.is_empty()
+    let words = if bad { s.error.clone() } else { s.banner.clone() }
+    if words.is_empty() { return }
+    banner(s, mut v, "notice", 37.0, if bad { "details" } else { "place-finished" }, if bad { warning_color() } else { success_color() }, false, .Some(proton.msg.Msg.DismissBanner), { mut v =>
+        v.col("notice-words", ui.Box { w: .Fill, h: .Hug, min_w: 280.0 }) {
+            mut v => {
+                v.describe_live_polite()
+                banner_words(mut v, words)
+                if bad && !s.error_next.is_empty() { v.text_box("next", s.error_next, .Fill, .Hug, small_text_style(mut v, muted_color())) }
+            }
+        }
+        if !bad && !s.undo.is_empty() { pill(mut v, "undo", proton.i18n.t(s.lang, "undo"), .Plain, true, .Undo) }
+        let again = match s.retry { .None => false, .Lists => true, .Download(_) => true }
+        if bad && again { pill(mut v, "try-again", proton.i18n.t(s.lang, "try_again"), .Main, true, .TryAgain) }
+        if bad && !s.error_next.is_empty() { pill(mut v, "copy-details", proton.i18n.t(s.lang, "copy_details"), .Plain, true, .MakeReport { copy: true }) }
+    })
+}

@@ -1,0 +1,636 @@
+namespace proton.ui
+
+fn sample_state() -> proton.state.State {
+    let s = proton.state.initial()
+    s.launchers.push(proton.core.models.Launcher {
+        id: "steam-0"
+        name: "Steam"
+        kind: .Steam
+        root: "/home/u/.local/share/Steam"
+        packaging: .System
+    })
+    s.games.push(proton.core.models.Game {
+        app_id: 400
+        name: "Portal"
+        launcher_id: "steam-0"
+        runner: .Some("GE-Proton9-20")
+        folder: "/games/Portal"
+        prefix: "/prefix"
+        launch_options: .None
+    })
+    s.tools.push(proton.core.models.Runner {
+        id: "ge"
+        name: "GE-Proton9-20"
+        version: "GE-Proton9-20"
+        source: .ProtonGe
+        category: .Proton
+        installed: true
+        folder: "/tools/GE-Proton9-20"
+        url: "https://example.test/GE-Proton9-20.tar.gz"
+        sha256: "abc"
+        size: 120000000
+        notes: ""
+    })
+    s.tools.push(proton.core.models.Runner {
+        id: "ge2"
+        name: "GE-Proton9-21"
+        version: "GE-Proton9-21"
+        source: .ProtonGe
+        category: .Proton
+        installed: false
+        folder: ""
+        url: "https://example.test/GE-Proton9-21.tar.gz"
+        sha256: "def"
+        size: 130000000
+        notes: ""
+    })
+    s.selected_launcher = "steam-0"
+    let entry = proton.core.feeds.Entry { provider: "proton-ge", category: .Proton, name: "GE-Proton9-21", folder: "GE-Proton9-21", url: "https://example.test/releases/download/9-21/GE-Proton9-21.tar.gz", size: 100, sha256: .None, sums: .None, preview: false }
+    s.queue.push(proton.state.Download { launcher: s.launchers[0].clone(), entry: entry.clone() })
+    s.running = true
+    s.progress.received = 50
+    s.progress.total = 100
+    s.available_rows.push(proton.state.ToolRow { source: "proton-ge", name: "GE-Proton9-21", entry: .Some(entry) })
+    s.installed_rows.push(proton.state.ToolRow { source: "proton-ge", name: "GE-Proton9-20", path: "/tools/GE-Proton9-20", installed: true })
+    s.diagnostics.push(proton.core.models.Diagnostic {
+        launcher_id: "steam-0"
+        path: "/missing"
+        problem: "launcher folder is missing"
+    })
+    s
+}
+
+fn frame(s: proton.state.State) -> ui.engine.FrameKind {
+    let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let kind = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+    assert ui.Scene.node_count(w) > 0
+    kind
+}
+
+fn draw_fit(long: str, mut v: ui.View<proton.msg.Msg>) {
+    let short = fit(mut v, long, 12.0, 381.0)
+    assert short.ends_with("é…")
+    assert width_of(mut v, short, 12.0, SANS) <= 381.0
+    assert width_of(mut v, "é$short", 12.0, SANS) > 381.0
+    assert fit(mut v, "/home/é", 12.0, 381.0) == "/home/é"
+    v.text("short", short, v.style(ui.Style.plain()))
+}
+
+test "a long folder name ends in dots and fills its room" {
+    let long = ""
+    for _ in 0..300 { long = "${long}é" }
+    let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let _ = ui.Scene.step_outline_with(mut w, long, mut shell, ui.OutlineText {}, draw_fit)
+    assert ui.Scene.node_count(w) > 0
+}
+
+test "empty state draws every tab and every list without panicking" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = proton.state.initial()
+        let _ = frame(s)
+        let s = proton.state.initial()
+        s.view = .Tools
+        let _ = frame(s)
+        let s = proton.state.initial()
+        s.view = .Games
+        let _ = frame(s)
+        let s = proton.state.initial()
+        s.view = .System
+        let _ = frame(s)
+        let s = proton.state.initial()
+        s.list = .Welcome
+        let _ = frame(s)
+        let s = proton.state.initial()
+        s.list = .Downloads
+        let _ = frame(s)
+    }
+}
+
+test "populated state draws launcher badge, game, tool, download and diagnostic" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        let _ = frame(s)
+        s.view = .Tools
+        let _ = frame(s)
+        s.view = .Games
+        let _ = frame(s)
+        s.view = .System
+        let _ = frame(s)
+    }
+}
+
+test "cleanup box draws empty, with a tool and with a leftover" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        s.view = .System
+        let _ = frame(s)
+        let s = sample_state()
+        s.view = .System
+        s.searched = true
+        let _ = frame(s)
+        let s = sample_state()
+        s.view = .System
+        s.searched = true
+        s.unused.push(proton.jobs.Unused { path: "/tools/old", name: "GE-Proton9-1", size: 5000, is_build: true })
+        let _ = frame(s)
+        let s = sample_state()
+        s.view = .System
+        s.searched = true
+        s.confirming = "/prefix/100"
+        s.unused.push(proton.jobs.Unused { path: "/prefix/100", name: "100", size: 7000, is_build: false })
+        let _ = frame(s)
+    }
+}
+
+test "modal adds extra drawn nodes over the base window" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let w1: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+        let shell1 = ui.FakeShell {}
+        let text1 = ui.OutlineText {}
+        let s1 = sample_state()
+        let _ = ui.Scene.step_outline_with(mut w1, s1, mut shell1, text1, draw)
+        let base_nodes = ui.Scene.node_count(w1)
+        let w2: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+        let shell2 = ui.FakeShell {}
+        let text2 = ui.OutlineText {}
+        let s2 = sample_state()
+        s2.list = .Languages
+        let _ = ui.Scene.step_outline_with(mut w2, s2, mut shell2, text2, draw)
+        assert ui.Scene.node_count(w2) > base_nodes
+    }
+}
+
+test "a game with a missing version draws its install button" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        s.games[0].runner = .Some("GE-Proton9-99")
+        let _ = frame(s)
+    }
+}
+
+test "every page of the game editor draws" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        s.view = .Games
+        s.settings.advanced = true
+        s.settings.badges = true
+        let pages: Vec<proton.editor.Page> = [.Options, .Screen, .Wine, .Profiles, .Help]
+        proton.state.apply(mut s, .OpenEditor(0))
+        assert s.editor is .Some(_)
+        for page in pages {
+            proton.state.apply(mut s, .Editor(.Page(page)))
+            let _ = frame(s)
+        }
+        proton.state.apply(mut s, .Editor(.Close))
+        proton.state.apply(mut s, .Select(0))
+        proton.state.apply(mut s, .OpenBulkEditor)
+        let _ = frame(s)
+        proton.state.apply(mut s, .Editor(.Close))
+        proton.state.apply(mut s, .Query("nothing has this name"))
+        let _ = frame(s)
+    }
+}
+
+test "every page draws in every theme, wide and narrow" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let themes: Vec<str> = ["light", "dark", "adwaita", "breeze", "steamos", "oled"]
+        for theme in themes {
+            let s = sample_state()
+            s.settings.theme = theme.clone()
+            s.settings.advanced = true
+            s.settings.sidebar_collapsed = theme == "oled"
+            s.report = "words"
+            s.old_settings = .Some(("/old", "/new"))
+            for nth in 0..5u64 {
+                s.view = proton.state.view_from_index(nth)
+                let _ = frame(s)
+            }
+            for list in [proton.state.List.Welcome, .Downloads, .Languages] {
+                s.list = list
+                let _ = frame(s)
+            }
+        }
+    }
+}
+
+fn bound(s: proton.state.State, ch: u32) -> bool {
+    let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+    ui.bound_key_slot(w, .Char { ch: ch }, ui.Mods { cmd: true }) is .Some(_)
+}
+
+test "the Ctrl keys work on the pages that have them" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        s.list = .None
+        s.view = .All
+        s.loading = 0
+        let keys: Vec<u32> = ['f', 'r', 'b', ',']
+        for ch in keys { assert bound(s, ch) }
+        // Settings has no search field.
+        s.view = .Settings
+        assert !bound(s, 'f')
+        assert bound(s, 'b')
+        // A dialog keeps the keys for itself.
+        s.list = .Welcome
+        for ch in keys { assert !bound(s, ch) }
+    }
+}
+
+test "files are pasted on the page of versions, but a text field keeps its own paste" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        s.list = .None
+        s.loading = 0
+        s.view = .Tools
+        assert bound(s, 'o') && bound(s, 'v')
+        s.tidying = true
+        assert !bound(s, 'o') && !bound(s, 'v')
+        s.tidying = false
+        s.view = .Settings
+        assert !bound(s, 'o') && !bound(s, 'v')
+        s.view = .Tools
+        let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+        let shell = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+        let search = ui.key("window").child("layout").child("toolbar").child("search-box").child("search")
+        ui.Scene.input_with(mut w, mut s, .Focus { id: search }, draw, { mut _: proton.state.State, move _: proton.msg.Msg, move c: ui.Cmds<proton.msg.Msg> => c })
+        let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+        assert w.focused() == search
+        assert ui.bound_key_slot(w, .Char { ch: 'v' }, ui.Mods { cmd: true }) is .None
+        assert ui.bound_key_slot(w, .Char { ch: 'o' }, ui.Mods { cmd: true }) is .Some(_)
+    }
+}
+
+/// A window that keeps what a screen reader is told.
+struct Ears { spoken: Vec<(ui.Id, ui.engine.Role, str)> = [], actions: Vec<(ui.Id, str)> = [] }
+
+impl ui.engine.Backend for Ears {
+    fn present(mut sh: Self, decl: ui.engine.Decl, shown: ui.engine.Shown, out: ui.engine.Projected, kind: ui.engine.FrameKind) {
+        // The words of a button without a text are kept apart from its name.
+        for mark in decl.marks {
+            if mark.extra != ui.engine.MARK_CLICK_LABEL { continue }
+            let from = mark.value_at.to_u64()
+            sh.actions.push((decl.id[mark.node.to_u64()], std.text.from_utf8_lossy(decl.bytes[from..from + mark.value_len.to_u64()])))
+        }
+    }
+    fn access(mut sh: Self, a: ui.engine.Access) {
+        let names = ui.engine.SemTree.name_bytes(a.curr)
+        for one in a.update.nodes {
+            let from = one.label_at.to_u64()
+            sh.spoken.push((one.id, one.role, std.text.from_utf8_lossy(names[from..from + one.label_len.to_u64()])))
+        }
+    }
+    fn fullscreen(mut sh: Self) {}
+    fn projects_paint() -> bool { true }
+}
+
+fn heard(s: proton.state.State, w: f32, h: f32) -> Vec<(ui.engine.Role, str)> {
+    let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(w, h)
+    let ears = Ears {}
+    let text = ui.OutlineText {}
+    let _ = ui.Scene.step_outline_with(mut scene, s, mut ears, text, draw)
+    let out: Vec<(ui.engine.Role, str)> = []
+    for (id, role, name) in ears.spoken {
+        let words = name.clone()
+        for (of, action) in ears.actions { if of == id && words.is_empty() { words = action.clone() } }
+        out.push((role, words))
+    }
+    out
+}
+
+// These have no `else`: a new page stops the build here until it is in the list.
+fn view_after(v: proton.state.View) -> Option<proton.state.View> {
+    match v { .Tools => .Some(.Games), .Games => .Some(.System), .System => .Some(.Settings), .Settings => .Some(.All), .All => .None }
+}
+
+fn list_after(l: proton.state.List) -> Option<proton.state.List> {
+    match l { .None => .Some(.Languages), .Languages => .Some(.Downloads), .Downloads => .Some(.Welcome), .Welcome => .None }
+}
+
+fn page_after(p: proton.editor.Page) -> Option<proton.editor.Page> {
+    match p { .Options => .Some(.Screen), .Screen => .Some(.OptiScaler), .OptiScaler => .Some(.Frames), .Frames => .Some(.Wine), .Wine => .Some(.Profiles), .Profiles => .Some(.ProtonDb), .ProtonDb => .Some(.Help), .Help => .None }
+}
+
+/// The state with each page and each dialog open in turn.
+fn every_page(base: proton.state.State) -> Vec<(str, proton.state.State)> needs { proton.core.look.Disk } {
+    let out: Vec<(str, proton.state.State)> = []
+    let view: Option<proton.state.View> = .Some(.Tools)
+    while view is .Some(one) {
+        let s = base.clone()
+        s.view = one
+        out.push(("view ${proton.state.view_index(one)}", s))
+        view = view_after(one)
+    }
+    let list: Option<proton.state.List> = .Some(.None)
+    let nth = 0u64
+    while list is .Some(one) {
+        let s = base.clone()
+        s.list = one
+        out.push(("list $nth", s))
+        nth += 1
+        list = list_after(one)
+    }
+    if base.games.is_empty() { return out }
+    let page: Option<proton.editor.Page> = .Some(.Options)
+    while page is .Some(one) {
+        let s = base.clone()
+        s.view = .Games
+        proton.state.apply(mut s, .OpenEditor(0))
+        proton.state.apply(mut s, .Editor(.Page(one)))
+        out.push(("editor $one", s))
+        page = page_after(one)
+    }
+    let s = base.clone()
+    s.view = .Games
+    s.picker = .Some(proton.state.Picker { game_index: 0, options: [("GE-Proton9-20", .Some("GE-Proton9-20")), ("none", .None)] })
+    out.push(("picker", s))
+    out
+}
+
+fn with_rows(count: u64) -> proton.state.State {
+    let s = sample_state()
+    s.settings.advanced = true
+    let game = s.games[0].clone()
+    let row = s.available_rows[0].clone()
+    let old = s.installed_rows[0].clone()
+    s.games = []
+    s.available_rows = []
+    s.installed_rows = []
+    for nth in 0..count {
+        let one = game.clone()
+        one.app_id = 400 + nth
+        one.name = "Game $nth"
+        s.games.push(one)
+        let new = row.clone()
+        new.name = "Version $nth"
+        s.available_rows.push(new)
+        let kept = old.clone()
+        kept.path = "/tools/$nth"
+        s.installed_rows.push(kept)
+    }
+    s
+}
+
+test "every page and dialog draws empty, with one row and with 355 rows" {
+    let all: Vec<(str, proton.state.State)> = []
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        for count in [0u64, 1, 355] { for one in every_page(with_rows(count)) { all.push(one.clone()) } }
+    }
+    assert all.len() == 9 + 18 * 2
+    for (_, s) in all { let _ = frame(s) }
+}
+
+test "every page speaks in every language, theme and size, and no word is missing" {
+    let keys = proton.i18n.load(.None).english
+    let wrong = ""
+    for (code, _) in proton.i18n.LANGUAGES {
+        let base = with_rows(1)
+        base.lang = proton.i18n.load(.Some(code.clone()))
+        let all: Vec<(str, proton.state.State)> = []
+        provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } { all = every_page(base) }
+        for theme in ["light", "dark"] {
+            for (w, h) in [(910.0f32, 490.0f32), (1060.0, 680.0)] {
+                for (page, open) in all {
+                    let s = open.clone()
+                    s.settings.theme = theme.clone()
+                    let said = heard(s, w, h)
+                    assert !said.is_empty()
+                    let before = ""
+                    for (role, words) in said {
+                        // A key has an underscore, and a text for people has none.
+                        let missing = words.contains("_") && keys.contains(words)
+                        if missing || role == .Button && words.trim().is_empty() {
+                            let what = "$page: '$words' after '$before'"
+                            if !wrong.contains(what) { wrong = "$wrong$what | " }
+                        }
+                        before = words.clone()
+                    }
+                }
+            }
+        }
+    }
+    assert wrong == ""
+}
+
+test "a page with 355 versions is drawn again without more memory" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample_state()
+        s.view = .Tools
+        s.available_rows = []
+        for n in 0u64..355 { s.available_rows.push(proton.state.ToolRow { source: "proton-ge", name: "GE-Proton$n" }) }
+        let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+        let shell = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let used: Vec<u64> = []
+        for nth in 0u64..60 {
+            ui.Scene.invalidate(mut w)
+            let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+            if nth == 19 || nth == 59 { used.push(std.perf.rss_bytes() ?? 0) }
+        }
+        // One redraw takes about 20 MB and gives it back; 40 redraws that keep it would need 800 MB.
+        assert used[1] <= used[0] + 8000000
+    }
+}
+
+test "every source has its own initials" {
+    let seen: Set<str> = Set.new()
+    for one in proton.core.releases.providers() {
+        let image = source_image(one.id)
+        assert std.text.char_count(image) == 2
+        assert !seen.contains(image)
+        seen.insert(image)
+    }
+}
+
+/// The top and the bottom of the editor's panel, its page and its buttons.
+fn editor_places(advanced: bool, w: f32, h: f32) -> Vec<(f32, f32)> needs { proton.core.look.Disk } {
+    let s = with_rows(1)
+    s.settings.advanced = advanced
+    s.view = .Games
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } { proton.state.apply(mut s, .OpenEditor(0))
+        proton.state.apply(mut s, .Editor(.Page(.Options)))
+    }
+    let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(w, h)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let _ = ui.Scene.step_outline_with(mut scene, s, mut shell, text, draw)
+    let panel = ui.key("window").child("editor").child("editor-center").child("editor-panel")
+    let out: Vec<(f32, f32)> = []
+    for id in [panel, panel.child("editor-page-${proton.editor.Page.Options}"), panel.child("editor-buttons")] {
+        let r = ui.Scene.rect_of(scene, id) ?? ui.Rect.zero()
+        out.push((r.y, r.y + r.h))
+    }
+    out
+}
+
+test "the buttons of the editor stay in a low window" {
+    for advanced in [false, true] {
+        for h in [480.0f32, 490.0, 680.0, 1000.0] {
+            let places = provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } { editor_places(advanced, 910.0, h) }
+            let (top, bottom) = places[0]
+            let (page_top, page_bottom) = places[1]
+            let (_, buttons) = places[2]
+            assert top >= 0.0 && bottom <= h
+            assert buttons <= bottom
+            assert page_bottom - page_top >= 60.0 && page_bottom - page_top <= 310.0
+            if h == 1000.0 { assert page_bottom - page_top > 285.0 }
+        }
+    }
+}
+
+/// The window state with every message that a key or a button sent.
+struct Hand { s: proton.state.State, got: Vec<proton.msg.Msg> = [] }
+
+fn draw_hand(h: Hand, mut v: ui.View<proton.msg.Msg>) { draw(h.s, mut v) }
+
+/// The buttons of this page that Tab and Page Down do not reach, or that Enter and Space do not click.
+fn dead_buttons(s: proton.state.State) -> Vec<str> {
+    let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let ears = Ears {}
+    let text = ui.OutlineText {}
+    let hand = Hand { s: s.clone() }
+    let _ = ui.Scene.step_outline_with(mut scene, hand, mut ears, text, draw_hand)
+    let reached: Set<ui.Id> = Set.new()
+    let unclicked: Vec<str> = []
+    let out: Vec<str> = []
+    for _ in 0u64..40 {
+        let round: Set<ui.Id> = Set.new()
+        while true {
+            send(mut scene, mut hand, .Key { key: .Tab })
+            let _ = ui.Scene.step_outline_with(mut scene, hand, mut ears, text, draw_hand)
+            let at = scene.focused()
+            if round.contains(at) { break }
+            round.insert(at)
+            if reached.contains(at) { continue }
+            reached.insert(at)
+            for (id, role, name) in ears.spoken {
+                if id != at || role != .Button && role != .Switch && role != .RadioButton { continue }
+                for key in [ui.KeyIn.Enter, ui.KeyIn.Space] {
+                    let before = hand.got.len()
+                    send(mut scene, mut hand, .Key { key: key })
+                    if hand.got.len() == before { unclicked.push("$key does not click '$name'") }
+                }
+                break
+            }
+        }
+        out.clear()
+        for (id, role, name) in ears.spoken { if role == .Button && !reached.contains(id) { out.push("Tab does not reach '$name'") } }
+        if out.is_empty() { break }
+        // Page Down turns the wheel in the middle of the window, as `app.blood` does.
+        send(mut scene, mut hand, .Wheel { x: 636.0, y: 340.0, dy: 72.0 })
+        let _ = ui.Scene.step_outline_with(mut scene, hand, mut ears, text, draw_hand)
+    }
+    for one in unclicked { out.push(one.clone()) }
+    out
+}
+
+fn send(mut scene: ui.Scene<proton.msg.Msg>, mut hand: Hand, ev: ui.Input) {
+    ui.Scene.input_with(mut scene, mut hand, ev, draw_hand, { mut h: Hand, move m: proton.msg.Msg, move c: ui.Cmds<proton.msg.Msg> => { h.got.push(m); c } })
+}
+
+test "Tab reaches every button, and Enter and Space click it" {
+    let all: Vec<(str, proton.state.State)> = []
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } { all = every_page(with_rows(1)) }
+    let wrong = ""
+    for (page, s) in all { for one in dead_buttons(s) { wrong = "$page: $one"; assert wrong == "" } }
+    assert wrong == ""
+}
+
+fn key_word(msg: proton.msg.Msg) -> str {
+    match msg {
+        .FocusSearch => "search", .Refresh => "refresh", .ChooseFile => "files", .PasteFiles(_) => "paste", .Set(.Sidebar(true)) => "sidebar",
+        .PickView(at) => if at == proton.state.view_index(.Settings) { "settings" } else { "" }
+        .Escape => "escape", .ScrollPage { down } => if down { "down" } else { "up" }, _ => "",
+    }
+}
+
+test "every key of the window sends its message" {
+    let s = with_rows(1)
+    s.list = .None
+    s.view = .Tools
+    s.loading = 0
+    let ctrl = ui.Mods { cmd: true }
+    // Page Down and Escape have no `Ctrl`.
+    let keys: Vec<(ui.KeyIn, ui.Mods, str)> = [
+        (.Char { ch: 'f' }, ctrl, "search"),
+        (.Char { ch: 'r' }, ctrl, "refresh"),
+        (.Char { ch: 'o' }, ctrl, "files"),
+        (.Char { ch: 'v' }, ctrl, "paste"),
+        (.Char { ch: 'b' }, ctrl, "sidebar"),
+        (.Char { ch: ',' }, ctrl, "settings"),
+        (.Escape, ui.Mods {}, "escape"),
+        (.PageDown, ui.Mods {}, "down"),
+        (.PageUp, ui.Mods {}, "up"),
+    ]
+    let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let hand = Hand { s: s }
+    let _ = ui.Scene.step_outline_with(mut scene, hand, mut shell, text, draw_hand)
+    for (key, mods, word) in keys {
+        hand.got = []
+        send(mut scene, mut hand, .Key { key: key, mods: mods })
+        assert hand.got.len() == 1
+        assert key_word(hand.got[0]) == word
+    }
+}
+
+test "Escape and the Page keys also work in a dialog" {
+    let keys: Vec<(ui.KeyIn, str)> = [(.Escape, "escape"), (.PageDown, "down"), (.PageUp, "up")]
+    for editor in [true, false] {
+        let s = with_rows(1)
+        s.settings.advanced = true
+        s.view = .Games
+        s.list = if editor { .None } else { .Languages }
+        provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+            if editor { proton.state.apply(mut s, .OpenEditor(0)) }
+        }
+        assert (s.editor is .Some(_)) == editor
+        let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(910.0, 490.0)
+        let shell = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let hand = Hand { s: s }
+        let _ = ui.Scene.step_outline_with(mut scene, hand, mut shell, text, draw_hand)
+        for (key, word) in keys {
+            hand.got = []
+            send(mut scene, mut hand, .Key { key: key, mods: ui.Mods {} })
+            assert hand.got.len() == 1
+            assert key_word(hand.got[0]) == word
+        }
+    }
+}
+
+test "the System page has its parts in the order of the old app" {
+    let s = with_rows(1)
+    s.view = .System
+    s.backups = [proton.core.cleanup.Backup { path: "/b/one", name: "one", time: "2026-01-01", size: 1 }]
+    let words: Vec<str> = []
+    for (_, name) in heard(s, 1060.0, 2000.0) { words.push(name.clone()) }
+    let last: u64 = 0
+    for key in ["system_check", "cleanup", "backups", "report"] {
+        let at = words.index_of(proton.i18n.t(s.lang, key)) ?? 0
+        assert at > last || key == "system_check"
+        last = at
+    }
+}
+
+test "only texts with chinese, japanese or korean letters need the other face" {
+    for text in ["日本語", "Steamゲーム", "한국어", "Ｆ"] { assert is_wide(std.bytes.of_str(text).view_of()) }
+    for text in ["", "Français", "Русский", "Game ↓ …", "🎮"] { assert !is_wide(std.bytes.of_str(text).view_of()) }
+}
+
+test "the window is light or dark like its colours, so the focus ring can be seen" {
+    let s = sample_state()
+    for (theme, dark, light) in [("light", true, true), ("dark", false, false), ("oled", false, false), ("system", true, false), ("system", false, true)] {
+        s.settings.theme = theme.clone()
+        s.dark = dark
+        assert (window_theme(s) is .Light) == light
+    }
+}

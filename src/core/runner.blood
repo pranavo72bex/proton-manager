@@ -1,0 +1,142 @@
+/// Runs a Windows program in the prefix of a game.
+namespace proton.core.runner
+
+/// A program to start; `env` is added to the environment of this app.
+pub struct Run {
+    pub program: str
+    pub args: Vec<str>
+    pub env: Vec<(str, str)>
+    pub cwd: str
+}
+
+fn refused(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
+    let stat = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    stat.kind == kind
+}
+
+/// The folder of drive C, as Proton or as Wine lays a prefix out.
+pub fn drive(prefix: str) -> Option<str> needs { std.sys.Fs } {
+    if prefix.is_empty() { return .None }
+    for name in ["pfx/drive_c", "drive_c"] {
+        let dir = proton.core.paths.join(prefix, name)
+        if is_kind(dir, .Dir) { return .Some(dir) }
+    }
+    .None
+}
+
+/// The folder of the Proton that a prefix was made with, from the paths in its `config_info`.
+fn tool_in(info: str) -> Option<str> needs { std.sys.Fs } {
+    for line in info.lines() {
+        if !line.starts_with("/") { continue }
+        let dir = proton.core.paths.normalize(line)
+        while dir != "/" && !dir.is_empty() {
+            if is_kind(proton.core.paths.join(dir, "proton"), .File) { return .Some(dir) }
+            dir = proton.core.paths.parent(dir)
+        }
+    }
+    .None
+}
+
+/// The command that runs `exe` with the Proton that made the prefix, as another one would convert it, or with the Wine of the game.
+// shortcut: runs without Steam's runtime container, use it if programs fail for want of its libraries.
+pub fn command(launcher: proton.core.models.Launcher, game: proton.core.models.Game, exe: str) -> Run needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if !exe.lower().ends_with(".exe") || proton.core.paths.basename(exe).len() == 4 { fail refused("not a Windows program: $exe") }
+    let c = drive(game.prefix) ?? fail refused("the game has no Windows folder yet; start it once")
+    let run = Run { program: "", args: [], env: [], cwd: proton.core.paths.parent(exe) }
+    if game.runner is .Some(tool) {
+        if proton.core.paths.is_component(tool) {
+            for dir in proton.core.changes.tool_folders(launcher) {
+                for name in ["bin/wine", "bin/wine64"] {
+                    let wine = proton.core.paths.join(proton.core.paths.join(dir, tool), name)
+                    if run.program.is_empty() && is_kind(wine, .File) { run.program = wine }
+                }
+            }
+        }
+    }
+    if !run.program.is_empty() {
+        run.env.push(("WINEPREFIX", proton.core.paths.parent(c)))
+    } else {
+        // Proton writes the folder it runs from beside the prefix.
+        let places: Vec<str> = [game.prefix.clone()]
+        if proton.core.paths.basename(game.prefix) == "pfx" { places.push(proton.core.paths.parent(game.prefix)) }
+        let known: Option<(str, str)> = .None
+        for dir in places {
+            if known is .Some(_) { break }
+            let info = try { std.sys.Fs.read_text(proton.core.paths.join(dir, "config_info"))? } catch { _ => continue }
+            known = .Some((dir.clone(), info))
+        }
+        let (data, info) = known ?? fail refused("the version that this game uses is not known")
+        let tool = tool_in(info) ?? fail refused("the version that this game used last is not installed any more")
+        run.program = proton.core.paths.join(tool, "proton")
+        run.args.push("run")
+        run.env.push(("STEAM_COMPAT_DATA_PATH", data))
+        run.env.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH", launcher.root.clone()))
+    }
+    run.args.push(exe.clone())
+    if flatpak(launcher.root) is .Some(app) {
+        let args: Vec<str> = ["run", "--command=${run.program}"]
+        for pair in run.env { args.push("--env=${pair.0}=${pair.1}") }
+        args.push(app.clone())
+        for word in run.args { args.push(word.clone()) }
+        run.program = "flatpak"
+        run.args = args
+        run.env = []
+    }
+    run
+}
+
+/// The app ID of a launcher whose files are in a Flatpak's folder.
+fn flatpak(root: str) -> Option<str> {
+    let parts = root.split("/")
+    for i in 0..parts.len() {
+        if parts[i] == ".var" {
+            return if i + 2 < parts.len() && parts[i + 1] == "app" { .Some(parts[i + 2].clone()) } else { .None }
+        }
+    }
+    .None
+}
+
+/// Starts a program that goes on when this app closes.
+pub fn start(run: Run) needs { std.sys.Process, std.sys.Env } fails { proton.core.archive.Failure } {
+    let_go(spawn(run)?)
+}
+
+/// Lets a program go on without this app.
+pub fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
+    let left = std.sys.IoChild.detach(move child)
+    match move left {
+        .Ok { .. } => {}
+        .Err { error } => {
+            let std.sys.IoDetachError { child, error: _ } = move error
+            std.sys.IoChild.abort(move child)
+        }
+    }
+}
+
+/// Why a program that ended did not run properly, or nothing.
+pub fn exit_problem(exit: std.sys.Exit) -> str {
+    match exit {
+        .Code { code } => if code == 0 { "" } else { "exit status: $code" }
+        .Signal { number } => "signal: $number"
+        .Unknown => "it ended without a status"
+    }
+}
+
+/// Starts a program that `let_go` or its end must follow.
+pub fn spawn(run: Run) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { proton.core.archive.Failure } {
+    let command = std.sys.command(run.program)
+    command.args = run.args.clone()
+    command.cwd = run.cwd.clone()
+    if !run.env.is_empty() {
+        let env: Vec<str> = []
+        for pair in std.sys.Env.vars() {
+            if !run.env.any(|own| own.0 == pair.0) { env.push("${pair.0}=${pair.1}") }
+        }
+        for pair in run.env { env.push("${pair.0}=${pair.1}") }
+        command.env = .Some(env)
+    }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    try { std.sys.spawn_io(command, options)? } catch { e => fail refused("${run.program}: ${proton.core.archive.io_failure(e).why}") }
+}

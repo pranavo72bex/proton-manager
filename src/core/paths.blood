@@ -1,0 +1,311 @@
+namespace proton.core.paths
+
+/// Lexically normalize a path: fold `.` and `..`, collapse repeated `/`, and drop a trailing `/`.
+pub fn normalize(path: str) -> str {
+    let parts = path.split("/")
+    let stack: Vec<str> = []
+    for p in parts {
+        if p.is_empty() || p == "." { continue }
+        if p == ".." {
+            if !stack.is_empty() && stack[stack.len() - 1] != ".." {
+                let _ = stack.pop() ?? ""
+            } else if !path.starts_with("/") {
+                stack.push("..")
+            }
+        } else {
+            stack.push(p.clone())
+        }
+    }
+    let out = ""
+    if path.starts_with("/") { out.push("/") }
+    let i: u64 = 0
+    while i < stack.len() {
+        if i > 0 { out.push("/") }
+        out.push(stack[i].clone())
+        i += 1
+    }
+    if out.is_empty() {
+        if path.starts_with("/") { "/" } else { "." }
+    } else {
+        out
+    }
+}
+
+/// Join a base path and a child path.
+pub fn join(base: str, child: str) -> str {
+    if child.starts_with("/") { return normalize(child) }
+    if base.is_empty() { return normalize(child) }
+    normalize("$base/$child")
+}
+
+/// The last component of a path.
+pub fn basename(path: str) -> str {
+    let norm = normalize(path)
+    if norm == "/" { return "" }
+    let parts = norm.split("/")
+    if parts.len() == 0 { return norm }
+    parts[parts.len() - 1].clone()
+}
+
+/// The parent folder of a path, or `/` for a top-level path.
+pub fn parent(path: str) -> str {
+    let norm = normalize(path)
+    if norm == "/" { return "/" }
+    let parts = norm.split("/")
+    let clean: Vec<str> = []
+    for part in parts {
+        if !part.is_empty() { clean.push(part.clone()) }
+    }
+    if clean.len() <= 1 {
+        if norm.starts_with("/") { return "/" }
+        return ""
+    }
+    let out = ""
+    if norm.starts_with("/") { out.push("/") }
+    let i: u64 = 0
+    while i + 1 < clean.len() {
+        if i > 0 { out.push("/") }
+        out.push(clean[i].clone())
+        i += 1
+    }
+    out
+}
+
+/// True when `path` equals `dir` or sits inside it.
+pub fn is_under(path: str, dir: str) -> bool {
+    let p = normalize(path)
+    let d = normalize(dir)
+    if p == d { return true }
+    let prefix = if d == "/" { "/" } else { "$d/" }
+    p.starts_with(prefix)
+}
+
+/// The install badge for a launcher folder: Snap, Flatpak or System.
+pub fn packaging_for(root: str) -> proton.core.models.Packaging {
+    let p = normalize(root)
+    if p.starts_with("/snap/") || p.contains("/snap/") || p.starts_with("/var/lib/snapd/") {
+        return .Snap
+    }
+    if p.contains("/.var/app/") || p.contains("/var/lib/flatpak/") || p.contains("/flatpak/") {
+        return .Flatpak
+    }
+    .Native
+}
+
+/// True for a name that can only ever name one child of a folder.
+pub fn is_component(name: str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
+}
+
+/// Where a launcher's config folder lives; some launchers keep it apart from their data.
+pub fn lutris_config_dir(root: str) -> str needs { std.sys.Fs } {
+    let norm = normalize(root)
+    let old = if norm.ends_with("/.var/app/net.lutris.Lutris/data/lutris") {
+        let app = norm[..norm.len() - "/data/lutris".len()].clone()
+        join(app, "config/lutris")
+    } else if norm.ends_with("/.local/share/lutris") {
+        let home = norm[..norm.len() - "/.local/share/lutris".len()].clone()
+        join(home, ".config/lutris")
+    } else {
+        ""
+    }
+    if !old.is_empty() && dir_exists(old) {
+        old
+    } else {
+        norm
+    }
+}
+
+/// What a path leads to. `std.sys.Fs.stat` describes the link itself.
+pub fn stat(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+}
+
+pub fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    st.kind == .Dir
+}
+
+
+/// Resolve a path through symlinks when possible. A broken link or missing path falls back
+/// to lexical normalization.
+pub fn canonicalize(path: str) -> str needs { std.sys.Fs } {
+    let resolved = try { std.sys.Fs.resolve(path)? } catch {
+        std.sys.IoError { .. } => return normalize(path)
+    }
+    if !(std.sys.Fs.exists(resolved) ?? false) {
+        return normalize(path)
+    }
+    normalize(resolved)
+}
+
+fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    let st = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    st.kind == .File
+}
+
+/// Where launcher programs can be: folders of PATH, menu entry names and Flatpak app folders.
+pub struct Programs {
+    pub commands: Vec<str> = []
+    pub menus: Vec<str> = []
+    pub flatpaks: Vec<str> = []
+    /// The variable that makes games draw without the graphics card.
+    pub forced: Option<str> = .None
+}
+
+/// Reads the places where launcher programs are looked up.
+pub fn environment(data: str) -> Programs needs { std.sys.Env, std.sys.Fs } {
+    let commands: Vec<str> = []
+    let path = std.sys.Env.var("PATH") ?? ""
+    for dir in path.split(":") {
+        if !dir.is_empty() { commands.push(dir.clone()) }
+    }
+    let wanted_dirs = std.sys.Env.var("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share"
+    let roots: Vec<str> = []
+    for dir in wanted_dirs.split(":") {
+        if !dir.is_empty() { roots.push(dir.clone()) }
+    }
+    roots.push(data.clone())
+    let menus: Vec<str> = []
+    for dir in roots {
+        let is_flatpak = false
+        for part in dir.split("/") {
+            if part == "flatpak" { is_flatpak = true }
+        }
+        if is_flatpak { continue }
+        let entries = std.sys.Fs.list(join(dir, "applications")) ?? []
+        for e in entries {
+            if !e.name.ends_with(".desktop") { continue }
+            menus.push(e.name[..e.name.len() - 8].lower())
+        }
+    }
+    let flatpaks: Vec<str> = ["/var/lib/flatpak/app", join(data, "flatpak/app")]
+    let forced: Option<str> = .None
+    for name in ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"] {
+        if forced is .None && (std.sys.Env.var(name) ?? "").contains("lvp") { forced = .Some(name.clone()) }
+    }
+    let software = std.sys.Env.var("LIBGL_ALWAYS_SOFTWARE") ?? ""
+    if forced is .None && (software == "1" || software == "true") { forced = .Some("LIBGL_ALWAYS_SOFTWARE") }
+    Programs { commands: commands, menus: menus, flatpaks: flatpaks, forced: forced }
+}
+
+/// True when the launcher program is still installed: in PATH, as a Flatpak app, or as a menu entry.
+pub fn is_installed(program: str, programs: Programs) -> bool needs { std.sys.Fs } {
+    if program.contains(".") {
+        for dir in programs.flatpaks {
+            if dir_exists(join(dir, program)) { return true }
+        }
+        return false
+    }
+    for dir in programs.commands {
+        if file_exists(join(dir, program)) { return true }
+    }
+    for menu in programs.menus {
+        if menu.ends_with(program) { return true }
+    }
+    false
+}
+
+/// The standard launchers using explicit XDG data and config roots.
+pub fn candidates_xdg(home: str, data: str, config: str, programs: Programs) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
+    let out: Vec<proton.core.models.Launcher> = []
+    let defs: [(proton.core.models.LauncherKind, str, str, [str; 4]); 14] = [
+        (.Steam, "Steam", "steam", [join(home, ".steam/root"), join(home, ".steam/steam"), join(data, "Steam"), join(home, ".steam/debian-installation")]),
+        (.Steam, "Steam (Flatpak)", "steam-flatpak", [join(join(home, ".var/app"), "com.valvesoftware.Steam/data/Steam"), join(join(home, ".var/app"), "com.valvesoftware.Steam/.local/share/Steam"), "", ""]),
+        (.Steam, "Steam (Snap)", "steam-snap", [join(home, "snap/steam/common/.steam/root"), "", "", ""]),
+        (.Lutris, "Lutris", "lutris", [join(data, "lutris"), "", "", ""]),
+        (.Lutris, "Lutris (Flatpak)", "lutris-flatpak", [join(join(home, ".var/app"), "net.lutris.Lutris/data/lutris"), "", "", ""]),
+        (.Heroic, "Heroic", "heroic", [join(config, "heroic"), "", "", ""]),
+        (.Heroic, "Heroic (Flatpak)", "heroic-flatpak", [join(join(home, ".var/app"), "com.heroicgameslauncher.hgl/config/heroic"), "", "", ""]),
+        (.Bottles, "Bottles", "bottles", [join(data, "bottles"), "", "", ""]),
+        (.Bottles, "Bottles (Flatpak)", "bottles-flatpak", [join(join(home, ".var/app"), "com.usebottles.bottles/data/bottles"), "", "", ""]),
+        (.WineZgui, "WineZGUI", "winezgui", [join(data, "winezgui"), "", "", ""]),
+        (.WineZgui, "WineZGUI (Flatpak)", "winezgui-flatpak", [join(join(home, ".var/app"), "io.github.fastrizwaan.WineZGUI/data/winezgui"), "", "", ""]),
+        (.Faugus, "Faugus", "faugus", [join(data, "faugus-launcher"), join(config, "faugus-launcher"), "", ""]),
+        (.Faugus, "Faugus (Flatpak)", "faugus-flatpak", [join(join(home, ".var/app"), "io.github.Faugus.faugus-launcher/data/faugus-launcher"), join(join(home, ".var/app"), "io.github.Faugus.faugus-launcher/config/faugus-launcher"), "", ""]),
+        (.ProtonAutogen, "Proton-Autogen", "proton-autogen", [join(config, "proton-autogen"), "", "", ""]),
+    ]
+    let programs_names: [str; 14] = [
+        "steam", "com.valvesoftware.Steam", "/snap/bin/steam",
+        "lutris", "net.lutris.Lutris",
+        "heroic", "com.heroicgameslauncher.hgl",
+        "bottles", "com.usebottles.bottles",
+        "winezgui", "io.github.fastrizwaan.WineZGUI",
+        "faugus-launcher", "io.github.Faugus.faugus-launcher",
+        "proton-autogen",
+    ]
+    let seen: Vec<(proton.core.models.LauncherKind, str)> = []
+    let di: u64 = 0
+    while di < defs.len() {
+        let def = defs[di].clone()
+        let kind = def.0
+        let name = def.1.clone()
+        let id = def.2.clone()
+        let roots = def.3
+        let program = programs_names[di].clone()
+        di += 1
+        if !is_installed(program, programs) { continue }
+        let found: Option<str> = .None
+        for root in roots {
+            if root.is_empty() { continue }
+            if dir_exists(root) { found = .Some(root.clone()); break }
+        }
+        if found is .None { continue }
+        let root = match found { .Some(value) => value, .None => continue }
+        let canon = canonicalize(root)
+        let duplicate = false
+        for old in seen.view_of() {
+            if old.0 == kind && old.1 == canon { duplicate = true }
+        }
+        if duplicate { continue }
+        seen.push((kind, canon.clone()))
+        out.push(proton.core.models.Launcher {
+            id: id
+            name: name
+            kind: kind
+            root: canon
+            packaging: packaging_for(root)
+        })
+    }
+    out
+}
+
+/// The folders of this user that the app works in.
+pub struct Dirs {
+    pub home: str
+    /// Holds the files of the app itself.
+    pub config: str
+    pub cache: str
+}
+
+/// The folders that the environment names.
+pub fn dirs() -> Dirs needs { std.sys.Env, std.sys.Fs } {
+    let named = std.sys.Env.var("HOME") ?? ""
+    let home = if named.is_empty() { listed_home() } else { named }
+    Dirs {
+        home: home.clone()
+        config: join(xdg("XDG_CONFIG_HOME", home, ".config"), "proton-manager")
+        cache: join(xdg("XDG_CACHE_HOME", home, ".cache"), "proton-manager")
+    }
+}
+
+/// The home folder in the list of users, for a service or script that starts the app without `HOME`.
+/// shortcut: finds local users only, ask `getpwuid_r` when a user of a network directory needs it.
+fn listed_home() -> str needs { std.sys.Fs } {
+    let user = ""
+    for line in (std.sys.Fs.read_text("/proc/self/status") ?? "").lines() {
+        if line.starts_with("Uid:") { user = (line.split_whitespace().get(1) ?? "").clone() }
+    }
+    if user.is_empty() { return "" }
+    for line in (std.sys.Fs.read_text("/etc/passwd") ?? "").lines() {
+        let fields = std.text.split(line, ":")
+        if fields.len() > 5 && fields[2] == user { return fields[5].clone() }
+    }
+    ""
+}
+
+/// The specification ignores a value that is not absolute.
+pub fn xdg(name: str, home: str, standard: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.starts_with("/") { value } else { join(home, standard) }
+}

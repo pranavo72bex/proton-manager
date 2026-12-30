@@ -1,4 +1,4 @@
-# App logic (`proton-manager-blood/src/`, without the window)
+# App logic (`src/`, without the window)
 
 | Task | File |
 |---|---|

@@ -1,0 +1,355 @@
+/// OptiScaler beside one game's program: install, update and remove.
+///
+/// A folder next to the program holds the receipt and the game's own files that were
+/// moved out of the way, so removing it puts the game back as it was.
+namespace proton.core.optiscaler
+
+const RELEASE: str = "https://api.github.com/repos/optiscaler/OptiScaler/releases/latest"
+const STATE: str = ".proton-manager-optiscaler"
+const MAIN: str = "OptiScaler.dll"
+/// Holds the user's own settings, so an update keeps it.
+const SETTINGS: str = "OptiScaler.ini"
+/// The Windows libraries it can stand in for, most fitting first.
+pub const PROXIES: [str; 7] = ["dxgi", "winmm", "version", "dbghelp", "d3d12", "wininet", "winhttp"]
+
+pub struct Release {
+    pub version: str
+    pub url: str
+    pub sha256: str
+}
+
+pub struct Receipt {
+    pub version: str
+    /// The library it stands in for, without `.dll`.
+    pub dll: str
+    /// Every file it added, with the checksums that prove a file is still ours.
+    pub files: Map<str, Vec<str>>
+}
+
+fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
+
+pub fn latest(net: proton.core.download.Net) -> Release needs { http.Client } fails { proton.core.archive.Failure } {
+    find_release(proton.core.feeds.small_file(RELEASE, net)?) ?? fail failure("the newest OptiScaler release has no archive with a checksum")
+}
+
+pub fn find_release(text: str) -> Option<Release> {
+    let release = try { std.json.Value.parse(text)? } catch { _ => return .None }
+    let assets = release.get("assets") ?? return .None
+    if assets is .List { items } {
+        for asset in items.view_of() {
+            let named = asset.get("name") ?? continue
+            let name = (named.as_str() ?? continue).lower()
+            if !name.starts_with("optiscaler_") || !name.ends_with(".7z") { continue }
+            let digest = asset.get("digest") ?? return .None
+            let sha256 = (digest.as_str() ?? return .None).strip_prefix("sha256:") ?? return .None
+            let address = asset.get("browser_download_url") ?? return .None
+            let url = address.as_str() ?? return .None
+            if !url.starts_with("https://github.com/") { return .None }
+            let tagged = release.get("tag_name") ?? return .None
+            let version = (tagged.as_str() ?? return .None).clone()
+            while version.starts_with("v") { version = version[1..].clone() }
+            return .Some(Release { version: version, url: url.clone(), sha256: sha256.lower() })
+        }
+    }
+    .None
+}
+
+/// The release's archive, checked. The newest one stays in the cache folder for the next game.
+pub fn download(release: Release, cache: str, net: proton.core.download.Net, progress: proton.core.download.Progress) -> Vec<u8> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    let kept = proton.core.paths.join(cache, "optiscaler.7z")
+    let sum = try { proton.core.download.file_sha256(kept)? } catch { _ => "" }
+    if sum == release.sha256 { return try { std.sys.Fs.read(kept)? } catch { e => fail proton.core.archive.io_failure(e) } }
+    let part = proton.core.download.part_path(cache, release.url)
+    try { std.sys.Fs.make_dir_all(proton.core.paths.parent(part))? } catch { e => fail proton.core.archive.io_failure(e) }
+    try {
+        std.sys.Fs.with_lock<Vec<u8>>(part, .ExclusiveNonBlocking, { =>
+            proton.core.download.fetch(part, release.url, .Some(release.sha256.clone()), net, progress)?
+            let bytes = std.sys.Fs.read(part)?
+            // Without the copy, the next game only downloads it again.
+            std.sys.Fs.rename(part, kept) ?? ()
+            proton.core.download.forget(part)
+            bytes
+        })?
+    } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        std.sys.IoError { kind, path } => fail if kind == .WouldBlock { failure("this archive is already being downloaded") } else { proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path }) }
+    }
+}
+
+/// True for a path that stays inside the folder it is put in.
+fn is_inside(name: str) -> bool {
+    for part in name.split("/") {
+        if !proton.core.paths.is_component(part) { return false }
+    }
+    true
+}
+
+fn is_proxy(dll: str) -> bool { PROXIES.any(|one| one == dll) }
+
+fn state_of(folder: str) -> str { proton.core.paths.join(folder, STATE) }
+
+fn is_there(path: str) -> bool needs { std.sys.Fs } {
+    let stat: Option<std.sys.Stat> = try { std.sys.Fs.lstat(path)? }
+    stat is .Some(_)
+}
+
+fn names(files: Map<str, Vec<str>>) -> Vec<str> {
+    let out = files.keys()
+    out.sort()
+    out
+}
+
+pub fn receipt(folder: str) -> Option<Receipt> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${state_of(folder)}/receipt.json") ?? return .None
+    let value = try { std.json.Value.parse(text)? } catch { _ => return .None }
+    let version = value.get("version") ?? return .None
+    let dll = value.get("dll") ?? return .None
+    let out = Receipt { version: (version.as_str() ?? return .None).clone(), dll: (dll.as_str() ?? return .None).clone(), files: Map.new() }
+    // The file lies in the game's folder, where anything can change it.
+    if !is_proxy(out.dll) { return .None }
+    let files = value.get("files") ?? return .None
+    let .Object { keys, values } = files else { return .None }
+    for i in 0..keys.len() {
+        if !is_inside(keys[i]) { return .None }
+        let .List { items } = values[i] else { return .None }
+        let sums: Vec<str> = []
+        for one in items.view_of() { sums.push((one.as_str() ?? return .None).clone()) }
+        out.files.insert(keys[i].clone(), sums)
+    }
+    .Some(out)
+}
+
+fn write_receipt(folder: str, one: Receipt) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let path = "${state_of(folder)}/receipt.json"
+    if !is_there(path) {
+        try { std.sys.Fs.write(path, std.bytes.of_str(""))? } catch { e => fail proton.core.archive.io_failure(e) }
+    }
+    let files: Vec<str> = []
+    for name in names(one.files) {
+        files.push("${std.json.encode(name)}:${std.json.encode(one.files.get_cloned(name) ?? [])}")
+    }
+    let raw = "{\"version\":${std.json.encode(one.version)},\"dll\":${std.json.encode(one.dll)},\"files\":{${std.text.join(files, ",")}}}"
+    proton.core.store.save(path, try { std.json.format_pretty(raw)? } catch { _ => raw })?
+}
+
+/// Windows ignores the case of a name; this computer does not.
+fn find(folder: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        if entry.name.lower() == name.lower() { return .Some(entry.name.clone()) }
+    }
+    .None
+}
+
+/// The first library it can stand in for without replacing a file.
+pub fn free_proxy(folder: str) -> Option<str> needs { std.sys.Fs } {
+    for dll in PROXIES {
+        if find(folder, "$dll.dll") is .None { return .Some(dll.clone()) }
+    }
+    .None
+}
+
+/// Unpacks what a game needs, and gives the checksum of each file.
+fn unpack(archive: [u8], folder: str, dll: str) -> Map<str, str> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let files: Map<str, str> = Map.new()
+    proton.core.sevenz.read<proton.core.archive.Failure>(archive, { packed, data =>
+        let name = packed.replace("\\", "/")
+        if (name.ends_with(".dll") || name.ends_with(".ini")) && !name.starts_with("Licenses/") {
+            if !is_inside(name) { fail failure("unsafe name in the archive: $name") }
+            if name == MAIN { name = "$dll.dll" }
+            let path = proton.core.paths.join(folder, name)
+            if is_there(path) { fail failure("the OptiScaler archive has $name twice") }
+            try {
+                std.sys.Fs.make_dir_all(proton.core.paths.parent(path))?
+                std.sys.Fs.write(path, data.to_vec())?
+            } catch { e => fail proton.core.archive.io_failure(e) }
+            files.insert(name, proton.core.archive.sha256_hex(data))
+        }
+    })?
+    if !files.contains("$dll.dll") || !files.contains(SETTINGS) { fail failure("the OptiScaler archive has an unknown layout") }
+    files
+}
+
+/// Installs it beside a program, or updates the copy that is there; an update keeps its library.
+pub fn install(folder: str, dll: str, version: str, archive: [u8]) -> Receipt needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if is_running(folder) { fail failure("close the game first") }
+    let old = receipt(folder)
+    let state = state_of(folder)
+    let first = old is .None
+    if first && is_there(state) { fail failure("$state holds an unreadable record; look at it and remove it by hand") }
+    let before = old ?? Receipt { version: "", dll: dll.clone(), files: Map.new() }
+    let library = before.dll.clone()
+    if !is_proxy(library) { fail failure("$library is not a library it can replace") }
+    if first {
+        if find(folder, "$library.dll") is .Some(_) { fail failure("the game already has $library.dll; choose another library") }
+        try { std.sys.Fs.create_dir(state)? } catch { e => fail proton.core.archive.io_failure(e) }
+    }
+    try { put_files(folder, library, version, archive, before)? } catch {
+        e => {
+            if first {
+                // The first error says more than a failed clean-up.
+                let _ = try remove(folder)
+                std.sys.Fs.remove_tree(state) ?? ()
+            }
+            fail failure(e.why)
+        }
+    }
+}
+
+fn put_files(folder: str, dll: str, version: str, archive: [u8], old: Receipt) -> Receipt needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let state = state_of(folder)
+    let nth: u64 = 0
+    while is_there("$state/new-$nth") { nth += 1 }
+    let staging = "$state/new-$nth"
+    try { std.sys.Fs.create_dir(staging)? } catch { e => fail proton.core.archive.io_failure(e) }
+    defer std.sys.Fs.remove_tree(staging) ?? ()
+    let new = unpack(archive, staging, dll)?
+    let added = new.keys()
+    added.sort()
+
+    // Names every file of both versions, so removing it also works after a failure half-way.
+    let both = Receipt { version: old.version.clone(), dll: dll.clone(), files: old.files.clone() }
+    let files: Map<str, Vec<str>> = Map.new()
+    for name in added {
+        let sum = new.get_cloned(name) ?? ""
+        let sums = both.files.get_cloned(name) ?? []
+        sums.push(sum.clone())
+        both.files.insert(name.clone(), sums)
+        files.insert(name.clone(), [sum])
+    }
+    write_receipt(folder, both)?
+
+    try {
+        for name in added {
+            let target = proton.core.paths.join(folder, name)
+            let parent = proton.core.paths.parent(target)
+            let existing = find(parent, proton.core.paths.basename(name))
+            let ours = old.files.contains(name)
+            if ours && name == SETTINGS && existing is .Some(_) { continue }
+            std.sys.Fs.make_dir_all(parent)?
+            if std.sys.Fs.lstat(parent)?.kind == .Symlink { fail failure("$parent is a link") }
+            if existing is .Some(found) {
+                if !ours {
+                    let within = if name.contains("/") { proton.core.paths.join(proton.core.paths.parent(name), found) } else { found.clone() }
+                    let backup = proton.core.paths.join("$state/backup", within)
+                    std.sys.Fs.make_dir_all(proton.core.paths.parent(backup))?
+                    std.sys.Fs.rename(proton.core.paths.join(parent, found), backup)?
+                }
+            }
+            std.sys.Fs.rename(proton.core.paths.join(staging, name), target)?
+        }
+    } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
+    }
+    for name in names(old.files) {
+        if !new.contains(name) { delete_ours(folder, name, old.files.get_cloned(name) ?? [])? }
+    }
+    let one = Receipt { version: version.clone(), dll: dll.clone(), files: files }
+    write_receipt(folder, one)?
+    one
+}
+
+/// Deletes a file unless something else, such as an update of the game, wrote it.
+fn delete_ours(folder: str, name: str, sums: Vec<str>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let path = proton.core.paths.join(folder, name)
+    let stat = std.sys.Fs.lstat(path) ?? return
+    if stat.kind != .File { return }
+    if name != SETTINGS {
+        let sum = proton.core.download.file_sha256(path)?
+        if !sums.any(|one| one == sum) { return }
+    }
+    try { std.sys.Fs.remove(path)? } catch { e => fail proton.core.archive.io_failure(e) }
+    // A folder that holds other files must stay.
+    if name.contains("/") {
+        let parent = proton.core.paths.parent(path)
+        let kind = (std.sys.Fs.lstat(parent) ?? return).kind
+        let left = std.sys.Fs.list(parent) ?? return
+        if kind == .Dir && left.is_empty() { std.sys.Fs.remove(parent) ?? () }
+    }
+}
+
+/// Removes its files, and puts back those of the game.
+pub fn remove(folder: str) -> Receipt needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if is_running(folder) { fail failure("close the game first") }
+    let one = receipt(folder) ?? fail failure("OptiScaler was not installed here by this app")
+    for name in names(one.files) { delete_ours(folder, name, one.files.get_cloned(name) ?? [])? }
+    let state = state_of(folder)
+    try {
+        restore("$state/backup", folder)?
+        std.sys.Fs.remove_tree(state)?
+    } catch { e => fail proton.core.archive.io_failure(e) }
+    one
+}
+
+fn restore(backup: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_there(backup) { return }
+    for entry in std.sys.Fs.list(backup)? {
+        let from = proton.core.paths.join(backup, entry.name)
+        let target = proton.core.paths.join(folder, entry.name)
+        if entry.kind == .Dir {
+            std.sys.Fs.make_dir_all(target)?
+            restore(from, target)?
+        } else if !is_there(target) {
+            std.sys.Fs.rename(from, target)?
+        }
+    }
+}
+
+/// True while a process uses a file of the folder.
+fn is_running(folder: str) -> bool needs { std.sys.Fs } {
+    let inside = std.bytes.of_str("${proton.core.paths.canonicalize(folder)}/")
+    for entry in std.sys.Fs.list("/proc") ?? [] {
+        if (std.num.parse_u64(entry.name) ?? 0) == 0 { continue }
+        let maps = std.sys.Fs.read("/proc/${entry.name}/maps") ?? continue
+        if std.bytes.find(maps, 0, maps.len(), inside) < maps.len() { return true }
+    }
+    false
+}
+
+const HELPERS: [str; 14] = [
+    "crash", "unins", "setup", "install", "redist", "launcher", "dxwebsetup", "dotnet", "report", "helper", "cefprocess", "easyanticheat",
+    "battleye", "update",
+]
+
+/// The 64-bit programs of a game, the most likely one first.
+pub fn programs(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    walk(folder, 0, mut found)
+    found.sort_by_key(|path| {
+        let unity = std.sys.Fs.exists(proton.core.paths.join(proton.core.paths.parent(path), "UnityPlayer.dll")) ?? false
+        let stat: Option<std.sys.Stat> = try { proton.core.paths.stat(path)? }
+        let size: u64 = match stat { .Some(s) => s.len, .None => 0 }
+        (!path.lower().ends_with("-shipping.exe"), !unity, 18446744073709551615 - size, path.clone())
+    })
+    found
+}
+
+// shortcut: looks eight folders deep, raise it if a game keeps its program lower.
+fn walk(folder: str, depth: u32, mut found: Vec<str>) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        let name = entry.name.lower()
+        let path = proton.core.paths.join(folder, entry.name)
+        // Does not follow links.
+        if entry.kind == .Dir && depth < 8 && !name.starts_with(".") && !name.contains("redist") {
+            walk(path, depth + 1, mut found)
+        } else if entry.kind == .File && name.ends_with(".exe") && !HELPERS.any(|helper| name.contains(helper)) && is_program(path) {
+            found.push(path)
+        }
+    }
+}
+
+/// True for a 64-bit Windows program; OptiScaler has no other build.
+pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    let head = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let _ = std.sys.Fs.read_at(fd, 0, 4096, mut head)?
+    } catch { _ => return false }
+    let b = head.view_of()
+    if b.len < 64 || b[0] != 77 || b[1] != 90 { return false }
+    let at = b[60].to_u64() + b[61].to_u64() * 256 + b[62].to_u64() * 65536 + b[63].to_u64() * 16777216
+    if at + 24 > b.len { return false }
+    // "PE", two zeros and the machine type of x86-64; the last flag marks a library.
+    b[at] == 80 && b[at + 1] == 69 && b[at + 2] == 0 && b[at + 3] == 0 && b[at + 4] == 100 && b[at + 5] == 134 && b[at + 23] & 32 == 0
+}

@@ -1,0 +1,653 @@
+namespace proton.state
+
+/// One line of the tables of tools.
+pub struct ToolRow {
+    /// The id of a provider, "valve", or empty for a folder of unknown origin.
+    pub source: str
+    pub name: str
+    pub entry: Option<proton.core.feeds.Entry> = .None
+    /// The installed folder.
+    pub path: str = ""
+    pub steam_id: u64 = 0
+    pub installed: bool = false
+    pub preview: bool = false
+    pub external: bool = false
+    pub broken: bool = false
+    /// The release that brings back the files of a broken folder.
+    pub fix: Option<proton.core.feeds.Entry> = .None
+}
+
+/// A version to download. `replace` is the folder it takes the place of.
+pub struct Download {
+    pub launcher: proton.core.models.Launcher
+    pub entry: proton.core.feeds.Entry
+    pub replace: str = ""
+}
+
+/// What the running download reported last.
+pub struct Progress {
+    pub received: u64 = 0
+    pub total: u64 = 0
+    pub unpacking: bool = false
+    pub retrying: bool = false
+    /// The bytes that were there, and the ticks since, when the transfer began.
+    pub had: u64 = 0
+    pub ticks: u64 = 0
+}
+
+/// What a new version still needs before a game uses it.
+pub struct Offer {
+    pub launcher: proton.core.models.Launcher
+    /// The name Steam stores; empty for a tool that is not a Proton build.
+    pub tool: str
+    pub restart: bool
+    /// A game runs, and the user was told that it closes with Steam.
+    pub warned: bool = false
+}
+
+/// Steam was asked to close and is started again when it has.
+pub struct Restart { pub launcher: proton.core.models.Launcher, pub ticks: u64 = 0 }
+
+pub enum Retry {
+    None
+    Lists
+    Download(Download)
+}
+
+pub fn source_name(s: State, id: str) -> str {
+    if id == "valve" { return "Valve" }
+    if source_of(s, id) is .Some(p) { p.title.clone() } else { "—" }
+}
+
+/// All sources, with those of the user's list.
+pub fn sources(s: State) -> Vec<proton.core.releases.Provider> {
+    proton.core.catalog.providers(s.catalog)
+}
+
+pub fn source_of(s: State, id: str) -> Option<proton.core.releases.Provider> {
+    for p in s.catalog { if p.id == id { return .Some(p.clone()) } }
+    proton.core.releases.provider(id)
+}
+
+pub fn is_steam(s: State) -> bool { if target(s) is .Some(l) { l.kind == .Steam } else { false } }
+
+pub fn has_library(s: State) -> bool { if target(s) is .Some(l) { proton.core.changes.has_library(l) } else { false } }
+
+/// The installed folders of the current launcher.
+pub fn installed_folders(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    let launcher = target(s) ?? return out
+    for tool in s.tools { if tool.launcher_id == launcher.id && !tool.id.starts_with("system:") { out.push(tool.folder.clone()) } }
+    out
+}
+
+/// Puts the entries in the order of their sources, and keeps the order inside one source.
+pub fn in_order(mut entries: Vec<proton.core.feeds.Entry>, all: Vec<proton.core.releases.Provider>) {
+    let position: std.Map<str, u64> = std.Map.new()
+    for idx in 0..all.len() { position.insert(all[idx].id.clone(), idx) }
+    entries.sort_by_key(|e| position.get(e.provider) ?? all.len())
+}
+
+/// Works out what the lists say after one of them, the launcher or a setting changed. It reads the disk, so a frame must not.
+pub fn sort_out(mut s: State) needs { proton.core.look.Disk } {
+    s.installed_rows = []
+    s.available_rows = []
+    s.updates = []
+    s.game_updates = []
+    s.supported = []
+    let launcher = target(s) ?? return
+    let all = sources(s)
+    for idx in 0..all.len() {
+        if proton.core.look.Disk.supports(launcher, all[idx].id, all[idx].category) { s.supported.push(all[idx].id.clone()) }
+    }
+    in_order(mut s.online, all)
+    let steam = launcher.kind == .Steam
+    if steam {
+        for (name, id) in proton.core.valve.TOOLS {
+            let row = ToolRow { source: "valve", name: name.clone(), steam_id: id, installed: s.valve.contains(id) }
+            if row.installed { s.installed_rows.push(row.clone()) }
+            s.available_rows.push(row)
+        }
+    }
+    let folders = installed_folders(s)
+    for path in folders {
+        let row = ToolRow { source: "", name: proton.core.paths.basename(path), path: path.clone(), installed: true }
+        for entry in s.online {
+            if !proton.core.look.Disk.holds(launcher, path, entry) { continue }
+            row.source = entry.provider.clone()
+            row.name = entry.name.clone()
+            row.preview = entry.preview
+            row.entry = .Some(entry.clone())
+            row.fix = .Some(entry.clone())
+            break
+        }
+        for fact in s.folders { if fact.path == path { row.external = fact.external; row.broken = fact.broken } }
+        s.installed_rows.push(row)
+    }
+    for entry in s.online {
+        if !s.supported.contains(entry.provider) { continue }
+        let row = ToolRow { source: entry.provider.clone(), name: entry.name.clone(), entry: .Some(entry.clone()), preview: entry.preview }
+        if proton.core.look.Disk.folder_of(launcher, folders, entry) is .Some(path) {
+            row.path = path.clone()
+            row.installed = true
+            row.fix = .Some(entry.clone())
+            for fact in s.folders { if fact.path == path { row.external = fact.external; row.broken = fact.broken } }
+        }
+        s.available_rows.push(row)
+    }
+    s.updates = proton.core.look.Disk.updates(launcher, folders, s.online, s.settings.kept)
+    for game in s.games {
+        let found: Option<proton.core.install.Update> = .None
+        if !s.updates.is_empty() && game.launcher_id == launcher.id && tool_of(s, game) is .Some(name) {
+            for update in s.updates {
+                for tool in s.tools { if found is .None && tool.folder == update.old && tool.name == name { found = .Some(update.clone()) } }
+            }
+        }
+        s.game_updates.push(found)
+    }
+}
+
+pub fn source_visible(s: State, id: str) -> bool {
+    if source_of(s, id) is .Some(p) { !proton.core.releases.hidden(p, s.settings.show_niche, s.settings.show_legacy) } else { true }
+}
+
+/// The version for people who do not want to choose.
+pub fn recommended(s: State) -> Option<ToolRow> {
+    let stable: Vec<ToolRow> = []
+    let names: Vec<str> = []
+    for row in s.available_rows {
+        if row.source == "valve" || row.preview || !source_visible(s, row.source) { continue }
+        stable.push(row.clone())
+        names.push(row.name.clone())
+    }
+    if stable.is_empty() { return .None }
+    let best = proton.core.system.best_build(names.view_of())
+    for row in stable { if best is .Some(name) && row.name == name { return .Some(row.clone()) } }
+    .Some(stable[0].clone())
+}
+
+pub fn available(s: State) -> Vec<ToolRow> {
+    let out: Vec<ToolRow> = []
+    if !s.settings.advanced {
+        if recommended(s) is .Some(row) { out.push(row.clone()) }
+        return out
+    }
+    for row in s.available_rows { if (!row.preview || s.settings.show_previews) && source_visible(s, row.source) { out.push(row.clone()) } }
+    out
+}
+
+/// What the table of tools lists. A search looks in every source, also from the page of one.
+pub fn shown_tools(s: State) -> Vec<ToolRow> {
+    let out: Vec<ToolRow> = []
+    let words = s.query.lower().split_whitespace()
+    let all = if s.place == .Installed { s.installed_rows.clone() } else { available(s) }
+    for row in all {
+        if words.is_empty() {
+            if s.place is .From(source) && source != row.source { continue }
+        } else {
+            let text = "${source_name(s, row.source)} ${row.name}".lower()
+            let every = true
+            for word in words { if !text.contains(word) { every = false } }
+            if !every { continue }
+        }
+        out.push(row.clone())
+    }
+    out
+}
+
+pub fn update_of(s: State, path: str) -> Option<proton.core.install.Update> {
+    if path.is_empty() { return .None }
+    for update in s.updates { if update.old == path { return .Some(update.clone()) } }
+    .None
+}
+
+/// The name that games store for an installed version.
+fn stored_name(s: State, row: ToolRow) -> str {
+    if row.source == "valve" { return proton.core.valve.mapping_name(row.name) }
+    // Steam reads the name from a file in the folder; the others use the name of the folder.
+    if is_steam(s) { for tool in s.tools { if tool.folder == row.path { return tool.name.clone() } } }
+    proton.core.paths.basename(row.path)
+}
+
+/// How many games of the launcher use a version; Steam's default counts as one.
+pub fn used_by(s: State, row: ToolRow) -> u64 {
+    let launcher = target(s) ?? return 0
+    let name = stored_name(s, row)
+    let count: u64 = if s.default_tool is .Some(tool) && tool == name { 1 } else { 0 }
+    for game in s.games { if game.launcher_id == launcher.id && game.runner is .Some(tool) && tool == name { count += 1 } }
+    count
+}
+
+fn same_download(d: Download, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry) -> bool {
+    d.launcher.id == launcher.id && d.entry.provider == entry.provider && d.entry.folder == entry.folder
+}
+
+/// The place of a version in the queue; the first one is running.
+pub fn queued(s: State, entry: proton.core.feeds.Entry) -> Option<u64> {
+    let launcher = target(s) ?? return .None
+    for idx in 0..s.queue.len() { if same_download(s.queue[idx], launcher, entry) { return .Some(idx) } }
+    .None
+}
+
+/// Has Steam install or remove one of Valve's own versions.
+fn ask_steam(mut s: State, link: str, name: str) {
+    let launcher = target(s) ?? return
+    s.outbox.push(.Tell { run: steam_run(launcher, link), text: "${proton.i18n.t(s.lang, "sent_to_steam")}: $name" })
+}
+
+fn steam_run(launcher: proton.core.models.Launcher, last: str) -> proton.core.runner.Run {
+    let words = steam_command(launcher.id)
+    let args: Vec<str> = []
+    for word in words[1..] { args.push(word.clone()) }
+    if !last.is_empty() { args.push(last.clone()) }
+    proton.core.runner.Run { program: words[0].clone(), args: args, env: [], cwd: "" }
+}
+
+pub fn install_valve(mut s: State, id: u64, name: str) { ask_steam(mut s, "steam://install/$id", name) }
+
+pub fn install(mut s: State, entry: proton.core.feeds.Entry, replace: str) needs { proton.core.look.Disk } {
+    let launcher = target(s) ?? return
+    install_in(mut s, launcher, entry, replace)
+}
+
+pub fn install_in(mut s: State, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, replace: str) needs { proton.core.look.Disk } {
+    say(mut s, "")
+    let dir = proton.core.look.Disk.tool_dir(launcher, entry.category) ?? return
+    try { proton.core.look.Disk.takes_files(dir)? } catch { e => { fail_with(mut s, "download_failed", e.why); return } }
+    // A version that a game asks for has no address or checksum; the lists can have them.
+    let wanted = entry.clone()
+    for known in s.online { if known.provider == entry.provider && known.folder == entry.folder { wanted = known.clone(); break } }
+    for one in s.queue { if same_download(one, launcher, wanted) { return } }
+    s.queue.push(Download { launcher: launcher.clone(), entry: wanted, replace: replace.clone() })
+    start_next(mut s)
+}
+
+pub fn start_next(mut s: State) {
+    if s.running || s.queue.is_empty() { return }
+    s.running = true
+    s.stopping = false
+    s.progress = Progress {}
+    s.outbox.push(.Install { id: s.queue[0].entry.folder.clone(), launcher: s.queue[0].launcher.clone(), entry: s.queue[0].entry.clone() })
+}
+
+pub fn update_all(mut s: State) needs { proton.core.look.Disk } {
+    for update in s.updates.clone() { install(mut s, update.latest, update.old) }
+}
+
+fn drop_at(mut s: State, idx: u64) {
+    let left: Vec<Download> = []
+    for nth in 0..s.queue.len() { if nth != idx { left.push(s.queue[nth].clone()) } }
+    s.queue = left
+}
+
+/// Takes one version out of the queue, or stops its download.
+pub fn cancel(mut s: State, idx: u64) {
+    if idx >= s.queue.len() { return }
+    if idx == 0 && s.running { s.stopping = true } else { drop_at(mut s, idx) }
+}
+
+pub fn cancel_all(mut s: State) {
+    if s.running {
+        s.queue = [s.queue[0].clone()]
+        s.stopping = true
+    } else { s.queue = [] }
+}
+
+/// Ends the running download: says how it went and starts the next one.
+pub fn follow(mut s: State, folder: str, why: str, unverified: bool) needs { proton.core.look.Disk } {
+    if !s.running || s.queue.is_empty() { return }
+    let job = s.queue[0].clone()
+    drop_at(mut s, 0)
+    let stopped = s.stopping
+    s.running = false
+    s.stopping = false
+    let summary = ""
+    if why.is_empty() {
+        let kept: Vec<proton.core.changes.Edit> = []
+        for edit in s.pending { if !(edit.change is .Remove { path } && path == folder) { kept.push(edit.clone()) } }
+        s.pending = kept
+        summary = "${proton.i18n.t(s.lang, "downloaded_to")} $folder"
+        if !job.replace.is_empty() && job.replace != folder {
+            try {
+                let edits = proton.core.look.Disk.replace(s.launchers, job.launcher, s.home, job.replace, folder)?
+                let removes = false
+                for edit in edits { if edit.change is .Remove { .. } { removes = true } }
+                if !removes { summary = "$summary. ${proton.i18n.t(s.lang, "old_kept")}" }
+                change_all(mut s, edits, "")
+            } catch { e => summary = "$summary. ${proton.i18n.t(s.lang, "old_kept")} (${e.why})" }
+        }
+        if unverified { summary = "$summary. ${proton.i18n.t(s.lang, "unverified")}" }
+        if offer_next(mut s, job.launcher, folder, job.replace.is_empty()) { summary = "$summary. ${proton.i18n.t(s.lang, "restart_steam")}" }
+        // An earlier failure in the queue stays readable.
+        if s.error.is_empty() { say(mut s, summary) }
+    } else if !stopped {
+        summary = "${proton.i18n.t(s.lang, "download_failed")}: $why"
+        fail_with(mut s, "download_failed", why)
+        s.retry = .Download(job.clone())
+    }
+    s.outbox.push(.Load)
+    start_next(mut s)
+    if s.queue.is_empty() && s.list == .Downloads { s.list = .None }
+    if !summary.is_empty() && !s.active && !s.running { s.outbox.push(.Notify { text: summary }) }
+}
+
+/// Offers what a new version still needs; true when Steam must restart to see it.
+pub fn offer_next(mut s: State, launcher: proton.core.models.Launcher, folder: str, fresh: bool) -> bool needs { proton.core.look.Disk } {
+    if launcher.kind != .Steam { return false }
+    // Edits that wait for Steam to close have their own notice.
+    let restart = s.pending.is_empty() && proton.core.look.Disk.running(launcher)
+    let tool = if fresh && proton.core.look.Disk.exists(proton.core.paths.join(folder, "proton")) { proton.core.look.Disk.tool_name(folder) } else { "" }
+    if restart || !tool.is_empty() { s.offer = .Some(Offer { launcher: launcher.clone(), tool: tool, restart: restart }) }
+    restart
+}
+
+pub fn install_files(mut s: State, files: Vec<str>) {
+    if s.tidying { return }
+    let launcher = target(s) ?? return
+    s.tidying = true
+    say(mut s, "${proton.i18n.t(s.lang, "unpacking")}…")
+    s.outbox.push(.Unpack { launcher: launcher, files: files.clone() })
+}
+
+pub fn uninstall(mut s: State, row: ToolRow) needs { proton.core.look.Disk } {
+    if row.steam_id > 0 { ask_steam(mut s, "steam://uninstall/${row.steam_id}", row.name); return }
+    let launcher = target(s) ?? return
+    if row.path.is_empty() || !s.removing.is_empty() { return }
+    let waiting = s.writing.clone()
+    for edit in s.pending { waiting.push(edit.clone()) }
+    let users: Vec<proton.core.changes.User> = []
+    let edits: Vec<proton.core.changes.Edit> = []
+    try {
+        proton.core.look.Disk.takes_files(proton.core.paths.parent(row.path))?
+        users = proton.core.look.Disk.users(s.launchers, s.home, row.path)?
+        edits = proton.core.look.Disk.retire(launcher, row.path, users, waiting)?
+    } catch { e => { fail_with(mut s, "uninstall_failed", e.why); return } }
+    // The first click names the games that lose the version; the second one acts.
+    if (!users.is_empty() || used_by(s, row) > 0) && s.confirming != row.path {
+        s.confirming = row.path.clone()
+        let names: Vec<str> = []
+        for user in users {
+            let name = if user.name.is_empty() { proton.i18n.t(s.lang, "steam_default_setting") } else { user.name.clone() }
+            names.push("$name (${user.launcher.name})")
+        }
+        if !names.is_empty() { fail_with(mut s, "games_lose_tool", std.text.join(names, ", ")) }
+        return
+    }
+    s.confirming = ""
+    say(mut s, "")
+    if !users.is_empty() || edits.len() > 1 || s.saving {
+        change_all(mut s, edits, "${proton.i18n.t(s.lang, "uninstalled")}: ${row.name}")
+        return
+    }
+    s.removing = row.path.clone()
+    s.outbox.push(.Remove { launcher: launcher, path: row.path.clone(), name: row.name.clone() })
+}
+
+/// Reads the release lists this launcher can use; `fresh` skips the cache.
+pub fn refresh(mut s: State, fresh: bool) {
+    say(mut s, "")
+    s.outbox.push(.Load)
+    if !s.settings.catalog.is_empty() { ask_catalog(mut s, false) }
+    ask_lists(mut s, fresh)
+}
+
+/// A list that is being read.
+pub struct Wait {
+    pub key: str
+    pub source: str
+    pub next: Option<proton.jobs.Job> = .None
+}
+
+/// Reads a list, one at a time for each key, so that an old answer cannot come after a newer one. False while it waits for one.
+fn ask_once(mut s: State, key: str, source: str, again: bool, job: proton.jobs.Job) -> bool {
+    for i in 0..s.waits.len() {
+        if s.waits[i].key != key { continue }
+        if again || s.waits[i].source != source {
+            s.waits[i].source = source.clone()
+            s.waits[i].next = .Some(job.clone())
+        }
+        return false
+    }
+    s.waits.push(Wait { key: key.clone(), source: source.clone() })
+    s.outbox.push(job.clone())
+    true
+}
+
+/// True when the answer is too old, because the list was asked for again since.
+fn asks_again(mut s: State, key: str) -> bool {
+    for i in 0..s.waits.len() {
+        if s.waits[i].key != key { continue }
+        if s.waits[i].next is .Some(job) {
+            s.outbox.push(job.clone())
+            s.waits[i].next = .None
+            return true
+        }
+    }
+    s.waits.retain(|one| one.key != key)
+    false
+}
+
+pub fn ask_catalog(mut s: State, asked: bool) { let _ = ask_once(mut s, "catalog", "", asked, .Catalog { asked: asked }) }
+
+pub fn ask_lists(mut s: State, fresh: bool) {
+    for feed in proton.core.feeds.feeds(sources(s)) {
+        let wanted = false
+        for p in sources(s) { if same_list(p, feed) && s.supported.contains(p.id) { wanted = true } }
+        if !wanted { continue }
+        let url = proton.core.releases.api_endpoint(feed.api)
+        s.failed.retain(|one| one != url)
+        if ask_once(mut s, url, feed.id, fresh, .Releases { feed: feed.clone(), fresh: fresh }) { s.loading += 1 }
+    }
+}
+
+fn same_list(a: proton.core.releases.Provider, b: proton.core.releases.Provider) -> bool {
+    proton.core.releases.api_endpoint(a.api) == proton.core.releases.api_endpoint(b.api)
+}
+
+/// Takes in one release list.
+pub fn listed(mut s: State, feed: proton.core.releases.Provider, entries: Vec<proton.core.feeds.Entry>, problem: str, why: str) needs { proton.core.look.Disk } {
+    if asks_again(mut s, proton.core.releases.api_endpoint(feed.api)) { return }
+    if s.loading > 0 { s.loading -= 1 }
+    if why.is_empty() {
+        if !problem.is_empty() { fail_with(mut s, "saved_list", "${feed.title}: $problem") }
+        let kept: Vec<proton.core.feeds.Entry> = []
+        for entry in s.online {
+            let same = if source_of(s, entry.provider) is .Some(p) { same_list(p, feed) } else { true }
+            if !same { kept.push(entry.clone()) }
+        }
+        // A built-in source can still share the list of one that the user replaced.
+        for entry in entries { if source_of(s, entry.provider) is .Some(p) { if same_list(p, feed) { kept.push(entry.clone()) } } }
+        s.online = kept
+        sort_out(mut s)
+    } else {
+        s.failed.push(proton.core.releases.api_endpoint(feed.api))
+        fail_with(mut s, "load_failed", "${feed.title}: $why")
+    }
+    if s.loading > 0 { return }
+    if s.settings.auto_update { update_all(mut s) }
+    if s.startup_checked { return }
+    s.startup_checked = true
+    if s.settings.check_updates_on_start && !s.settings.auto_update && !s.updates.is_empty() && s.banner.is_empty() && s.error.is_empty() {
+        say(mut s, "${s.updates.len()} ${proton.i18n.t(s.lang, "updates_available")}")
+    }
+}
+
+/// Takes in the user's list of sources.
+pub fn catalog_read(mut s: State, found: Vec<proton.core.releases.Provider>, asked: bool) needs { proton.core.look.Disk } {
+    if found != s.catalog {
+        s.catalog = found.clone()
+        let kept: Vec<proton.core.feeds.Entry> = []
+        for entry in s.online { if source_of(s, entry.provider) is .Some(_) { kept.push(entry.clone()) } }
+        s.online = kept
+        sort_out(mut s)
+        fit_view(mut s)
+        say(mut s, "")
+        ask_lists(mut s, false)
+    }
+    if asked { say(mut s, "${proton.i18n.t(s.lang, "catalog_loaded")}: ${found.len()}") }
+}
+
+pub fn save_settings(mut s: State) { s.outbox.push(.Save { settings: s.settings.clone() }) }
+
+/// Leaves a version out of updates, or takes it in again.
+pub fn toggle_kept(mut s: State, folder: str) needs { proton.core.look.Disk } {
+    if s.settings.kept.contains(folder) { s.settings.kept.retain(|path| path != folder) } else { s.settings.kept.push(folder.clone()) }
+    save_settings(mut s)
+    sort_out(mut s)
+}
+
+pub fn choose_launcher(mut s: State, id: str) needs { proton.core.look.Disk } {
+    s.settings.launcher = id.clone()
+    s.selected_launcher = id.clone()
+    save_settings(mut s)
+    s.selected = []
+    s.game_filter = .All
+    s.confirming = ""
+    s.unused = []
+    s.searched = false
+    s.default_tool = .None
+    if s.view == .All || s.view == .System || s.view == .Settings { s.view = .Tools }
+    sort_out(mut s)
+    fit_view(mut s)
+    refresh(mut s, false)
+}
+
+/// Leaves a page that the current launcher does not have.
+pub fn fit_view(mut s: State) {
+    if (s.view == .Games && !has_library(s)) || (s.view == .All && s.launchers.len() < 2) { s.view = .Tools }
+    if s.place is .From(source) && !(if source == "valve" { is_steam(s) } else { s.supported.contains(source) }) { s.place = .Overview }
+}
+
+/// Adds a folder of tools, unless a launcher already uses it.
+pub fn use_folder(mut s: State, chosen: str) needs { proton.core.look.Disk } {
+    let path = proton.core.look.Disk.canonicalize(chosen)
+    for launcher in s.launchers {
+        for (dir, _) in proton.core.look.Disk.tool_dirs(launcher) {
+            if proton.core.look.Disk.exists(dir) && proton.core.look.Disk.canonicalize(dir) == path { fail_with(mut s, "folder_is_known", launcher.name); return }
+        }
+    }
+    s.settings.custom_folders.push(path.clone())
+    let launcher = proton.core.look.Disk.custom_launcher(path)
+    s.launchers.push(launcher.clone())
+    choose_launcher(mut s, launcher.id)
+}
+
+/// Takes an added folder out of the list; its files stay.
+pub fn drop_folder(mut s: State, path: str) needs { proton.core.look.Disk } {
+    s.settings.custom_folders.retain(|folder| folder != path)
+    save_settings(mut s)
+    s.launchers.retain(|launcher| launcher.kind != .Custom || launcher.root != path)
+    sort_out(mut s)
+    fit_view(mut s)
+    refresh(mut s, false)
+}
+
+/// Asks Steam to close, so that the waiting edits can be saved, and starts it again after that.
+pub fn close_steam(mut s: State) {
+    for edit in s.pending {
+        if edit.launcher.kind != .Steam { continue }
+        s.outbox.push(.Tell { run: steam_run(edit.launcher, "-shutdown"), text: "" })
+        s.reopen = .Some(Restart { launcher: edit.launcher.clone() })
+        return
+    }
+}
+
+/// Closes Steam and starts it again; asks once more when that would close a game.
+pub fn restart_steam(mut s: State) needs { proton.core.look.Disk } {
+    let offer = s.offer.clone() ?? return
+    if !offer.warned && proton.core.look.Disk.game_running() {
+        offer.warned = true
+        s.offer = .Some(offer)
+        return
+    }
+    offer.restart = false
+    say(mut s, "")
+    s.offer = if offer.tool.is_empty() { .None } else { .Some(offer.clone()) }
+    s.outbox.push(.Tell { run: steam_run(offer.launcher, "-shutdown"), text: "" })
+    s.restart = .Some(Restart { launcher: offer.launcher.clone() })
+}
+
+/// Starts Steam once it has closed. Called on every tick.
+pub fn follow_restart(mut s: State) needs { proton.core.look.Disk } {
+    if s.reopen is .Some(one) { s.reopen = .Some(Restart { launcher: one.launcher.clone(), ticks: one.ticks + 1 }) }
+    let restart = s.restart.clone() ?? return
+    restart.ticks += 1
+    s.restart = .Some(restart.clone())
+    if restart.ticks % 10 != 0 { return }
+    // Edits can be saved only while Steam is closed.
+    if s.pending.is_empty() && !s.saving && !proton.core.look.Disk.running(restart.launcher) {
+        s.outbox.push(.Tell { run: steam_run(restart.launcher, ""), text: "" })
+        s.restart = .None
+    } else if restart.ticks >= 600 {
+        s.restart = .None
+        fail_with(mut s, "restart_failed", "Steam")
+    }
+}
+
+pub fn page_name(s: State) -> str {
+    match s.view {
+        .All => "all"
+        .Games => "games"
+        .System => "system"
+        .Settings => "settings"
+        .Tools => match s.place {
+            .Overview => "overview"
+            .Installed => "installed"
+            .From(source) => if source == "valve" { "source:Valve" } else { "source:$source" }
+        }
+    }
+}
+
+/// Opens the page that `page_name` wrote.
+pub fn open_named(mut s: State, name: str) {
+    s.view = .Tools
+    s.place = .Overview
+    match name {
+        "all" => s.view = .All
+        "games" => s.view = .Games
+        "system" => s.view = .System
+        "settings" => s.view = .Settings
+        "installed" => s.place = .Installed
+        "source:Valve" => s.place = .From("valve")
+        _ => if name.starts_with("source:") {
+            let id = name[7..].clone()
+            if source_of(s, id) is .Some(_) { s.place = .From(id) }
+        }
+    }
+}
+
+/// Empties the search and remembers the page when another one is shown.
+pub fn follow_page(mut s: State) {
+    let page = page_name(s)
+    let launcher = if target(s) is .Some(l) { l.id.clone() } else { "" }
+    let shown = "$page\n$launcher\n${s.settings.language ?? ""}"
+    if s.shown_page == shown { return }
+    let first = s.shown_page.is_empty()
+    s.shown_page = shown
+    if !first { s.query = "" }
+    if s.settings.page != page {
+        s.settings.page = page
+        save_settings(mut s)
+    }
+}
+
+/// "12.3 MB/s · 0:42", once there is something to say.
+pub fn rate_text(s: State) -> str {
+    let p = s.progress
+    if p.retrying { return proton.i18n.t(s.lang, "retrying") }
+    if p.ticks < 10 || p.received <= p.had || p.received == p.total { return "" }
+    let speed = (p.received - p.had) * 10 / p.ticks
+    if speed == 0 { return "" }
+    let text = "${size_text(speed)}/s"
+    if p.total <= p.received { return text }
+    let left = (p.total - p.received) / speed
+    let secs = left % 60
+    let clock = "${left / 60}:${if secs < 10 { "0" } else { "" }}$secs"
+    "$text · ${proton.i18n.t(s.lang, "time_left").replace("{}", clock)}"
+}
+
+/// "12.3 MB", in the units that download pages use.
+pub fn size_text(bytes: u64) -> str {
+    let tenths = (bytes + 50000) / 100000
+    "${tenths / 10}.${tenths % 10} MB"
+}

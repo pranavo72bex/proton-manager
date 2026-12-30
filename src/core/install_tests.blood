@@ -1,0 +1,246 @@
+namespace proton.core.install
+
+fn steam() -> proton.core.models.Launcher {
+    proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: .Native }
+}
+
+fn version(name: str, preview: bool) -> proton.core.feeds.Entry {
+    proton.core.feeds.Entry { provider: "steamtinkerlaunch", category: .Proton, name: name.clone(), folder: name.clone(), url: "https://example.org/$name.zip", size: 0, sha256: .None, sums: .Some(("https://example.org/sums", "$name.zip")), preview: preview }
+}
+
+const DIRS_HOME: str = "/home/u"
+
+fn dirs() -> proton.core.paths.Dirs { proton.core.paths.Dirs { home: DIRS_HOME, config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" } }
+
+/// Installs a version whose checksum file says `sum`; returns the folder or the reason.
+fn run(sum: str) -> (str, bool, u64) fails { std.sys.IoError } {
+    let archive = proton.core.zip.bytes(proton.core.zip.SCRIPT)
+    let file = http.StubRoute.ok(.Get, .Url { url: "https://example.org/stl-14.zip" }, 200, http.ClientHeaders.new(), archive)
+    let sums = http.StubRoute.text(.Get, .Url { url: "https://example.org/sums" }, 200, "$sum  stl-14.zip\n")
+    provide { std.sys.MemFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move file).with_route(move sums)) } {
+            std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+            let progress = proton.core.download.Progress {}
+            let got = try { install(steam(), version("stl-14", false), dirs(), proton.core.download.Net {}, progress)? } catch { e => e.why }
+            (got, std.sys.Fs.exists("/s/compatibilitytools.d/stl-14/compatibilitytool.vdf")?, (std.sys.Fs.list("/s/compatibilitytools.d")?).len())
+        }
+    }
+}
+
+test "a version is installed after its checksum file agrees" {
+    let sum = proton.core.archive.sha256_hex(proton.core.zip.bytes(proton.core.zip.SCRIPT))
+    let (folder, there, count) = run(sum)?
+    assert folder == "/s/compatibilitytools.d/stl-14"
+    assert there
+    assert count == 1
+    let (why, there, count) = run(std.text.repeat("0", 64))?
+    assert why == "the download does not match its SHA-256 checksum"
+    assert !there
+    assert count == 0
+}
+
+test "an update replaces the newest installed version and skips previews" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+        let online: Vec<proton.core.feeds.Entry> = [version("v4", true), version("v3", false), version("v2", false), version("v1", false)]
+        let old = "/s/compatibilitytools.d/v1"
+        let newer = "/s/compatibilitytools.d/v2"
+        let found = updates(steam(), [old.clone(), newer.clone()], online, [])
+        assert found.len() == 1
+        assert found[0].old == newer
+        assert found[0].latest.name == "v3"
+        assert updates(steam(), [old.clone()], online, [old.clone()]).is_empty()
+        assert updates(steam(), [old.clone(), "/s/compatibilitytools.d/v3"], online, []).is_empty()
+    }
+}
+
+const CONFIG: str = "/s/config/config.vdf"
+
+/// A Steam with one game that uses the version `stl-13`.
+fn one_game() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for folder in ["steamapps", "config", "compatibilitytools.d/stl-13"] { std.sys.Fs.make_dir_all("/s/$folder")? }
+    std.sys.Fs.make_dir_all("/home/u")?
+    std.sys.Fs.write("/s/steamapps/appmanifest_10.acf", std.bytes.of_str("\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n\t\"name\"\t\t\"One\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"One\"\n}\n"))?
+    std.sys.Fs.write(CONFIG, std.bytes.of_str("\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"10\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"stl-13\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"))?
+    let tool = "\"compatibilitytools\"\n{\n\t\"compat_tools\"\n\t{\n\t\t\"stl-13\"\n\t\t{\n\t\t\t\"install_path\" \".\"\n\t\t}\n\t}\n}\n"
+    std.sys.Fs.write("/s/compatibilitytools.d/stl-13/compatibilitytool.vdf", std.bytes.of_str(tool))?
+    std.sys.Fs.write("/s/compatibilitytools.d/stl-13/steamtinkerlaunch", std.bytes.of_str("old"))?
+}
+
+/// The files of `stl-14` when all of it is there.
+const WHOLE: u64 = 9
+
+/// What is wrong now: a new version that is not whole, or a game whose version is not there or not whole.
+fn wrong(whole: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let there: Vec<str> = []
+    for entry in std.sys.Fs.list("/s/compatibilitytools.d")? {
+        if entry.name.starts_with(".") { continue }
+        let path = "/s/compatibilitytools.d/${entry.name}"
+        let files = std.sys.Fs.list(path)?.len()
+        if entry.name == "stl-14" && files != whole { return "$files files of ${entry.name}" }
+        if entry.name == "stl-14" || files == 2 { there.push(proton.core.scan.tool_name(path)) }
+    }
+    for mapping in proton.core.vdf.compat_tools(std.sys.Fs.read_text(CONFIG)?) {
+        if !mapping.name.is_empty() && !there.contains(mapping.name) { return "the game uses ${mapping.name}, which is gone" }
+    }
+    ""
+}
+
+/// Installs a newer version, moves the game to it and removes the old one.
+fn update() needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    let new = install(steam(), version("stl-14", false), dirs(), proton.core.download.Net {}, proton.core.download.Progress {})?
+    let edits = proton.core.changes.replace([steam()], steam(), DIRS_HOME, "/s/compatibilitytools.d/stl-13", new)?
+    proton.core.changes.apply(edits, [steam()], dirs())?
+}
+
+/// Runs `job` with fault number `nth` of `kind`, or until the computer stops. Returns whether it failed, and what is wrong then.
+fn broken(job: str, kind: u64, nth: u64, whole: u64, crash: bool) -> (bool, str) fails { std.sys.IoError, std.Malformed } {
+    let archive = proton.core.zip.bytes(proton.core.zip.SCRIPT)
+    let sum = proton.core.archive.sha256_hex(archive)
+    let file = http.StubRoute.ok(.Get, .Url { url: "https://example.org/stl-14.zip" }, 200, http.ClientHeaders.new(), archive)
+    let sums = http.StubRoute.text(.Get, .Url { url: "https://example.org/sums" }, 200, "$sum  stl-14.zip\n")
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.tasks.SimClock, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move file).with_route(move sums)) } {
+            one_game()?
+            std.sim.Disk.faults(if kind == 4 { std.sim.SimFsFaults { eio_at: 0, space: nth * 40 } } else { proton.core.store.faults(nth)[kind] })
+            let done = (try { if job == "update" { update()? } else { remove([steam()], steam(), "/s/compatibilitytools.d/stl-13", dirs())? } }) is .Ok(_)
+            if crash { std.sim.Disk.crash(nth) }
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: std.u64.MAX })
+            (!done, wrong(whole)?)
+        }
+    }
+}
+
+/// Fails each step of `job` in turn, with or without a power cut after it. Returns the first thing that goes wrong.
+fn each_step(job: str, crash: bool) -> str fails { std.sys.IoError, std.Malformed } {
+    // Without a fault: fault number 0 never comes.
+    let (bad, why) = broken(job, 0, 0, WHOLE, crash)?
+    if bad || !why.is_empty() { return "no fault: $bad $why" }
+    for kind in 0u64..5 {
+        let failed = 0u64
+        for nth in 1u64..90 {
+            let (bad, why) = broken(job, kind, nth, WHOLE, crash)?
+            if bad { failed += 1 }
+            if !why.is_empty() { return "fault $kind, step $nth: $why" }
+        }
+        if failed == 0 { return "fault $kind never came" }
+    }
+    ""
+}
+
+test "an update on a failing disk leaves the game a whole version" { assert each_step("update", false)? == "" }
+
+test "a removal on a failing disk leaves the game a whole version" { assert each_step("remove", false)? == "" }
+
+// shortcut: an update relies on the program `sync`, which the pretend disk cannot run; test its power cut when Blood can flush a whole folder.
+test "a removal leaves the game a whole version after a power cut" { assert each_step("remove", true)? == "" }
+
+/// With real threads, because a pretend fork runs to its end at once.
+/// Cancels an installation once `retrying` or a first byte shows, and returns the reason and what is left.
+fn cancel_in(move route: http.StubRoute, waiting: bool) -> str needs { std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(move route)) } {
+            std.sys.Fs.make_dir_all("/s/compatibilitytools.d")?
+            let progress = proton.core.download.Progress {}
+            let entry = version("stl-14", false)
+            entry.sums = .None
+            let why = ""
+            scope {
+                let user = fork {
+                    for _ in 0..5000 {
+                        if (if waiting { progress.retrying.load(.Relaxed) } else { progress.done.load(.Relaxed) > 0 }) { break }
+                        std.tasks.sleep(std.time.millis(1)) ?? ()
+                    }
+                    progress.cancelled.store(true, .Relaxed)
+                }
+                why = try { install(steam(), entry, dirs(), proton.core.download.Net { limit_kb: 1 }, progress)? } catch { e => e.why }
+                user.join()
+            }
+            let kept = 0u64
+            for left in std.sys.Fs.list("/home/u/.cache/proton-manager/downloads") ?? [] { if !left.name.ends_with(".lock") { kept += 1 } }
+            "$why after ${http.ClientStubCtrl.request_count()} requests, $kept downloads and ${std.sys.Fs.list("/s/compatibilitytools.d")?.len()} versions left"
+        }
+    }
+}
+
+test "a cancelled installation leaves no file while it waits or downloads" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let busy = http.StubRoute.ok(.Get, .Any, 503, http.ClientHeaders.new(), [])
+        assert cancel_in(move busy, true)? == "cancelled after 1 requests, 0 downloads and 0 versions left"
+        let large = http.StubRoute.ok(.Get, .Any, 200, http.ClientHeaders.new(), std.bytes.of_str(std.text.repeat("x", 300000)))
+        assert cancel_in(move large, false)? == "cancelled after 1 requests, 0 downloads and 0 versions left"
+    }
+}
+
+test "a file from the disk is installed by what it holds, or leaves nothing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-file")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let at = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "$root/steam", packaging: .Native }
+        let own = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        let good: Vec<u8> = []
+        let w = tar.Writer.new()
+        w.write_entry(tar.Header { path: "My-Proton/proton", size: 2, mode: 493 }, std.bytes.of_str("hi"), mut good)?
+        w.finish(mut good)?
+        let evil: Vec<u8> = []
+        let w = tar.Writer.with_options(tar.Options.raw())
+        w.write_entry(tar.Header { path: "My-Proton/proton", size: 2, mode: 493 }, std.bytes.of_str("hi"), mut evil)?
+        w.write_entry(tar.Header.file("../../../../evil", 1), std.bytes.of_str("x"), mut evil)?
+        w.finish(mut evil)?
+        let tools = "$root/steam/compatibilitytools.d"
+        std.sys.Fs.make_dir_all(tools)?
+
+        std.sys.Fs.write("$root/evil.tar", evil)?
+        let cut: Vec<u8> = good[..600].to_vec()
+        std.sys.Fs.write("$root/cut.tar", cut)?
+        std.sys.Fs.write("$root/none.tar.gz", std.bytes.of_str("no archive"))?
+        for name in ["evil.tar", "cut.tar", "none.tar.gz"] {
+            assert (try install_file(at, "$root/$name", own)) is .Err(_)
+            assert std.sys.Fs.list(tools)?.is_empty()
+        }
+        for place in [root.clone(), "$root/steam"] { assert !std.sys.Fs.exists("$place/evil")? }
+
+        std.sys.Fs.write("$root/download.tar", good)?
+        assert install_file(at, "$root/download.tar", own)? == "$tools/My-Proton"
+        std.sys.Fs.write("$tools/My-Proton/proton", std.bytes.of_str("mine"))?
+        let why = try { install_file(at, "$root/download.tar", own)? } catch { e => e.why }
+        assert why.contains("already")
+        assert std.sys.Fs.read_text("$tools/My-Proton/proton")? == "mine"
+        assert std.sys.Fs.list(tools)?.len() == 1
+    }
+}
+
+test "a file with two names counts once" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-size")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/in")?
+        std.sys.Fs.write("$root/a", std.bytes.of_str(std.text.repeat("x", 100)))?
+        std.sys.Fs.write("$root/in/b", std.bytes.of_str(std.text.repeat("x", 10)))?
+        let link = std.sys.command("ln")
+        link.args = ["$root/a", "$root/in/again"]
+        let _ = std.sys.Process.run(link)?
+        assert size_of(root) == 110
+    }
+}
+
+test "clearing the cache leaves a running download alone" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-cache")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let cache = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$cache/downloads")?
+        for name in ["feed.json", "downloads/busy.part", "downloads/busy.etag", "downloads/old.part", "downloads/old.etag"] {
+            std.sys.Fs.write("$cache/$name", std.bytes.of_str("x"))?
+        }
+        std.sys.Fs.with_lock<()>("$cache/downloads/busy.part", .ExclusiveNonBlocking, { => clear_cache(cache)? })?
+        let left = std.sys.Fs.list("$cache/downloads")?.map(|one| one.name.clone())
+        left.sort()
+        assert std.text.join(left, ",") == "busy.etag,busy.part"
+        assert std.sys.Fs.list(cache)?.len() == 1
+        clear_cache(cache)?
+        assert std.sys.Fs.list("$cache/downloads")?.is_empty()
+    }
+}

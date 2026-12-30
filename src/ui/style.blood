@@ -1,0 +1,225 @@
+namespace proton.ui
+
+/// The colours of a theme, as in Rust's `src/theme.rs`.
+@derive(Copy)
+struct Palette {
+    background: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    stripe: ui.Color
+    separator: ui.Color
+    sidebar: ui.Color
+    hover: ui.Color
+    warning: ui.Color
+    field: ui.Color
+    accent: ui.Color
+    on_accent: ui.Color
+    accent_text: ui.Color
+    bar: ui.Color
+    success: ui.Color
+}
+
+/// The library picks the colour of the focus ring from this.
+pub fn window_theme(s: proton.state.State) -> ui.tokens.Theme { if palette(s.settings.theme, s.dark).background.g > 0.5 { .Light } else { .Dark } }
+
+fn palette(theme: str, dark: bool) -> Palette {
+    match theme {
+        "adwaita" => Palette {
+            background: ui.Color.from_rgb(0x1e1e1eu32, 1.0)
+            text: ui.Color.from_rgb(0xffffffu32, 1.0)
+            muted: ui.Color.from_rgb(0xb0b0b0u32, 1.0)
+            stripe: ui.Color.from_rgb(0x252526u32, 1.0)
+            separator: ui.Color.from_rgb(0x3d3d3du32, 1.0)
+            sidebar: ui.Color.from_rgb(0x303030u32, 1.0)
+            hover: ui.Color.from_rgb(0x353535u32, 1.0)
+            warning: ui.Color.from_rgb(0xff7b63u32, 1.0)
+            field: ui.Color.from_rgb(0x303030u32, 1.0)
+            accent: ui.Color.from_rgb(0x3584e4u32, 1.0)
+            on_accent: ui.Color.from_rgb(0xffffffu32, 1.0)
+            accent_text: ui.Color.from_rgb(0x62a0eau32, 1.0)
+            bar: ui.Color.from_rgb(0x3584e4u32, 1.0)
+            success: ui.Color.from_rgb(0x57e389u32, 1.0)
+        }
+        "breeze" => Palette {
+            background: ui.Color.from_rgb(0x1b1e20u32, 1.0)
+            text: ui.Color.from_rgb(0xeff0f1u32, 1.0)
+            muted: ui.Color.from_rgb(0x9aa0a6u32, 1.0)
+            stripe: ui.Color.from_rgb(0x202326u32, 1.0)
+            separator: ui.Color.from_rgb(0x31363bu32, 1.0)
+            sidebar: ui.Color.from_rgb(0x232629u32, 1.0)
+            hover: ui.Color.from_rgb(0x2a2e32u32, 1.0)
+            warning: ui.Color.from_rgb(0xda4453u32, 1.0)
+            field: ui.Color.from_rgb(0x232629u32, 1.0)
+            accent: ui.Color.from_rgb(0x3daee9u32, 1.0)
+            on_accent: ui.Color.from_rgb(0xffffffu32, 1.0)
+            accent_text: ui.Color.from_rgb(0x3daee9u32, 1.0)
+            bar: ui.Color.from_rgb(0x3daee9u32, 1.0)
+            success: ui.Color.from_rgb(0x27ae60u32, 1.0)
+        }
+        "steamos" => Palette {
+            background: ui.Color.from_rgb(0x10161cu32, 1.0)
+            text: ui.Color.from_rgb(0xe6edf3u32, 1.0)
+            muted: ui.Color.from_rgb(0x8b98a5u32, 1.0)
+            stripe: ui.Color.from_rgb(0x141b22u32, 1.0)
+            separator: ui.Color.from_rgb(0x262f38u32, 1.0)
+            sidebar: ui.Color.from_rgb(0x171d24u32, 1.0)
+            hover: ui.Color.from_rgb(0x1f2831u32, 1.0)
+            warning: ui.Color.from_rgb(0xff6b6bu32, 1.0)
+            field: ui.Color.from_rgb(0x171d24u32, 1.0)
+            accent: ui.Color.from_rgb(0x1a9fffu32, 1.0)
+            on_accent: ui.Color.from_rgb(0xffffffu32, 1.0)
+            accent_text: ui.Color.from_rgb(0x66c0f4u32, 1.0)
+            bar: ui.Color.from_rgb(0x1a9fffu32, 1.0)
+            success: ui.Color.from_rgb(0x5bd6a0u32, 1.0)
+        }
+        "oled" => Palette {
+            background: ui.Color.from_rgb(0x000000u32, 1.0)
+            text: ui.Color.from_rgb(0xf5f5f5u32, 1.0)
+            muted: ui.Color.from_rgb(0x9a9a9au32, 1.0)
+            stripe: ui.Color.from_rgb(0x0a0a0au32, 1.0)
+            separator: ui.Color.from_rgb(0x1f1f1fu32, 1.0)
+            sidebar: ui.Color.from_rgb(0x000000u32, 1.0)
+            hover: ui.Color.from_rgb(0x151515u32, 1.0)
+            warning: ui.Color.from_rgb(0xf08585u32, 1.0)
+            field: ui.Color.from_rgb(0x0d0d0du32, 1.0)
+            accent: ui.Color.from_rgb(0x2563ebu32, 1.0)
+            on_accent: ui.Color.from_rgb(0xffffffu32, 1.0)
+            accent_text: ui.Color.from_rgb(0x6ea8feu32, 1.0)
+            bar: ui.Color.from_rgb(0x2b7fe0u32, 1.0)
+            success: ui.Color.from_rgb(0x6ee7b7u32, 1.0)
+        }
+        "dark" => dark_palette()
+        "system" => if dark { dark_palette() } else { light_palette() }
+        _ => light_palette()
+    }
+}
+
+fn dark_palette() -> Palette {
+    Palette {
+        background: ui.Color.from_rgb(0x161618u32, 1.0)
+        text: ui.Color.from_rgb(0xededecu32, 1.0)
+        muted: ui.Color.from_rgb(0x8a8a93u32, 1.0)
+        stripe: ui.Color.from_rgb(0x1b1b1eu32, 1.0)
+        separator: ui.Color.from_rgb(0x27272au32, 1.0)
+        sidebar: ui.Color.from_rgb(0x121214u32, 1.0)
+        hover: ui.Color.from_rgb(0x202023u32, 1.0)
+        warning: ui.Color.from_rgb(0xf08585u32, 1.0)
+        field: ui.Color.from_rgb(0x121214u32, 1.0)
+        accent: ui.Color.from_rgb(0x2563ebu32, 1.0)
+        on_accent: ui.Color.from_rgb(0xffffffu32, 1.0)
+        accent_text: ui.Color.from_rgb(0x6ea8feu32, 1.0)
+        bar: ui.Color.from_rgb(0x2b7fe0u32, 1.0)
+        success: ui.Color.from_rgb(0x6ee7b7u32, 1.0)
+    }
+}
+
+fn light_palette() -> Palette {
+    Palette {
+        background: ui.Color.from_rgb(0xffffffu32, 1.0)
+        text: ui.Color.from_rgb(0x18181bu32, 1.0)
+        muted: ui.Color.from_rgb(0x52525bu32, 1.0)
+        stripe: ui.Color.from_rgb(0xfafaf9u32, 1.0)
+        separator: ui.Color.from_rgb(0xe8e7e4u32, 1.0)
+        sidebar: ui.Color.from_rgb(0xfbfbfau32, 1.0)
+        hover: ui.Color.from_rgb(0xefefedu32, 1.0)
+        warning: ui.Color.from_rgb(0xb91c1cu32, 1.0)
+        field: ui.Color.from_rgb(0xf7f7f5u32, 1.0)
+        accent: ui.Color.from_rgb(0x18181bu32, 1.0)
+        on_accent: ui.Color.from_rgb(0xffffffu32, 1.0)
+        accent_text: ui.Color.from_rgb(0x1a6bc4u32, 1.0)
+        bar: ui.Color.from_rgb(0x2b7fe0u32, 1.0)
+        success: ui.Color.from_rgb(0x15803du32, 1.0)
+    }
+}
+
+/// The palette of the window that is drawn now.
+service Paint { fn palette() -> Palette; }
+layer Paint.Of(colors: Palette): Paint { fn palette() -> Palette { colors } }
+
+fn background() -> ui.Color needs { Paint } { Paint.palette().background }
+fn sidebar_color() -> ui.Color needs { Paint } { Paint.palette().sidebar }
+fn field_color() -> ui.Color needs { Paint } { Paint.palette().field }
+fn separator() -> ui.Color needs { Paint } { Paint.palette().separator }
+fn text_color() -> ui.Color needs { Paint } { Paint.palette().text }
+fn muted_color() -> ui.Color needs { Paint } { Paint.palette().muted }
+fn accent_color() -> ui.Color needs { Paint } { Paint.palette().accent }
+fn on_accent() -> ui.Color needs { Paint } { Paint.palette().on_accent }
+fn accent_text() -> ui.Color needs { Paint } { Paint.palette().accent_text }
+fn bar_color() -> ui.Color needs { Paint } { Paint.palette().bar }
+fn hover_bg() -> ui.Color needs { Paint } { Paint.palette().hover }
+fn warning_color() -> ui.Color needs { Paint } { Paint.palette().warning }
+fn success_color() -> ui.Color needs { Paint } { Paint.palette().success }
+fn stripe_color() -> ui.Color needs { Paint } { Paint.palette().stripe }
+// The host mixes see-through colours in linear light and GPUI does not, so these three carry the result of GPUI.
+fn chosen_bg() -> ui.Color needs { Paint } { ui.Color.mix_srgb(sidebar_color(), bar_color(), 0.08) }
+fn overlay_backdrop() -> ui.Color { ui.Color.srgb(0x00, 0x00, 0x00, 0.73) }
+fn faded() -> f32 needs { Paint } { if background().g < 0.2 { 0.13 } else { 0.68 } }
+
+/// The faces that `proton.app.window` registers.
+pub const SANS: u8 = ui.FACE_USER
+pub const SEMIBOLD: u8 = 17
+/// What to add to a face for the one that has Chinese, Japanese and Korean letters.
+pub const WIDE: u8 = 2
+
+/// Whether a text has Chinese, Japanese or Korean letters. In UTF-8 only these start with such a byte.
+fn is_wide(bytes: [u8]) -> bool {
+    for b in bytes { if (b >= 0xe3 && b <= 0xed) || b == 0xef { return true } }
+    false
+}
+
+/// The host has one spare font, without these letters, so each text that has them gets another face.
+fn widen(mut v: ui.View<proton.msg.Msg>) {
+    for i in 0..v.decl.font.len() {
+        let face = v.decl.font[i].face
+        if face != SANS && face != SEMIBOLD { continue }
+        let start = v.decl.text_at[i].to_u64()
+        if is_wide(v.decl.bytes[start..start + v.decl.text_len[i].to_u64()]) { v.decl.font[i].face = face + WIDE }
+    }
+}
+
+/// The width of one line, in the face that `widen` picks for it.
+fn width_of(mut v: ui.View<proton.msg.Msg>, text: str, size: f32, face: u8) -> f32 {
+    v.measure_text(text, font(size, if is_wide(std.bytes.of_str(text).view_of()) { face + WIDE } else { face }))
+}
+
+/// The start of a text and "…" when all of it is wider than the room.
+fn fit(mut v: ui.View<proton.msg.Msg>, text: str, size: f32, room: f32) -> str {
+    if width_of(mut v, text, size, SANS) <= room { return text.clone() }
+    let (low, high) = (0u64, text.len())
+    while low + 1 < high {
+        let half = (low + high) / 2
+        if width_of(mut v, start_of(text, half), size, SANS) <= room { low = half } else { high = half }
+    }
+    start_of(text, low)
+}
+
+fn start_of(text: str, count: u64) -> str {
+    let (out, taken) = ("", 0u64)
+    for c in text.chars() {
+        if taken == count { break }
+        out.push(std.text.from_scalar(c))
+        taken += 1
+    }
+    "$out…"
+}
+
+/// A font with the line height of GPUI, the golden ratio of its size.
+fn font(size: f32, face: u8, align: ui.TextAlign = ui.TextAlign.Left) -> ui.Font {
+    ui.Font { scale: size / 13.0, size_pt: size, face: face, align: align, explicit_face: true, line_height: std.f32.round(size * 1.618034), trim_line_height: false }
+}
+
+fn body_text() -> ui.Font { font(13.0, SANS) }
+fn muted_text() -> ui.Font { font(12.0, SANS) }
+fn strong_text() -> ui.Font { font(13.0, SEMIBOLD) }
+fn plain_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style.plain().with_color(color).with_font(body_text()))
+}
+fn small_text_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style.plain().with_color(color).with_font(muted_text()))
+}
+fn strong_style(mut v: ui.View<proton.msg.Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style.plain().with_color(color).with_font(strong_text()))
+}
+
+/// A colour of a button that cannot be pressed.
+fn faint(c: ui.Color) -> ui.Color needs { Paint } { ui.Color.mix_srgb(background(), c, 0.4) }

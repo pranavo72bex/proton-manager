@@ -1,0 +1,120 @@
+namespace proton.ui
+
+/// The middle column of a page of cards.
+fn page_column(mut v: ui.View<proton.msg.Msg>, key: str, body: |mut ui.View<proton.msg.Msg>| -> ()) {
+    v.scroll(key, ui.Box { w: .Fill, h: .Fill }) {
+        // A scroll area does not centre its content; a row does.
+        mut v => v.row("middle", ui.Box { w: .Fill, h: .Hug, justify: .Center }) {
+            mut v => v.col("column", ui.Box { w: .Fill, h: .Hug, max_w: 640.0, gap: 20.0, style: v.style(ui.Style.plain().with_pad_all(24.0)) }) { mut v => body(mut v) }
+        }
+    }
+}
+
+/// A heading, a line of words when there are any, and a card.
+fn part(mut v: ui.View<proton.msg.Msg>, key: str, title: str, words: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) {
+        mut v => {
+            v.text_box("heading", title, .Fill, .Hug, v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 4.0 }, ..ui.Style.plain().with_color(muted_color()).with_font(font(12.0, SEMIBOLD)) }))
+            if !words.is_empty() { v.text_box("about", words, .Fill, .Hug, v.style(ui.Style.plain().with_color(muted_color()).with_font(muted_text()).with_pad_xy(8.0, 0.0))) }
+            v.col("card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) { mut v => body(mut v) }
+        }
+    }
+}
+
+/// A row of a card: words with a small line under them, and controls at the right.
+fn hint_row(mut v: ui.View<proton.msg.Msg>, key: str, word: str, note: str, body: |mut ui.View<proton.msg.Msg>| -> ()) needs { Paint } {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, min_h: 51.0, gap: 12.0, align: .Center, justify: .SpaceBetween, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+        mut v => {
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) {
+                mut v => {
+                    v.text_box("word", word, .Fill, .Hug, plain_text_style(mut v, text_color()))
+                    if !note.is_empty() { v.text_box("note", note, .Fill, .Hug, tiny_text_style(mut v, muted_color())) }
+                }
+            }
+            v.row("controls", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v => body(mut v) }
+        }
+    }
+    line(mut v, "$key-line")
+}
+
+fn check_row(s: proton.state.State, nth: u64, check: proton.core.system.Check, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    v.col("check-$nth", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style.plain().with_pad_xy(16.0, 12.0)) }) {
+        mut v => {
+            v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) {
+                mut v => {
+                    v.col("words", ui.Box { w: .Fill, h: .Hug }) {
+                        mut v => {
+                            v.text_box("name", proton.i18n.t(s.lang, check.name), .Fill, .Hug, plain_text_style(mut v, text_color()))
+                            if !check.found.is_empty() { v.text_box("found", check.found, .Fill, .Hug, tiny_text_style(mut v, muted_color())) }
+                        }
+                    }
+                    tag_label(mut v, "state", proton.i18n.t(s.lang, if check.ok { "check_ok" } else { "check_fix" }), if check.ok { success_color() } else { warning_color() })
+                }
+            }
+            if check.ok { return }
+            v.text_box("problem", proton.i18n.t(s.lang, check.problem), .Fill, .Hug, small_text_style(mut v, muted_color()))
+            if check.fix is .Some(fix) {
+                v.row("fix", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+                    mut v => {
+                        v.text_box("command", fix, .Fill, .Hug, v.style(ui.Style.plain().with_radius(6.0).with_bg(stripe_color()).with_color(text_color()).with_font(font(12.0, ui.FACE_MONO)).with_pad_xy(8.0, 4.0)))
+                        pill(mut v, "copy", proton.i18n.t(s.lang, "copy"), .Plain, true, .Copy { text: fix.clone(), done: "" })
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn delete_word(s: proton.state.State, path: str) -> str { proton.i18n.t(s.lang, if s.confirming == path { "delete_saves" } else { "delete" }) }
+
+fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let ready = !s.tidying
+    hint_row(mut v, "unused", proton.i18n.t(s.lang, "unused_label"), "", { mut v => pill(mut v, "find", if s.tidying { "…" } else { proton.i18n.t(s.lang, "find_unused") }, .Plain, ready, .FindUnused) })
+    if !s.searched { return }
+    // A build that was removed, or that a game got since the search, is no longer unused.
+    let builds: Vec<(proton.jobs.Unused, proton.state.ToolRow)> = []
+    let prefixes: Vec<proton.jobs.Unused> = []
+    for one in s.unused {
+        if !one.is_build { prefixes.push(one.clone()); continue }
+        for row in s.installed_rows { if row.path == one.path && proton.state.used_by(s, row) == 0 { builds.push((one.clone(), row.clone())) } }
+    }
+    if builds.is_empty() && prefixes.is_empty() { hint_row(mut v, "nothing", proton.i18n.t(s.lang, "nothing_unused"), "", { mut _v => () }) }
+    for (one, row) in builds {
+        hint_row(mut v, one.path, one.name, "${proton.i18n.t(s.lang, "unused_build")} · ${proton.state.size_text(one.size)}", { mut v =>
+            pill(mut v, "remove", proton.i18n.t(s.lang, "uninstall"), .Danger, ready && s.removing.is_empty(), .Uninstall(row.clone()))
+        })
+    }
+    for one in prefixes {
+        hint_row(mut v, one.path, "${proton.i18n.t(s.lang, "app_id")} ${one.name}", "${proton.i18n.t(s.lang, "leftover_prefix")} · ${proton.state.size_text(one.size)}", { mut v =>
+            pill(mut v, "open", proton.i18n.t(s.lang, "open_folder"), .Plain, true, .Open(one.path.clone()))
+            pill(mut v, "back-up", proton.i18n.t(s.lang, "back_up"), .Plain, ready, .BackUpLeftover { path: one.path.clone() })
+            pill(mut v, "delete", delete_word(s, one.path), .Danger, ready, .RemoveLeftover { path: one.path.clone() })
+        })
+    }
+    if !prefixes.is_empty() { v.text_box("saves", proton.i18n.t(s.lang, "saves_warning"), .Fill, .Hug, v.style(ui.Style.plain().with_color(warning_color()).with_font(muted_text()).with_pad_xy(16.0, 12.0))) }
+}
+
+fn draw_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    page_column(mut v, "system", { mut v =>
+        part(mut v, "checks", proton.i18n.t(s.lang, "system_check"), proton.i18n.t(s.lang, "system_check_hint"), { mut v =>
+            for nth in 0..s.system.checks.len() { check_row(s, nth, s.system.checks[nth], mut v) }
+        })
+        if proton.state.target(s) is .Some(_) { part(mut v, "cleanup", proton.i18n.t(s.lang, "cleanup"), proton.i18n.t(s.lang, "cleanup_hint"), { mut v => cleanup_card(s, mut v) }) }
+        if !s.backups.is_empty() {
+            part(mut v, "backups", proton.i18n.t(s.lang, "backups"), proton.i18n.t(s.lang, "backups_hint"), { mut v =>
+                for one in s.backups {
+                    hint_row(mut v, one.path, one.name, "${one.time} · ${proton.state.size_text(one.size)}", { mut v =>
+                        pill(mut v, "delete", delete_word(s, one.path), .Danger, !s.tidying, .DeleteBackup { path: one.path.clone() })
+                    })
+                }
+            })
+        }
+        part(mut v, "report", proton.i18n.t(s.lang, "report"), proton.i18n.t(s.lang, "report_hint"), { mut v =>
+            hint_row(mut v, "report-row", proton.i18n.t(s.lang, "report_label"), "", { mut v =>
+                pill(mut v, "show", proton.i18n.t(s.lang, "show_report"), .Plain, !s.tidying, .MakeReport { copy: false })
+                if !s.report.is_empty() { pill(mut v, "copy", proton.i18n.t(s.lang, "copy"), .Main, true, .Copy { text: s.report.clone(), done: proton.i18n.t(s.lang, "report_copied") }) }
+            })
+            if !s.report.is_empty() { v.text_box("report-text", s.report, .Fill, .Hug, v.style(ui.Style.plain().with_color(text_color()).with_font(font(11.0, ui.FACE_MONO)).with_pad_all(16.0))) }
+        })
+    })
+}

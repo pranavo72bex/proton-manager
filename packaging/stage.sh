@@ -4,7 +4,7 @@
 set -eu
 to=${1:?usage: stage.sh FOLDER}
 here=$(dirname "$0")
-install -Dm755 "$here/../proton-manager-blood/proton_manager" "$to/bin/proton-manager"
+install -Dm755 "$here/../proton_manager" "$to/bin/proton-manager"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 "$here/wgpu.sh" "$work"

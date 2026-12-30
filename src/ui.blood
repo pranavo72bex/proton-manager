@@ -1,0 +1,74 @@
+namespace proton.ui
+
+pub fn draw(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) {
+    provide { Paint.Of(palette(s.settings.theme, s.dark)) } { draw_window(s, mut v) }
+    widen(mut v)
+}
+
+fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    v.stack("window", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style.plain().with_bg(background())) }) {
+        mut v => {
+            window_keys(mut v)
+            if !proton.state.in_overlay(s) {
+                // Blood calls the Ctrl key of Linux `cmd`.
+                let ctrl = ui.Mods { cmd: true }
+                if has_toolbar(s) { v.key(.Char { ch: 'f' }, ctrl, .FocusSearch) }
+                if s.view == .Tools && !s.tidying {
+                    v.key(.Char { ch: 'o' }, ctrl, .ChooseFile)
+                    v.key(.Char { ch: 'v' }, ctrl, .PasteFiles(""))
+                }
+                if s.loading == 0 { v.key(.Char { ch: 'r' }, ctrl, .Refresh) }
+                v.key(.Char { ch: 'b' }, ctrl, .Set(.Sidebar(!s.settings.sidebar_collapsed)))
+                v.key(.Char { ch: ',' }, ctrl, .PickView(proton.state.view_index(.Settings)))
+            }
+            v.col("layout", ui.Box { w: .Fill, h: .Fill }) {
+                mut v => {
+                    draw_title(s, mut v)
+                    if has_toolbar(s) { draw_toolbar(s, mut v) }
+                    v.row("body", ui.Box { w: .Fill, h: .Fill }) {
+                        mut v => {
+                            draw_sidebar(s, mut v)
+                            v.col("content", ui.Box { w: .Fill, h: .Fill }) {
+                                mut v => {
+                                    draw_banners(s, mut v)
+                                    v.col("page", ui.Box { w: .Fill, h: .Fill }) {
+                                        mut v => match s.view {
+                                            .Tools => draw_tools(s, mut v)
+                                            .Games => draw_games(s, mut v)
+                                            .System => draw_system(s, mut v)
+                                            .Settings => draw_settings(s, mut v)
+                                            .All => draw_shelves(s, mut v)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    draw_footer(s, mut v)
+                }
+            }
+            if s.editor is .Some(e) { draw_editor(s, e, mut v) }
+            draw_picker(s, mut v)
+            draw_list(s, mut v)
+            draw_tip(s, mut v)
+        }
+    }
+}
+
+/// The keys that also work in a dialog. Blood ignores the keys declared behind one, so each dialog declares them again.
+fn window_keys(mut v: ui.View<proton.msg.Msg>) {
+    v.key(.Escape, ui.Mods {}, .Escape)
+    // Tab only reaches what is on the screen, so the rest must come into view without a mouse.
+    v.key(.PageDown, ui.Mods {}, .ScrollPage { down: true })
+    v.key(.PageUp, ui.Mods {}, .ScrollPage { down: false })
+}
+
+fn has_toolbar(s: proton.state.State) -> bool { s.view != .System && s.view != .Settings }
+
+/// Applies a message of the window to the state.
+pub fn update(mut s: proton.state.State, move msg: proton.msg.Msg, mut cmds: ui.Cmds<proton.msg.Msg>) needs { proton.core.look.Disk } {
+    if msg is .FocusSearch { cmds.focus(search_id()) }
+    let closed = s.editor is .None
+    proton.state.apply(mut s, move msg)
+    if closed && s.editor is .Some(_) && s.settings.advanced { cmds.focus(editor_id().child("editor-draft")) }
+}

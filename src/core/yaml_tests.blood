@@ -1,0 +1,32 @@
+namespace proton.core.yaml
+
+test "reads the layouts launchers write" {
+    let text = "# mine\ngame:\n  exe: a b.exe # note\n  args: one\n    two\n  'quoted key': 'it''s'\nsystem:\n  env: {\"A\": \"x: #y\"}\n  on: true\n  n: 12\n  empty:\nlist:\n- a: 1\n  b: \"x\\ty\\\n    \\ z\"\n- two\nx: |\n  wine:\n    dxvk: true\nlast: {}\n"
+    assert parse(text)?.encode() == "{\"game\":{\"exe\":\"a b.exe\",\"args\":\"one two\",\"quoted key\":\"it's\"},\"system\":{\"env\":{\"A\":\"x: #y\"},\"on\":true,\"n\":12,\"empty\":null},\"list\":[{\"a\":1,\"b\":\"x\\ty z\"},\"two\"],\"x\":\"wine:\\n  dxvk: true\\n\",\"last\":{}}"
+    assert parse("")?.is_null()
+}
+
+test "refuses what it does not know" {
+    for text in ["a: &x 1\n", "a: *x\n", "a: {b: 1}\n", "a: 1\na: 2\n", "a: 1\n   b: 2\n", "a: 'open\n", "text\n"] {
+        assert (try parse(text)) is .Err(_)
+    }
+}
+
+test "sets, removes and compares fields" {
+    let value = parse("a: 1\nb: 2\n")?
+    let other = put(put(value, "a", .Null), "a", field(value, "a"))
+    assert other.encode() == "{\"b\":2,\"a\":1}"
+    assert same(value, other)
+    assert !same(value, put(other, "a", .Null))
+}
+
+test "a damaged file is read or refused without a trap" (seed: u64, mut random: std.Tape) {
+    let good = "# mine\ngame:\n  exe: 'a b.exe' # note\n  args: \"o\\tne\"\nsystem:\n  env: {\"A\": \"x\"}\nlist:\n- a: 1\n- two\nx: |\n  wine:\n    b\n"
+    for _ in 0..proton.core.random.TRIES { let _ = try parse(proton.core.random.damaged_text(mut random, good)) }
+    assert (try parse(good)) is .Ok(_)
+}
+
+test "a very deep file gives no trap" {
+    assert (try parse(std.text.repeat("- ", 20000))) is .Err(_)
+    assert (try parse("a: ${std.text.repeat("[", 20000)}")) is .Err(_)
+}

@@ -1,0 +1,649 @@
+namespace proton.state
+
+/// The key of the text that says what to do about an error.
+pub fn next_step(what: str) -> str {
+    match what {
+        "badges_failed" | "catalog_failed" | "community_failed" | "download_failed" | "load_failed" | "saved_list" => "next_online"
+        "file_failed" => "next_file"
+        "add_folder_failed" | "folder_is_known" => "next_folder"
+        "games_lose_tool" => "next_choose"
+        "lsfg_failed" | "optiscaler_failed" | "restart_failed" | "run_failed" | "setup_failed" => "next_check"
+        _ => "next_files"
+    }
+}
+
+/// Shows and logs an error. `what` is a translation key.
+pub fn fail_with(mut s: State, what: str, why: str) {
+    let text = if why.is_empty() { proton.i18n.t(s.lang, what) } else { "${proton.i18n.t(s.lang, what)}: $why" }
+    s.notes.push(text.clone())
+    let lists = what == "catalog_failed" || what == "load_failed" || what == "saved_list"
+    // An error that nobody has read yet is worth more than a list that can be read again.
+    if lists && !s.error.is_empty() && !(s.retry is .Lists) { return }
+    s.retry = if lists { .Lists } else { .None }
+    s.banner = ""
+    s.undo = []
+    s.error = text
+    s.error_next = proton.i18n.t(s.lang, next_step(what))
+}
+
+pub fn say(mut s: State, text: str) {
+    s.error = ""
+    s.error_next = ""
+    s.undo = []
+    s.retry = .None
+    s.banner = text.clone()
+}
+
+fn game_with(s: State, launcher_id: str, app_id: u64) -> Option<proton.core.models.Game> {
+    for game in s.games { if game.app_id == app_id && game.launcher_id == launcher_id { return .Some(game.clone()) } }
+    .None
+}
+
+/// What brings back the value that an edit replaces; `.None` when nothing can.
+fn undo_of(s: State, edit: proton.core.changes.Edit) -> Option<proton.core.changes.Edit> needs { proton.core.look.Disk } {
+    let change: proton.core.changes.Change = match edit.change {
+        .Tool { app_id, .. } => .Tool { app_id: app_id, tool: if app_id == 0 { proton.core.look.Disk.default_tool(edit.launcher.root) } else { (game_with(s, edit.launcher.id, app_id) ?? return .None).runner.clone() } }
+        .LaunchOptions { app_id, .. } => .LaunchOptions { app_id: app_id, value: (game_with(s, edit.launcher.id, app_id) ?? return .None).launch_options.clone() }
+        .Setting { app_id, section, key, .. } => {
+            let owner = game_with(s, edit.launcher.id, app_id) ?? return .None
+            .Setting { app_id: app_id, section: section.clone(), key: key.clone(), value: proton.core.yaml.field(proton.core.yaml.field(owner.settings, section), key) }
+        }
+        .Remove { .. } => return .None
+    }
+    .Some(proton.core.changes.Edit { launcher: edit.launcher.clone(), change: change })
+}
+
+/// Shows an edit on the game before it is saved.
+pub fn edit_game(mut game: proton.core.models.Game, change: proton.core.changes.Change) {
+    match change {
+        .Tool { app_id, tool } => if app_id == game.app_id { game.runner = tool.clone() }
+        .LaunchOptions { app_id, value } => if app_id == game.app_id { game.launch_options = value.clone() }
+        .Setting { app_id, section, key, value } => {
+            if app_id == game.app_id {
+                let inner = proton.core.yaml.put(proton.core.yaml.field(game.settings, section), key, value)
+                game.settings = proton.core.yaml.put(game.settings, section, inner)
+            }
+        }
+        .Remove { .. } => {}
+    }
+}
+
+/// Puts the edits that are not saved yet on the games that were read.
+pub fn show_pending(mut s: State) {
+    let edits = s.writing.clone()
+    for edit in s.pending { edits.push(edit.clone()) }
+    if target(s) is .Some(launcher) {
+        for edit in edits { if edit.launcher.id == launcher.id && edit.change is .Tool { app_id, tool } && app_id == 0 { s.default_tool = tool.clone() } }
+    }
+    let i: u64 = 0
+    while i < s.games.len() {
+        for edit in edits { if edit.launcher.id == s.games[i].launcher_id { edit_game(mut s.games[i], edit.change) } }
+        i += 1
+    }
+}
+
+/// True when an edit chooses a version that is being removed right now, or that could not be read.
+fn picks_doomed(s: State, edits: Vec<proton.core.changes.Edit>) -> bool needs { proton.core.look.Disk } {
+    let doomed: Vec<str> = []
+    if !s.removing.is_empty() { doomed.push(s.removing.clone()) }
+    for edit in s.writing { if edit.change is .Remove { path } { doomed.push(path.clone()) } }
+    for path in doomed {
+        for edit in edits {
+            if edit.change is .Tool { tool: .Some(name), .. } {
+                let names = try { proton.core.look.Disk.names_for(edit.launcher, path)? } catch { _ => return true }
+                if names.contains(name) { return true }
+            }
+        }
+    }
+    false
+}
+
+/// Saves edits, now or once their launcher is closed. `done` is what to say then; with it, the edits can be undone.
+pub fn change_all(mut s: State, edits: Vec<proton.core.changes.Edit>, done: str) needs { proton.core.look.Disk } {
+    if edits.is_empty() { return }
+    if picks_doomed(s, edits) {
+        fail_with(mut s, "save_failed", "this version is being removed")
+        return
+    }
+    for edit in edits {
+        if edit.change is .Remove { .. } { continue }
+        let problems = proton.core.look.Disk.config_problems(edit.launcher)
+        if !problems.is_empty() {
+            fail_with(mut s, "save_failed", problems[0])
+            return
+        }
+    }
+    if !done.is_empty() {
+        let undo: Vec<proton.core.changes.Edit> = []
+        for edit in edits { if undo_of(s, edit) is .Some(old) { undo.push(old.clone()) } }
+        s.saved_undo = if undo.len() == edits.len() { undo } else { [] }
+        s.saved_text = done.clone()
+    }
+    for edit in edits { proton.core.changes.add(mut s.pending, edit) }
+    s.close_warned = false
+    show_pending(mut s)
+    judge_games(mut s)
+    save_pending(mut s)
+}
+
+/// Hands over the edits whose launcher is closed, one batch at a time.
+pub fn save_pending(mut s: State) needs { proton.core.look.Disk } {
+    if s.pending.is_empty() || s.saving { return }
+    let busy: Vec<str> = []
+    let seen: Vec<str> = []
+    for edit in s.pending {
+        if seen.contains(edit.launcher.id) { continue }
+        seen.push(edit.launcher.id.clone())
+        if proton.core.look.Disk.running(edit.launcher) { busy.push(edit.launcher.id.clone()) }
+    }
+    let split = proton.core.changes.split_waiting(s.pending, busy)
+    s.pending = split.waiting.clone()
+    if split.ready.is_empty() { return }
+    s.saving = true
+    s.writing = split.ready.clone()
+    s.outbox.push(.Edit { edits: split.ready.clone() })
+}
+
+/// The games that the panel edits.
+pub fn editor_games(s: State, e: proton.editor.Editor) -> Vec<proton.core.models.Game> {
+    let out: Vec<proton.core.models.Game> = []
+    for game in s.games {
+        if game.launcher_id != e.launcher_id { continue }
+        if if e.bulk { s.selected.contains(game.app_id) } else { game.app_id == e.app_id } { out.push(game.clone()) }
+    }
+    out
+}
+
+/// The launcher with exactly this id.
+pub fn owner(s: State, id: str) -> Option<proton.core.models.Launcher> {
+    for launcher in s.launchers { if launcher.id == id { return .Some(launcher.clone()) } }
+    .None
+}
+
+/// The tool a game runs with, also when that is Steam's default.
+pub fn tool_of(s: State, game: proton.core.models.Game) -> Option<str> needs { proton.core.look.Disk } {
+    if game.runner is .Some(tool) { return .Some(tool.clone()) }
+    let launcher = owner(s, game.launcher_id) ?? return .None
+    // Steam also has games for Linux, which have no prefix and do not use the default tool.
+    if launcher.kind != .Steam || game.fixed_tool || proton.core.look.Disk.drive(game.prefix) is .None { return .None }
+    proton.core.look.Disk.default_tool(launcher.root)
+}
+
+/// The versions that a launcher can give its games: what to show, and the name that is stored.
+pub fn tool_labels(s: State, launcher_id: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for name in tool_choices(s, launcher_id) { out.push((proton.core.valve.label(name), name.clone())) }
+    out
+}
+
+/// The names of the versions that a launcher can give its games.
+pub fn tool_choices(s: State, launcher_id: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for tool in s.tools {
+        if tool.installed && (tool.launcher_id.is_empty() || tool.launcher_id == launcher_id) && !names.contains(tool.name) { names.push(tool.name.clone()) }
+    }
+    if owner(s, launcher_id) is .Some(l) && l.kind == .Steam {
+        for (name, id) in proton.core.valve.TOOLS {
+            let stored = proton.core.valve.mapping_name(name)
+            if s.valve.contains(id) && !names.contains(stored) { names.push(stored) }
+        }
+    }
+    names
+}
+
+pub fn open_editor(mut s: State, idx: u64) needs { proton.core.look.Disk } {
+    if idx >= s.games.len() { return }
+    let game = s.games[idx].clone()
+    say(mut s, "")
+    s.confirming = ""
+    let e = proton.editor.open(game)
+    if tool_of(s, game) is .Some(name) {
+        for tool in s.tools {
+            if tool.installed && tool.name == name && (tool.launcher_id.is_empty() || tool.launcher_id == game.launcher_id) {
+                e.unknown = proton.core.look.Disk.unknown_options(tool.folder)
+                break
+            }
+        }
+    }
+    s.editor = .Some(e)
+    s.outbox.push(.FindPrograms { launcher_id: game.launcher_id.clone(), app_id: game.app_id, folder: game.folder.clone(), program: game.program.clone() })
+    s.outbox.push(.ReadFrames { launcher_id: game.launcher_id.clone(), app_id: game.app_id })
+    if !s.settings.advanced { open_page(mut s, .Help) }
+}
+
+pub fn open_bulk_editor(mut s: State) {
+    if s.selected.is_empty() { return }
+    say(mut s, "")
+    let games: Vec<proton.core.models.Game> = []
+    for game in s.games { if game.launcher_id == s.selected_launcher && s.selected.contains(game.app_id) { games.push(game.clone()) } }
+    s.editor = .Some(proton.editor.open_bulk(s.selected_launcher, games))
+}
+
+/// Selects a game, or takes it out of the selection. Only games of one launcher can be changed together.
+pub fn toggle_selected(mut s: State, idx: u64) {
+    if idx >= s.games.len() || s.games[idx].fixed_tool { return }
+    let game = s.games[idx].clone()
+    if s.selected_launcher != game.launcher_id {
+        s.selected = []
+        s.selected_launcher = game.launcher_id.clone()
+    }
+    let kept: Vec<u64> = []
+    for id in s.selected { if id != game.app_id { kept.push(id) } }
+    if kept.len() == s.selected.len() { kept.push(game.app_id) }
+    s.selected = kept
+}
+
+/// What to call the version of a game that has none of its own.
+pub fn no_tool_label(s: State, launcher: proton.core.models.Launcher) -> str {
+    proton.i18n.t(s.lang, if launcher.kind == .Steam { "steam_default" } else { "launcher_default" })
+}
+
+fn passes(s: State, idx: u64, known: Vec<str>) -> bool {
+    let game = s.games[idx].clone()
+    match s.game_filter {
+        .All => true
+        .Custom => game.runner is .Some(_)
+        .Options => game.launch_options is .Some(_)
+        .Missing => {
+            let tool = game.runner.clone() ?? return false
+            let launcher = owner(s, game.launcher_id) ?? return false
+            // shortcut: other launchers also store names that are no folder, such as "system", so only GE-Proton is checked; list those names to check the rest.
+            if launcher.kind != .Steam { return idx < s.missing.len() && s.missing[idx] is .Some(_) }
+            !known.contains(tool) && !tool.starts_with("steamlinuxruntime")
+        }
+    }
+}
+
+/// The places in `games` of what the list shows, in its order.
+pub fn shown_games(s: State) -> Vec<u64> {
+    let chosen: Option<str> = if target(s) is .Some(l) { .Some(l.id.clone()) } else { .None }
+    let known: Vec<str> = []
+    for (name, _) in proton.core.valve.TOOLS { known.push(proton.core.valve.mapping_name(name)) }
+    for name in tool_choices(s, chosen ?? "") { known.push(name.clone()) }
+    let out: Vec<u64> = []
+    for idx in 0..s.games.len() {
+        let game = s.games[idx].clone()
+        if chosen is .Some(id) && game.launcher_id != id { continue }
+        if !matches(s.query, game.name) || !passes(s, idx, known) { continue }
+        out.push(idx)
+    }
+    out.sort_by_key(|idx| sort_key(s, idx))
+    out
+}
+
+fn sort_key(s: State, idx: u64) -> (bool, str, Vec<u64>, str) {
+    let game = s.games[idx].clone()
+    if !s.sort_by_tool { return (false, "", [], game.name.lower()) }
+    let tool = game.runner.clone() ?? return (true, "", [], game.name.lower())
+    let (family, numbers) = proton.core.system.version_order(proton.core.valve.label(tool))
+    // The newest first, as in the old app: a higher number gives a lower key, and "9-20-1" comes before "9-20".
+    let newest: Vec<u64> = []
+    for n in numbers { newest.push(u64.MAX - 1 - std.num.min(n, u64.MAX - 1)) }
+    newest.push(u64.MAX)
+    (false, family, newest, game.name.lower())
+}
+
+/// Whether any of these games can be selected, and whether all of them are.
+pub fn all_selected(s: State, shown: Vec<u64>) -> (bool, bool) {
+    let some = false
+    for idx in shown {
+        let game = s.games[idx].clone()
+        if game.fixed_tool { continue }
+        some = true
+        if game.launcher_id != s.selected_launcher || !s.selected.contains(game.app_id) { return (true, false) }
+    }
+    (some, some)
+}
+
+/// Selects all games of the list, or takes them out of the selection.
+fn select_shown(mut s: State) {
+    let shown = shown_games(s)
+    let (some, all) = all_selected(s, shown)
+    if !some { return }
+    for idx in shown {
+        let game = s.games[idx].clone()
+        if all || game.launcher_id != s.selected_launcher || !s.selected.contains(game.app_id) { toggle_selected(mut s, idx) }
+    }
+}
+
+/// Gives all selected games one version, as one change.
+fn change_selected(mut s: State, version: Option<str>) needs { proton.core.look.Disk } {
+    let launcher = owner(s, s.selected_launcher) ?? return
+    let changes: Vec<proton.core.changes.Change> = []
+    let setups: Vec<(u64, proton.core.help.Setup)> = []
+    for game in s.games {
+        if game.launcher_id != launcher.id || !s.selected.contains(game.app_id) { continue }
+        changes.push(.Tool { app_id: game.app_id, tool: version.clone() })
+        setups.push((game.app_id, proton.core.help.Setup { tool: game.runner.clone(), options: game.launch_options.clone() }))
+    }
+    s.selected = []
+    if changes.is_empty() { return }
+    s.outbox.push(.Remember { launcher: launcher.clone(), setups: setups, replace: false })
+    change_all(mut s, edits_of(launcher, changes), "${proton.i18n.t(s.lang, "games_updated")}: ${changes.len()}")
+}
+
+/// The command that sends a game to its launcher.
+pub fn start_words(launcher: proton.core.models.Launcher, game: proton.core.models.Game) -> Vec<str> {
+    if !game.start.is_empty() { return game.start.clone() }
+    let id = game.app_id
+    match launcher.kind {
+        .Lutris => ["xdg-open", "lutris:rungameid/$id"]
+        .Steam => {
+            let words = steam_command(launcher.id)
+            let number = if game.program is .None { id } else { (id << 32) | 0x0200_0000 }
+            words.push("steam://rungameid/$number")
+            words
+        }
+        _ => []
+    }
+}
+
+pub fn steam_command(launcher_id: str) -> Vec<str> {
+    match launcher_id {
+        "steam-flatpak" => ["flatpak", "run", "com.valvesoftware.Steam"]
+        "steam-snap" => ["snap", "run", "steam"]
+        _ => ["steam"]
+    }
+}
+
+pub fn play(mut s: State, idx: u64) {
+    if idx >= s.games.len() { return }
+    let launcher = owner(s, s.games[idx].launcher_id) ?? return
+    let words = start_words(launcher, s.games[idx])
+    if words.is_empty() { return }
+    let args: Vec<str> = []
+    for word in words[1..] { args.push(word.clone()) }
+    s.outbox.push(.Start { run: proton.core.runner.Run { program: words[0].clone(), args: args, env: [], cwd: "" } })
+}
+
+/// True while closing the window would stop work.
+pub fn is_busy(s: State) -> bool {
+    s.running || !s.queue.is_empty() || !s.pending.is_empty() || s.saving || s.tidying
+}
+
+fn open_page(mut s: State, page: proton.editor.Page) {
+    let e = (s.editor.clone()) ?? return
+    // Another page can have changed the draft, and typing there refreshes no field.
+    proton.editor.sync(mut e)
+    e.page = page
+    let launcher = owner(s, e.launcher_id)
+    let app_id = e.app_id
+    s.editor = .Some(e)
+    if launcher is .Some(found) {
+        if page == .Help { s.outbox.push(.ReadHelp { launcher: found.clone(), app_id: app_id }) }
+        if page == .OptiScaler && s.scaler is .None { s.outbox.push(.LatestScaler) }
+        if page == .ProtonDb { read_community(mut s, app_id) }
+        if page == .Profiles { s.outbox.push(.ReadProfiles { launcher: found.clone(), app_id: app_id }) }
+    }
+}
+
+fn read_community(mut s: State, app_id: u64) {
+    if s.community is .Some(all) && all.app_id == app_id { return }
+    s.outbox.push(.ReadCommunity { app_id: app_id })
+}
+
+fn editor_changes(s: State, e: proton.editor.Editor) -> Vec<proton.core.changes.Change> needs { proton.core.look.Disk } {
+    let lutris = match owner(s, e.launcher_id) { .Some(launcher) => launcher.kind == .Lutris, .None => false }
+    proton.editor.changes(e, editor_games(s, e), lutris)
+}
+
+fn edits_of(launcher: proton.core.models.Launcher, changes: Vec<proton.core.changes.Change>) -> Vec<proton.core.changes.Edit> {
+    let out: Vec<proton.core.changes.Edit> = []
+    for change in changes { out.push(proton.core.changes.Edit { launcher: launcher.clone(), change: change.clone() }) }
+    out
+}
+
+fn save_editor(mut s: State, e: proton.editor.Editor, launcher: proton.core.models.Launcher) needs { proton.core.look.Disk } {
+    let games = editor_games(s, e)
+    if !proton.editor.can_save(e, games) { return }
+    let changes = editor_changes(s, e)
+    s.editor = .None
+    let ids: Vec<u64> = []
+    for change in changes {
+        let id: u64 = match change { .Tool { app_id, .. } | .LaunchOptions { app_id, .. } => app_id, _ => 0 }
+        if id != 0 && !ids.contains(id) { ids.push(id) }
+    }
+    let done = proton.i18n.t(s.lang, "launch_options_saved")
+    if e.bulk {
+        done = "${proton.i18n.t(s.lang, "games_updated")}: ${s.selected.len()}"
+        s.selected = []
+    }
+    let setups: Vec<(u64, proton.core.help.Setup)> = []
+    for game in games { if ids.contains(game.app_id) { setups.push((game.app_id, proton.core.help.Setup { tool: game.runner.clone(), options: game.launch_options.clone() })) } }
+    if !setups.is_empty() { s.outbox.push(.Remember { launcher: launcher.clone(), setups: setups, replace: false }) }
+    change_all(mut s, edits_of(launcher, changes), done)
+}
+
+fn recommend(mut s: State) needs { proton.core.look.Disk } {
+    let e = (s.editor.clone()) ?? return
+    let choices = tool_choices(s, e.launcher_id)
+    let tool = proton.editor.recommend(mut e, s.system, choices, editor_games(s, e), if owner(s, e.launcher_id) is .Some(l) { l.kind == .Steam } else { false })
+    let text = "${proton.i18n.t(s.lang, "recommended_ready")}: ${tool ?? proton.i18n.t(s.lang, "version_unchanged")}"
+    if e.draft.is_empty() { text = "$text · ${proton.i18n.t(s.lang, "no_launch_options")}" }
+    s.editor = .Some(e)
+    say(mut s, text)
+}
+
+/// Saves the panel as it is now under the name in the field, or gives that name to a profile.
+fn name_profile(mut s: State, e: proton.editor.Editor, launcher: proton.core.models.Launcher) needs { proton.core.look.Disk } {
+    let name = e.profile_name.trim().clone()
+    let one: proton.core.profiles.Edit = match e.renaming {
+        .Some(old) => .Rename { old: old.clone(), new: name }
+        .None => {
+            let games = editor_games(s, e)
+            if games.is_empty() { return }
+            let game = games[0].clone()
+            for change in editor_changes(s, e) { edit_game(mut game, change) }
+            .Save(proton.core.profiles.Profile { name: name, snapshot: proton.core.history.current(launcher, game, "") })
+        }
+    }
+    s.outbox.push(.EditProfiles { launcher: launcher.clone(), app_id: e.app_id, one: one })
+}
+
+/// Handles everything the user does in the panel of a game.
+pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { proton.core.look.Disk } {
+    let e = (s.editor.clone()) ?? return
+    let launcher = owner(s, e.launcher_id) ?? return
+    match msg {
+        .Leave => {
+            e.leaving = !editor_changes(s, e).is_empty()
+            s.editor = if e.leaving { .Some(e) } else { .None }
+            s.confirming = ""
+            return
+        }
+        .Close => { s.editor = .None; s.confirming = ""; return }
+        .Save => { save_editor(mut s, e, launcher); return }
+        .Page(page) => { open_page(mut s, page); return }
+        .Recommend => { recommend(mut s); return }
+        .Keep => { e.leaving = false }
+        .Search(text) => { e.search = text }
+        .Draft(text) => { proton.editor.set_draft(mut e, text) }
+        .Before(text) => { let after = e.after.clone(); proton.editor.write_custom(mut e, text, after) }
+        .After(text) => { let before = e.before.clone(); proton.editor.write_custom(mut e, before, text) }
+        .Field { nth, text } => { proton.editor.write_field(mut e, nth, text) }
+        .Setting { section, key, value } => { proton.editor.put_setting(mut e, section, key, value) }
+        .Text { nth, text } => { if nth < e.texts.len() { e.texts[nth] = text } }
+        .ProfileName(text) => { e.profile_name = text }
+        .RenameProfile(name) => { e.renaming = .Some(name.clone()); e.profile_name = name }
+        .SaveProfile => { name_profile(mut s, e, launcher); return }
+        .DuplicateProfile(name) => { s.outbox.push(.EditProfiles { launcher: launcher, app_id: e.app_id, one: .Duplicate(name) }); return }
+        .DeleteProfile(name) => { 
+            if e.renaming == Option<str>.Some(name.clone()) { e.renaming = .None }
+            s.editor = .Some(e.clone())
+            s.outbox.push(.EditProfiles { launcher: launcher, app_id: e.app_id, one: .Remove(name) })
+            return
+        }
+        .ImportProfiles => {
+            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "profile_import"), folder: "", name: "", glob: "", many: false }
+            s.outbox.push(.Choose { ask: ask, purpose: .ImportProfiles { launcher: launcher, app_id: e.app_id } })
+            return
+        }
+        .ExportProfiles => {
+            let games = editor_games(s, e)
+            if games.is_empty() { return }
+            let ask: proton.core.portal.Ask = .Save { title: proton.i18n.t(s.lang, "profile_export"), folder: s.home.clone(), file: "${games[0].name.replace("/", "-")}.json" }
+            s.outbox.push(.Choose { ask: ask, purpose: .ExportProfiles { profiles: e.saved.clone() } })
+            return
+        }
+        .UseProfile(nth) => {
+            if nth >= e.saved.len() { return }
+            let one = e.saved[nth].clone()
+            restore(mut s, e, launcher, one.snapshot, "${proton.i18n.t(s.lang, "profile_used")}: ${one.name}")
+            return
+        }
+        .UseSnapshot(nth) => {
+            if nth >= e.snapshots.len() { return }
+            let one = e.snapshots[nth].clone()
+            restore(mut s, e, launcher, one, "${proton.i18n.t(s.lang, "snapshot_restored")}: ${one.time}")
+            return
+        }
+        .ProtonReport => {
+            let games = editor_games(s, e)
+            if games.is_empty() { return }
+            let tool = match tool_of(s, games[0]) { .Some(name) => proton.core.valve.label(name), .None => "" }
+            s.outbox.push(.ProtonReport { game: games[0].clone(), tool: tool, options: e.draft.clone() })
+            return
+        }
+        .GetCommunity => {
+            if s.counting is .Some(_) { return }
+            let old = match s.community { .Some(all) => if all.from == s.settings.reports { all.source.clone() } else { "" }, .None => "" }
+            s.counting = .Some((0, 0))
+            s.banner = ""
+            s.outbox.push(.GetCommunity { place: s.settings.reports.clone(), old: old })
+            return
+        }
+        .MarkWorking => {
+            for game in editor_games(s, e) {
+                let setup = proton.core.help.Setup { tool: game.runner.clone(), options: game.launch_options.clone() }
+                s.outbox.push(.Remember { launcher: launcher.clone(), setups: [(game.app_id, setup)], replace: true })
+            }
+            return
+        }
+        .GoBack => {
+            let setup = e.working.clone() ?? return
+            let changes: Vec<proton.core.changes.Change> = [.LaunchOptions { app_id: e.app_id, value: setup.options.clone() }]
+            for game in editor_games(s, e) {
+                if !game.fixed_tool && game.runner != setup.tool { changes.push(.Tool { app_id: game.app_id, tool: setup.tool.clone() }) }
+            }
+            s.editor = .None
+            change_all(mut s, edits_of(launcher, changes), proton.i18n.t(s.lang, "setup_restored"))
+            return
+        }
+        .RunProgram => {
+            let games = editor_games(s, e)
+            if games.is_empty() { return }
+            let drive = proton.core.look.Disk.drive(games[0].prefix) ?? return
+            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "run_program"), folder: drive, name: "Windows (.exe)", glob: "*.[eE][xX][eE]", many: false }
+            s.outbox.push(.Choose { ask: ask, purpose: .RunProgram { launcher: launcher, game: games[0].clone() } })
+            return
+        }
+        .FixPrefix => {
+            if s.tidying || !e.can_replace { return }
+            start_tidy(mut s, .FixPrefix { app_id: e.app_id, launcher_id: launcher.id.clone() })
+            return
+        }
+        .Program(path) => {
+            e.program = .Some(path)
+            s.editor = .Some(e)
+            read_program(mut s)
+            return
+        }
+        .Dll(dll) => { e.dll = dll }
+        .ChangeScaler { remove } => { change_scaler(mut s, remove); return }
+        .StoreFrames { profile, choose } => {
+            s.outbox.push(.StoreFrames { launcher_id: e.launcher_id.clone(), app_id: e.app_id, profile: profile, choose: choose })
+            return
+        }
+        .OpenSystem => {
+            s.editor = .None
+            s.view = .System
+            return
+        }
+    }
+    s.editor = .Some(e)
+}
+
+fn restore(mut s: State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, old: proton.core.history.Snapshot, done: str) needs { proton.core.look.Disk } {
+    let games = editor_games(s, e)
+    s.editor = .None
+    if games.is_empty() { return }
+    change_all(mut s, proton.core.history.changes(old, launcher, games[0]), done)
+}
+
+fn shown(s: State, launcher_id: str, app_id: u64) -> bool {
+    match s.editor {
+        .Some(e) => !e.bulk && e.launcher_id == launcher_id && e.app_id == app_id
+        .None => false
+    }
+}
+
+/// Takes what a job read for the panel, if the panel still shows that game.
+pub fn receive_editor(mut s: State, report: proton.jobs.Report) needs { proton.core.look.Disk } {
+    match report {
+        .HelpRead { launcher_id, app_id, working, snapshots, can_replace } => {
+            if !shown(s, launcher_id, app_id) { return }
+            let e = (s.editor.clone()) ?? return
+            e.working = working.clone()
+            e.snapshots = snapshots.clone()
+            e.can_replace = can_replace
+            s.editor = .Some(e)
+        }
+        .LogRead { launcher_id, app_id, log } => {
+            if !shown(s, launcher_id, app_id) { return }
+            let e = (s.editor.clone()) ?? return
+            e.log = log.clone()
+            e.log_read = true
+            s.editor = .Some(e)
+        }
+        .ProfilesRead { launcher_id, app_id, list, named } => {
+            if !shown(s, launcher_id, app_id) { return }
+            let e = (s.editor.clone()) ?? return
+            e.saved = list.clone()
+            if named {
+                e.profile_name = ""
+                e.renaming = .None
+            }
+            s.editor = .Some(e)
+        }
+        .CommunityRead { app_id, found } => {
+            let e = (s.editor.clone()) ?? return
+            if e.app_id == app_id { s.community = found.clone() }
+        }
+        .Counted { fresh, why } => {
+            s.counting = .None
+            if !why.is_empty() {
+                fail_with(mut s, "community_failed", why)
+            } else if !fresh {
+                say(mut s, proton.i18n.t(s.lang, "community_current"))
+            } else if s.editor is .Some(e) {
+                s.outbox.push(.ReadCommunity { app_id: e.app_id })
+            } else { s.community = .None }
+        }
+        .Marked { launcher_id, app_id } => {
+            say(mut s, proton.i18n.t(s.lang, "setup_marked"))
+            if !shown(s, launcher_id, app_id) { return }
+            let launcher = owner(s, launcher_id) ?? return
+            s.outbox.push(.ReadHelp { launcher: launcher, app_id: app_id })
+        }
+        .Chosen { purpose, paths } => {
+            if paths.is_empty() { return }
+            let path = paths[0].clone()
+            match purpose {
+                .InstallFile => install_files(mut s, paths)
+                .AddFolder => use_folder(mut s, path)
+                .RunProgram { launcher, game } => s.outbox.push(.RunProgram { launcher: launcher.clone(), game: game.clone(), exe: path.clone() })
+                .ExportProfiles { profiles } => s.outbox.push(.ExportProfiles { profiles: profiles.clone(), path: path.clone() })
+                // The user can look at another game by now.
+                .ImportProfiles { launcher, app_id } => if shown(s, launcher.id, app_id) { s.outbox.push(.ImportProfiles { launcher: launcher.clone(), app_id: app_id, path: path.clone() }) }
+            }
+        }
+        // The launcher must have the request before this process ends.
+        .GameStarted => {
+            s.game_ticks = GAME_TICKS
+            if s.settings.close_after_start { s.quit_ticks = 30 }
+        }
+        .Said { text } => say(mut s, text)
+        .Failed { what, why } => fail_with(mut s, what, why)
+        _ => receive_scaler(mut s, report)
+    }
+}

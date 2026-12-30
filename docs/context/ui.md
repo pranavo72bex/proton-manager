@@ -1,4 +1,4 @@
-# Window and text (`proton-manager-blood/src/`)
+# Window and text (`src/`)
 
 - A click becomes a message (`msg.blood`). `state*.blood` changes the state and puts slow work in `outbox`; `app.blood` gives it to `jobs.blood` and hands the result back.
 - `ui.blood`: the window. `ui/shell.blood`: header and sidebar. `ui/editor.blood`: editor for one game or several. `ui/system.blood`: System page.

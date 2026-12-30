@@ -1,0 +1,79 @@
+namespace proton.core.profiles
+
+fn sample(name: str, options: str) -> Profile {
+    Profile { name: name.clone(), snapshot: proton.core.history.Snapshot { time: "", tool: .Some("GE-Proton10-1"), options: .Some(options.clone()), settings: [] } }
+}
+
+fn names(path: str, one: Edit) -> str needs { std.sys.Fs } {
+    try {
+        let out: Vec<str> = []
+        for profile in edit_in(path, "steam/1", one)? { out.push(profile.name.clone()) }
+        std.text.join(out, ",")
+    } catch { proton.core.archive.Failure { why } => "error: $why" }
+}
+
+test "profiles are saved, renamed, copied and removed" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/c")?
+        let path = "/c/profiles.json"
+        assert names(path, .Save(sample(" HDR ", "a"))) == "HDR"
+        assert names(path, .Save(sample("HDR", "b"))) == "HDR"
+        assert list_of(load(path)?, "steam/1")?[0].snapshot.options == .Some("b")
+        assert names(path, .Duplicate("HDR")) == "HDR,HDR 2"
+        assert names(path, .Rename { old: "HDR 2", new: "HDR" }).contains("already")
+        assert names(path, .Rename { old: "HDR 2", new: "  " }).starts_with("error")
+        assert names(path, .Rename { old: "HDR 2", new: "Battery" }) == "HDR,Battery"
+        assert names(path, .Remove("HDR")) == "Battery"
+        assert names(path, .Import([sample("Battery", "c"), sample("New", "")])) == "Battery,Battery 2,New"
+        // The copy of the longest name can be imported again.
+        let long = std.text.repeat("é", 60)
+        assert names(path, .Save(sample(long, ""))).ends_with(long)
+        let copy = "${std.text.repeat("é", 58)} 2"
+        assert names(path, .Duplicate(long)).ends_with(copy)
+        assert valid_name(copy)? == copy
+        // A damaged file is not replaced.
+        std.sys.Fs.write(path, std.bytes.of_str("{"))?
+        assert names(path, .Save(sample("x", ""))).starts_with("error")
+        assert std.sys.Fs.read_text(path)? == "{"
+    }
+}
+
+fn import_error(path: str, text: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) ?? ()
+    try { let _ = import(path)? } catch { proton.core.archive.Failure { why } => return why }
+    ""
+}
+
+test "a shared file is read with care" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/c")?
+        let path = "/c/shared.json"
+        let all: Vec<Profile> = [sample("HDR", "PROTON_ENABLE_HDR=1 %command%")]
+        export(path, all)?
+        assert lines(import(path)?[0]) == ["GE-Proton10-1", "PROTON_ENABLE_HDR=1 %command%"]
+        assert import_error(path, "[{\"name\":\"a\",\"time\":\"\",\"tool\":null,\"options\":null,\"settings\":[[\"wine\",\"dxvk\",false],[\"system\",\"prelaunch_command\",\"rm -r x\"],[\"wine\",\"esync\",[\"x\"]]]}]") == ""
+        assert lines(import(path)?[0]) == ["dxvk: false"]
+        for bad in ["[{\"name\":\"\",\"tool\":null,\"options\":null}]", "[{\"name\":\"a\",\"time\":\"\",\"tool\":null,\"options\":\"a\\nb\"}]", "{}", "x"] {
+            assert !import_error(path, bad).is_empty()
+        }
+        assert import_error(path, "[${" ".repeat(SIZE)}]").contains("large")
+    }
+}
+
+test "random profiles are saved and read the same, and the rest of the file stays" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs } {
+        let path = "/c/profiles.json"
+        std.sys.Fs.make_dir_all("/c")?
+        for _ in 0..proton.core.random.TRIES {
+            std.sys.Fs.write(path, std.bytes.of_str("{\"later\":{\"a\":[1]}}"))?
+            let options = "x${proton.core.random.text(mut random, ["a", "\"", "\\", "é", " ", "\t"], 8)}"
+            let one = Profile { name: "One", snapshot: proton.core.history.Snapshot { time: "", tool: .None, options: .Some(options), settings: [] } }
+            let _ = edit_in(path, "steam/1", .Save(one.clone()))?
+            let again = list_of(load(path)?, "steam/1")?
+            assert again.len() == 1 && again[0].name == "One"
+            assert lines(again[0]) == lines(one)
+            assert proton.core.yaml.field(load(path)?, "later").encode() == "{\"a\":[1]}"
+        }
+    }
+}

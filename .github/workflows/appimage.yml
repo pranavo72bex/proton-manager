@@ -35,7 +35,7 @@ jobs:
 
       - name: Read the version
         run: |
-          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' proton-manager-blood/package.blood)
+          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "The tag $GITHUB_REF_NAME does not match version $version in package.blood"
             exit 1
@@ -46,7 +46,6 @@ jobs:
         run: packaging/setup.sh
 
       - name: Test
-        working-directory: proton-manager-blood
         run: blood test
 
       # `generic`, because Blood builds for processors of 2013 and newer if nothing is said.
@@ -54,7 +53,7 @@ jobs:
         env:
           BLOOD_CPU: generic
         run: |
-          (cd proton-manager-blood && blood build)
+          blood build
           packaging/stage.sh stage
 
       - name: Build .deb, .rpm and pacman packages
@@ -121,7 +120,7 @@ jobs:
       # Decky Loader wants one folder at the top of the archive.
       - name: Pack
         run: |
-          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' ../../proton-manager-blood/package.blood)
+          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' ../../package.blood)
           npm pkg set version="$version"
           mkdir -p pack/proton-manager/dist
           cp main.py plugin.json package.json ../../LICENSE pack/proton-manager/

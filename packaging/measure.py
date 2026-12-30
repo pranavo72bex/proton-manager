@@ -17,7 +17,7 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PROGRAM = ROOT / "proton-manager-blood/proton_manager"
+PROGRAM = ROOT / "proton_manager"
 # The library that `packaging/wgpu.sh target/wgpu` gets. The packages hold it beside the program.
 WGPU = ROOT / "target/wgpu/lib/libwgpu_native.so"
 TABLE = ROOT / "docs/measurements.csv"

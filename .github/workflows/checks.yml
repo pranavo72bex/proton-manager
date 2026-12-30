@@ -15,12 +15,9 @@ jobs:
   blood:
     # Ubuntu 24.04 does not let offline.py make its own mount namespace.
     runs-on: ubuntu-22.04
-    defaults:
-      run:
-        working-directory: proton-manager-blood
     steps:
       - uses: actions/checkout@v4
-      - run: ../packaging/setup.sh
+      - run: packaging/setup.sh
       - run: blood check
       - run: blood test
       - run: "! blood lint 2>&1 | grep -E '(warning|error) ?lint' | grep -v '_tests.blood'"
