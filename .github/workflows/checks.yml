@@ -16,7 +16,7 @@ jobs:
     # Ubuntu 24.04 does not let offline.py make its own mount namespace.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: packaging/setup.sh
       - run: blood check
       - run: blood test
