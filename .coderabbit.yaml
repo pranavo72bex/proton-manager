@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  auto_review:
+    ignore_usernames:
+      - dependabot[bot]
+  path_instructions:
+    - path: "**/*.blood"
+      instructions: >-
+        Blood is a small language of its own, not Rust. Do not report syntax or
+        standard library errors: `blood check` and `blood lint` cover those in CI.
+        Look at logic, lost user data and error handling.
