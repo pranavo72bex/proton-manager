@@ -63,7 +63,7 @@ fn theme_pills(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
     let all: Vec<(str, str)> = [("system", proton.i18n.t(s.lang, "theme_system")), ("light", proton.i18n.t(s.lang, "theme_light")), ("dark", proton.i18n.t(s.lang, "theme_dark")), ("adwaita", "Adwaita"), ("breeze", "Breeze"), ("steamos", "SteamOS"), ("oled", "OLED")]
     let chips_all: Vec<Chip> = []
     for (id, name) in all { chips_all.push(Chip { key: "theme-$id", word: name.clone(), look: if s.settings.theme == id { .Main } else { .Plain }, ready: true, tip: "", msg: .Set(.Theme(id.clone())) }) }
-    // The label keeps 30 % of the row, as in the Rust app.
+    // The label keeps 30 % of the row.
     chips(mut v, "themes", chips_all, 381.0, true, 4.0)
 }
 

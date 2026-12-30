@@ -3,7 +3,7 @@ namespace proton.state
 /// One hour of ticks.
 const AUTO_UPDATE_TICKS: u64 = 36000
 
-/// Which place the sidebar shows, matching the Rust app's Place enum.
+/// Which place the sidebar shows.
 @derive(Eq, Show)
 pub enum Place {
     Overview
@@ -12,7 +12,7 @@ pub enum Place {
     From(str)
 }
 
-/// Top-level view, matching the Rust app's View enum.
+/// Top-level view.
 @derive(Copy, Eq, Show)
 pub enum View {
     Tools

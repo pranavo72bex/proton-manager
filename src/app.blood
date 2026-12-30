@@ -32,7 +32,7 @@ fn write_notes(mut s: proton.state.State) needs { std.sys.Fs, std.sys.Env, std.s
     s.notes = []
 }
 
-/// The families for the window, best first, as the Rust app looks for them.
+/// The families for the window, best first.
 const FAMILIES: Vec<str> = ["IBM Plex Sans", "Helvetica", "Segoe UI", "Ubuntu", "Adwaita Sans", "Cantarell", "Noto Sans", "DejaVu Sans", "Arial"]
 
 /// The first family of the list that `fc-list` names, or nothing.

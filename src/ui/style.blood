@@ -1,6 +1,6 @@
 namespace proton.ui
 
-/// The colours of a theme, as in Rust's `src/theme.rs`.
+/// The colours of a theme.
 @derive(Copy)
 struct Palette {
     background: ui.Color
@@ -150,7 +150,7 @@ fn hover_bg() -> ui.Color needs { Paint } { Paint.palette().hover }
 fn warning_color() -> ui.Color needs { Paint } { Paint.palette().warning }
 fn success_color() -> ui.Color needs { Paint } { Paint.palette().success }
 fn stripe_color() -> ui.Color needs { Paint } { Paint.palette().stripe }
-// The host mixes see-through colours in linear light and GPUI does not, so these three carry the result of GPUI.
+// The host mixes see-through colours in linear light, so these three hold colours that are mixed already.
 fn chosen_bg() -> ui.Color needs { Paint } { ui.Color.mix_srgb(sidebar_color(), bar_color(), 0.08) }
 fn overlay_backdrop() -> ui.Color { ui.Color.srgb(0x00, 0x00, 0x00, 0.73) }
 fn faded() -> f32 needs { Paint } { if background().g < 0.2 { 0.13 } else { 0.68 } }
@@ -203,7 +203,7 @@ fn start_of(text: str, count: u64) -> str {
     "$out…"
 }
 
-/// A font with the line height of GPUI, the golden ratio of its size.
+/// A font whose line height is the golden ratio of its size.
 fn font(size: f32, face: u8, align: ui.TextAlign = ui.TextAlign.Left) -> ui.Font {
     ui.Font { scale: size / 13.0, size_pt: size, face: face, align: align, explicit_face: true, line_height: std.f32.round(size * 1.618034), trim_line_height: false }
 }

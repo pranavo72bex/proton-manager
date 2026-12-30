@@ -76,7 +76,7 @@ test "damaged settings are backed up and reported" {
     }
 }
 
-test "a token of the Rust app stays in the file" {
+test "a token of an older version stays in the file" {
     provide { std.sys.MemFs } {
         let path = "/home/u/.config/proton-manager/settings.json"
         std.sys.Fs.make_dir_all("/home/u/.config/proton-manager")?
