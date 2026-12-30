@@ -13,5 +13,6 @@ sudo apt-get install -qy clang-19 lld-19 patchelf unzip libwayland-dev libxcb1-d
 sudo packaging/wgpu.sh /usr/local
 sudo ldconfig
 ./install.sh --version "$blood"
+"$HOME/.blood/bin/blood" pkg fetch
 echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
 echo "$HOME/.blood/bin" >> "$GITHUB_PATH"

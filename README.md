@@ -313,6 +313,7 @@ sudo apt install clang-19 unzip libxkbcommon-dev libwayland-dev libxcb1-dev \
   libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
 sudo packaging/wgpu.sh /usr/local && sudo ldconfig
 ./install.sh --version 0.0.25   # the Blood compiler, into ~/.blood
+~/.blood/bin/blood pkg fetch     # the packages this program needs
 ```
 
 Then:
