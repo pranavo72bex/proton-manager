@@ -179,6 +179,27 @@ fn width_of(mut v: ui.View<proton.msg.Msg>, text: str, size: f32, face: u8) -> f
     v.measure_text(text, font(size, if is_wide(std.bytes.of_str(text).view_of()) { face + WIDE } else { face }))
 }
 
+/// The start of a text and "…" when all of it is wider than the room.
+fn fit(mut v: ui.View<proton.msg.Msg>, text: str, size: f32, room: f32) -> str {
+    if width_of(mut v, text, size, SANS) <= room { return text.clone() }
+    let (low, high) = (0u64, text.len())
+    while low + 1 < high {
+        let half = (low + high) / 2
+        if width_of(mut v, start_of(text, half), size, SANS) <= room { low = half } else { high = half }
+    }
+    start_of(text, low)
+}
+
+fn start_of(text: str, count: u64) -> str {
+    let (out, taken) = ("", 0u64)
+    for c in text.chars() {
+        if taken == count { break }
+        out.push(std.text.from_scalar(c))
+        taken += 1
+    }
+    "$out…"
+}
+
 /// A font with the line height of GPUI, the golden ratio of its size.
 fn font(size: f32, face: u8, align: ui.TextAlign = ui.TextAlign.Left) -> ui.Font {
     ui.Font { scale: size / 13.0, size_pt: size, face: face, align: align, explicit_face: true, line_height: std.f32.round(size * 1.618034), trim_line_height: false }

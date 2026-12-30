@@ -69,6 +69,24 @@ fn frame(s: proton.state.State) -> ui.engine.FrameKind {
     kind
 }
 
+fn draw_fit(long: str, mut v: ui.View<proton.msg.Msg>) {
+    let short = fit(mut v, long, 12.0, 381.0)
+    assert short.ends_with("é…")
+    assert width_of(mut v, short, 12.0, SANS) <= 381.0
+    assert width_of(mut v, "é$short", 12.0, SANS) > 381.0
+    assert fit(mut v, "/home/é", 12.0, 381.0) == "/home/é"
+    v.text("short", short, v.style(ui.Style.plain()))
+}
+
+test "a long folder name ends in dots and fills its room" {
+    let long = ""
+    for _ in 0..300 { long = "${long}é" }
+    let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+    let shell = ui.FakeShell {}
+    let _ = ui.Scene.step_outline_with(mut w, long, mut shell, ui.OutlineText {}, draw_fit)
+    assert ui.Scene.node_count(w) > 0
+}
+
 test "empty state draws every tab and every list without panicking" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = proton.state.initial()

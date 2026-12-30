@@ -6,7 +6,7 @@ fn toggle_row(s: proton.state.State, mut v: ui.View<proton.msg.Msg>, key: str, o
 }
 
 fn input(mut v: ui.View<proton.msg.Msg>, example: str, value: str, make: |str| -> proton.msg.Msg) needs { Paint } {
-    let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_radius(8.0).with_color(if value.is_empty() { muted_color() } else { text_color() }).with_font(body_text()).with_pad_xy(8.0, 0.0))
+    let style = v.style(ui.Style.plain().with_bg(field_color()).with_border(1.0, separator()).with_pressed_border(accent_color()).with_radius(8.0).with_color(if value.is_empty() { muted_color() } else { text_color() }).with_font(body_text()).with_pad_xy(8.0, 0.0))
     v.field("input", example, value, ui.FieldSpec { w: .Fixed { pt: 230.0 }, h: .Fixed { pt: 34.0 }, style: style }, { move text => make(text) })
 }
 
@@ -71,7 +71,7 @@ fn launcher_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { 
     let launcher = proton.state.target(s)
     part(mut v, "launcher", if launcher is .Some(l) { l.name.clone() } else { "Steam" }, "", { mut v =>
         let root = if launcher is .Some(l) { l.root.clone() } else { proton.i18n.t(s.lang, "no_steam") }
-        hint_row(mut v, "folder", proton.i18n.t(s.lang, "launcher_folder"), "", { mut v => v.text("root", root, small_text_style(mut v, muted_color())) })
+        hint_row(mut v, "folder", proton.i18n.t(s.lang, "launcher_folder"), "", { mut v => v.text("root", fit(mut v, root, 12.0, 381.0), small_text_style(mut v, muted_color())) })
         if proton.state.is_steam(s) {
             let tool = if s.default_tool is .Some(name) { proton.core.valve.label(name) } else { proton.i18n.t(s.lang, "steam_default") }
             hint_row(mut v, "default", proton.i18n.t(s.lang, "steam_default_setting"), "", { mut v =>

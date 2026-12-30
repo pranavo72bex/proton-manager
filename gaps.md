@@ -1392,7 +1392,7 @@ Fix each one, or ask the user if it may stay. Write the answer here.
 - [ ] A version that is being removed cannot be chosen for a game. **WAITING FOR USER**: may this difference stay?
 - [ ] The question before a delete is forgotten after any other click. **WAITING FOR USER**: may this difference stay?
 - [ ] Files that an archive marks as writable for everybody (mode 666, in GE-Proton `files/share/xalia/`) become 644 in Blood. Rust keeps 666. **WAITING FOR USER**: may this difference stay?
-- [ ] Small things in the window, from the Blood library: the mouse wheel scrolls less on X11, no scroll bar is drawn, fields have no blue ring, long folder names wrap instead of ending in "…", the report uses a font with fixed width, and some error texts are shorter. **WAITING FOR USER**: may this difference stay?
+- [ ] Small things in the window, from the Blood library: the mouse wheel scrolls less on X11, no scroll bar is drawn, the report uses a font with fixed width, and some error texts are shorter. **WAITING FOR USER**: may this difference stay?
 
 ## 15. Last step: one-to-one test with Rust
 

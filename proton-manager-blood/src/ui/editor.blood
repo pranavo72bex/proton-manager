@@ -178,7 +178,7 @@ fn switch(mut v: ui.View<proton.msg.Msg>, key: str, word: str, on: bool, ready: 
 
 /// Blood paints the example of an empty field in the colour of its text.
 fn input_style(mut v: ui.View<proton.msg.Msg>, empty: bool = false) -> ui.StyleId needs { Paint } {
-    v.style(ui.Style.plain().with_bg(field_color()).with_color(if empty { muted_color() } else { text_color() }).with_border(1.0, separator()).with_radius(8.0).with_pad_xy(10.0, 0.0))
+    v.style(ui.Style.plain().with_bg(field_color()).with_color(if empty { muted_color() } else { text_color() }).with_border(1.0, separator()).with_pressed_border(accent_color()).with_radius(8.0).with_pad_xy(10.0, 0.0))
 }
 
 fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
