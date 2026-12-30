@@ -1441,9 +1441,11 @@ Do this when all tasks above are ticked. Use a **test home folder**, never the r
 
 Ask the user before you delete the Rust code. `compare.sh` needs it, so remove both together:
 
-- [ ] `src/`, `core/`, `tests/`, `Cargo.toml`, its lock file, `compare.sh` and the script of task 46
-- [ ] Look for other places that use them first (run this in the main folder): `grep -rn "cargo\|target/" .github packaging README.md AGENTS.md`
-- [ ] `locales/` stays if the Blood app or its tests still read it
+Done (2026-12-30): the user asked for one branch for each version. The `rust` branch holds the Rust code without Blood; the Blood branch has no Rust code. `locales/` stays, the Blood app reads it.
+
+- [x] `src/`, `core/`, `tests/`, `Cargo.toml`, its lock file, `compare.sh` and the script of task 46
+- [x] Look for other places that use them first (run this in the main folder): `grep -rn "cargo\|target/" .github packaging README.md AGENTS.md`
+- [x] `locales/` stays if the Blood app or its tests still read it
 
 ## 17. Text to give to the AI
 

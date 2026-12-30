@@ -2,7 +2,6 @@
 """Measures the release build and redraws the graph in the README.
 
 usage: packaging/measure.py "what this round changed"
-       packaging/measure.py --compare    the Rust and the Blood program, in turn, for about 4 minutes
 
 Opens the window for about 40 seconds. It runs in a home folder of its own, with 200 games and no network,
 so each round measures the same work and your own files stay out of it.
@@ -21,16 +20,11 @@ ROOT = Path(__file__).resolve().parent.parent
 PROGRAM = ROOT / "proton-manager-blood/proton_manager"
 # The library that `packaging/wgpu.sh target/wgpu` gets. The packages hold it beside the program.
 WGPU = ROOT / "target/wgpu/lib/libwgpu_native.so"
-RUST = ROOT / "target/release/proton-manager"
 TABLE = ROOT / "docs/measurements.csv"
 GRAPH = ROOT / "docs/measurements.svg"
 METRICS = {"size_mb": "Program size, MB", "ram_mb": "RAM, idle window, MB", "cpu_ms": "CPU, idle window, ms per second", "start_ms": "Command line start, ms"}
 SETTLE, SAMPLE, STARTS = 15, 20, 30
 
-COMPARED = ROOT / "docs/comparison.csv"
-COMPARISON = ROOT / "docs/comparison.svg"
-MORE = METRICS | {"peak_mb": "Highest RAM, MB", "open_ms": "CPU to open the window, ms"}
-ROUNDS = 3
 
 
 def make_home(home):
@@ -122,48 +116,10 @@ def draw(rows):
     GRAPH.write_text("\n".join(parts))
 
 
-def draw_comparison(rows):
-    parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" font-family="sans-serif" role="img">',
-        "<title>The Rust and the Blood program compared; lower is better</title>",
-        '<rect width="800" height="420" rx="8" fill="#fff" stroke="#d0d7de"/>',
-    ]
-    for index, (key, title) in enumerate(MORE.items()):
-        left, top = 30 + index % 2 * 390, 20 + index // 2 * 125
-        highest = max(float(row[key]) for row in rows) or 1
-        parts.append(f'<text x="{left}" y="{top + 14}" font-size="14" font-weight="bold" fill="#1f2328">{title}</text>')
-        for i, row in enumerate(rows):
-            y, width, color = top + 26 + i * 34, float(row[key]) / highest * 220, ("#59636e", "#0969da")[i]
-            parts.append(f'<text x="{left}" y="{y + 17}" font-size="12" fill="#1f2328">{row["program"]}</text>')
-            parts.append(f'<rect x="{left + 45}" y="{y}" width="{width:.1f}" height="24" fill="{color}"/>')
-            parts.append(f'<text x="{left + 51 + width:.1f}" y="{y + 17}" font-size="12" fill="#1f2328">{row[key]}</text>')
-    parts.append('<text x="400" y="408" font-size="12" text-anchor="middle" fill="#59636e">Lower is better. The size of Blood includes its graphics library.</text></svg>\n')
-    COMPARISON.write_text("\n".join(parts))
-
-
-def compare():
-    if not RUST.exists():
-        sys.exit("run `cargo build --release --locked` first")
-    programs = {"Rust": (RUST, None), "Blood": (PROGRAM, WGPU)}
-    found = {name: [] for name in programs}
-    for _ in range(ROUNDS):
-        for name, program in programs.items():
-            found[name].append(measure(*program))
-            print(name, found[name][-1], flush=True)
-    rows = [{"program": name, "date": datetime.date.today().isoformat()} | {key: sorted((one[key] for one in runs), key=float)[ROUNDS // 2] for key in MORE} for name, runs in found.items()]
-    with COMPARED.open("w", newline="") as file:
-        table = csv.DictWriter(file, rows[0], lineterminator="\n")
-        table.writeheader()
-        table.writerows(rows)
-    draw_comparison(rows)
-
-
 def main():
     for path, how in ((PROGRAM, "blood build"), (WGPU, "packaging/wgpu.sh target/wgpu")):
         if not path.exists():
             sys.exit(f"run `{how}` first")
-    if sys.argv[1:] == ["--compare"]:
-        return compare()
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     rows = list(csv.DictReader(TABLE.open())) if TABLE.exists() else []

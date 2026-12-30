@@ -223,7 +223,7 @@ network. Lower is better. The numbers are in [docs/measurements.csv](docs/measur
 ### Rust and Blood
 
 The same test for the Rust program and its Blood version, in turn, three times each; the middle value counts.
-The numbers are in [docs/comparison.csv](docs/comparison.csv). `packaging/measure.py --compare` measures again.
+The numbers are in [docs/comparison.csv](docs/comparison.csv). The Rust program is on the `rust` branch.
 
 ![Size, RAM, CPU and start time of the Rust and the Blood program](docs/comparison.svg)
 
@@ -376,7 +376,6 @@ proton-manager-blood/
   src/**/*_tests.blood   tests, beside the code they test
   src/bench.blood        speed tests, for `blood bench`
   offline.py             the whole program against stand-in launchers and a local server
-core/, src/, tests/      the earlier Rust program, kept to compare with (compare.sh)
 integrations/decky/      Decky plugin
 packaging/               packages, build machine setup and measurements
 ```

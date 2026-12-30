@@ -26,6 +26,3 @@ jobs:
       - run: "! blood lint 2>&1 | grep -E '(warning|error) ?lint' | grep -v '_tests.blood'"
       - run: blood build
       - run: ./offline.py
-      # The Rust program is the example until the Blood version replaces it.
-      - run: sudo apt-get install -qy libxkbcommon-x11-dev libx11-xcb-dev && (cd .. && cargo build --locked)
-      - run: ./compare.sh

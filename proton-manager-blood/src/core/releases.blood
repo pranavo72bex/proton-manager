@@ -1,7 +1,7 @@
 namespace proton.core.releases
 
 // =====================================================================
-// Provider catalog — ported from core/src/lib.rs (Phase 8)
+// Provider catalog
 // =====================================================================
 
 /// The machine an archive is built for.
