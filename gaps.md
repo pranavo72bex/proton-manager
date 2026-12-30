@@ -1254,17 +1254,9 @@ Strong model: write the test for the version numbers, and do the checks of the D
 
 Code note (2026-12-29): 57a is done. 57b is open: `packaging/nfpm.yaml` still takes `target/release/proton-manager`.
 
-### [ ] Task 58: the folder `wgpu` in git
+### [x] Task 58: the folder `wgpu` in git
 
-**Strong model only.**
-
-`proton-manager-blood/wgpu/` is about 59 MB and is in git. It has two built libraries, only for x86_64 computers. `package.blood` and `compare.sh` do not name it.
-
-1. Look if anything uses it: `grep -rn "wgpu" --include="*.blood" --include="*.sh" --include="*.yml" . ../.github`
-2. **Do not delete it. Ask the user:** stay, or leave git and be downloaded with a checked SHA-256 when the packages are made?
-3. Write the answer here.
-
-Done when: the answer is written here and done.
+Done (2026-12-30): the user chose the small way. `proton-manager-blood/wgpu/` (61 MB) is out of git; nothing used it. `packaging/wgpu.sh FOLDER [x86_64|aarch64]` downloads the same version (v29.0.1.1), checks its SHA-256 and removes its debug names on the same kind of processor (9.3 MB becomes 7.7 MB). A clean copy without the folder builds, and its window opens with this library.
 
 ### [ ] Task 59: packages and automatic checks
 
@@ -1279,7 +1271,7 @@ These still build Rust. Do not push anything; the user does that.
 - `.github/dependabot.yml` still has the rules for `cargo`. Dependency rules for `gpui` go away with Rust.
 - The Blood version (now 0.0.25) must be fixed in the workflow. Blood is not stable yet: a new version can break the code. See `blood guide upgrading`.
 - The packages must also have `assets/` (icons and the menu entry).
-- The packages must hold or require the wgpu library, or the window does not open on other computers.
+- The packages must hold or require the wgpu library, or the window does not open on other computers. Get it with `packaging/wgpu.sh`. The program looks for it in `/usr/local/lib` and the folders of the system.
 - If Blood or wgpu cannot make the arm64 package, write it in part 14 and ask the user.
 
 Done when: each package is made, and the installed program starts and shows its window on a clean computer or in a clean container. Ask the user to run what needs GitHub.
