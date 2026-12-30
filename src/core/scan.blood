@@ -57,13 +57,7 @@ pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data:
     let seen: Vec<(proton.core.models.LauncherKind, str)> = []
     let base = if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }
     for candidate in proton.core.paths.candidates_xdg(home, base, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }, programs) {
-        let canon = proton.core.paths.canonicalize(candidate.root)
-        let duplicate = false
-        for old in seen.view_of() {
-            if old.0 == candidate.kind && old.1 == canon { duplicate = true }
-        }
-        if duplicate { continue }
-        seen.push((candidate.kind, canon))
+        seen.push((candidate.kind, candidate.root.clone()))
         out.push(candidate.clone())
     }
     // Epic's Linux program keeps a list of games in its folder.

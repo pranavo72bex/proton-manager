@@ -3,7 +3,7 @@ namespace proton.i18n
 /// The languages with a file of words, each in its own name, in the order shown in Settings.
 pub const LANGUAGES: [(str, str); 7] = [("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("it", "Italiano"), ("ja", "日本語"), ("ru", "Русский")]
 
-/// The words of one language and the English words kept as a fallback.
+/// The words of one language, none for English, and the English words kept as a fallback.
 pub struct Words {
     pub local: Map<str, str>
     pub english: Map<str, str>
@@ -14,7 +14,7 @@ pub fn load(choice: Option<str>) -> Words {
         .Some(c) => c.clone()
         .None => "en"
     }
-    Words { local: catalog(code), english: catalog("en") }
+    Words { local: if code == "en" { Map.new() } else { catalog(code) }, english: catalog("en") }
 }
 
 /// The words of the chosen language, or of the language of the system.

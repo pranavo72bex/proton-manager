@@ -117,7 +117,7 @@ def draw(rows):
 
 
 def main():
-    for path, how in ((PROGRAM, "blood build --opt=z"), (WGPU, "packaging/wgpu.sh target/wgpu")):
+    for path, how in ((PROGRAM, "blood build --opt=z --lto=full"), (WGPU, "packaging/wgpu.sh target/wgpu")):
         if not path.exists():
             sys.exit(f"run `{how}` first")
     if len(sys.argv) != 2:

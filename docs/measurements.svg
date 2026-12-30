@@ -3,138 +3,154 @@
 <rect width="800" height="420" rx="8" fill="#fff" stroke="#d0d7de"/>
 <text x="30" y="34" font-size="14" font-weight="bold" fill="#1f2328">Program size, MB</text>
 <path d="M30 170h340" stroke="#d0d7de"/>
-<polyline points="45.0,74.5 67.1,74.3 89.3,99.7 111.4,99.7 133.6,99.7 155.7,99.7 177.9,109.1 200.0,109.1 222.1,109.1 244.3,109.1 266.4,109.1 288.6,109.1 310.7,145.0 332.9,145.3 355.0,149.7" fill="none" stroke="#0969da" stroke-width="2"/>
+<polyline points="45.0,74.5 64.4,74.3 83.8,99.7 103.1,99.7 122.5,99.7 141.9,99.7 161.2,109.1 180.6,109.1 200.0,109.1 219.4,109.1 238.8,109.1 258.1,109.1 277.5,145.0 296.9,145.3 316.2,149.7 335.6,149.7 355.0,150.2" fill="none" stroke="#0969da" stroke-width="2"/>
 <circle cx="45.0" cy="74.5" r="3.5" fill="#0969da"><title>Baseline</title></circle>
 <text x="45.0" y="65.5" font-size="11" text-anchor="middle" fill="#1f2328">75.4</text>
 <text x="45.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">0</text>
-<circle cx="67.1" cy="74.3" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
-<circle cx="89.3" cy="99.7" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
-<text x="89.3" y="90.7" font-size="11" text-anchor="middle" fill="#1f2328">55.5</text>
-<text x="89.3" y="186" font-size="11" text-anchor="middle" fill="#59636e">2</text>
-<circle cx="111.4" cy="99.7" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
-<circle cx="133.6" cy="99.7" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
-<text x="133.6" y="90.7" font-size="11" text-anchor="middle" fill="#1f2328">55.5</text>
-<text x="133.6" y="186" font-size="11" text-anchor="middle" fill="#59636e">4</text>
-<circle cx="155.7" cy="99.7" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
-<circle cx="177.9" cy="109.1" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
-<text x="177.9" y="100.1" font-size="11" text-anchor="middle" fill="#1f2328">48.1</text>
-<text x="177.9" y="186" font-size="11" text-anchor="middle" fill="#59636e">6</text>
-<circle cx="200.0" cy="109.1" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
-<circle cx="222.1" cy="109.1" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
-<text x="222.1" y="100.1" font-size="11" text-anchor="middle" fill="#1f2328">48.1</text>
-<text x="222.1" y="186" font-size="11" text-anchor="middle" fill="#59636e">8</text>
-<circle cx="244.3" cy="109.1" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
-<circle cx="266.4" cy="109.1" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
-<text x="266.4" y="100.1" font-size="11" text-anchor="middle" fill="#1f2328">48.1</text>
-<text x="266.4" y="186" font-size="11" text-anchor="middle" fill="#59636e">10</text>
-<circle cx="288.6" cy="109.1" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
-<circle cx="310.7" cy="145.0" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
-<text x="310.7" y="136.0" font-size="11" text-anchor="middle" fill="#1f2328">19.7</text>
-<text x="310.7" y="186" font-size="11" text-anchor="middle" fill="#59636e">12</text>
-<circle cx="332.9" cy="145.3" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
-<circle cx="355.0" cy="149.7" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
-<text x="355.0" y="140.7" font-size="11" text-anchor="middle" fill="#1f2328">16.0</text>
-<text x="355.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="64.4" cy="74.3" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
+<circle cx="83.8" cy="99.7" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
+<text x="83.8" y="90.7" font-size="11" text-anchor="middle" fill="#1f2328">55.5</text>
+<text x="83.8" y="186" font-size="11" text-anchor="middle" fill="#59636e">2</text>
+<circle cx="103.1" cy="99.7" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
+<circle cx="122.5" cy="99.7" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
+<text x="122.5" y="90.7" font-size="11" text-anchor="middle" fill="#1f2328">55.5</text>
+<text x="122.5" y="186" font-size="11" text-anchor="middle" fill="#59636e">4</text>
+<circle cx="141.9" cy="99.7" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
+<circle cx="161.2" cy="109.1" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
+<text x="161.2" y="100.1" font-size="11" text-anchor="middle" fill="#1f2328">48.1</text>
+<text x="161.2" y="186" font-size="11" text-anchor="middle" fill="#59636e">6</text>
+<circle cx="180.6" cy="109.1" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
+<circle cx="200.0" cy="109.1" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
+<text x="200.0" y="100.1" font-size="11" text-anchor="middle" fill="#1f2328">48.1</text>
+<text x="200.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">8</text>
+<circle cx="219.4" cy="109.1" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
+<circle cx="238.8" cy="109.1" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
+<text x="238.8" y="100.1" font-size="11" text-anchor="middle" fill="#1f2328">48.1</text>
+<text x="238.8" y="186" font-size="11" text-anchor="middle" fill="#59636e">10</text>
+<circle cx="258.1" cy="109.1" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
+<circle cx="277.5" cy="145.0" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
+<text x="277.5" y="136.0" font-size="11" text-anchor="middle" fill="#1f2328">19.7</text>
+<text x="277.5" y="186" font-size="11" text-anchor="middle" fill="#59636e">12</text>
+<circle cx="296.9" cy="145.3" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
+<circle cx="316.2" cy="149.7" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
+<text x="316.2" y="140.7" font-size="11" text-anchor="middle" fill="#1f2328">16.0</text>
+<text x="316.2" y="186" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="335.6" cy="149.7" r="3.5" fill="#0969da"><title>Prepare less before a command</title></circle>
+<circle cx="355.0" cy="150.2" r="3.5" fill="#0969da"><title>Link the whole program at once</title></circle>
+<text x="355.0" y="141.2" font-size="11" text-anchor="middle" fill="#1f2328">15.6</text>
+<text x="355.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">16</text>
 <text x="420" y="34" font-size="14" font-weight="bold" fill="#1f2328">RAM, idle window, MB</text>
 <path d="M420 170h340" stroke="#d0d7de"/>
-<polyline points="435.0,77.9 457.1,76.7 479.3,76.7 501.4,76.7 523.6,77.3 545.7,77.3 567.9,78.5 590.0,78.5 612.1,79.7 634.3,79.1 656.4,79.7 678.6,79.7 700.7,74.3 722.9,98.7 745.0,100.5" fill="none" stroke="#0969da" stroke-width="2"/>
+<polyline points="435.0,77.9 454.4,76.7 473.8,76.7 493.1,76.7 512.5,77.3 531.9,77.3 551.2,78.5 570.6,78.5 590.0,79.7 609.4,79.1 628.8,79.7 648.1,79.7 667.5,74.3 686.9,98.7 706.2,100.5 725.6,101.1 745.0,102.3" fill="none" stroke="#0969da" stroke-width="2"/>
 <circle cx="435.0" cy="77.9" r="3.5" fill="#0969da"><title>Baseline</title></circle>
 <text x="435.0" y="68.9" font-size="11" text-anchor="middle" fill="#1f2328">155</text>
 <text x="435.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">0</text>
-<circle cx="457.1" cy="76.7" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
-<circle cx="479.3" cy="76.7" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
-<text x="479.3" y="67.7" font-size="11" text-anchor="middle" fill="#1f2328">157</text>
-<text x="479.3" y="186" font-size="11" text-anchor="middle" fill="#59636e">2</text>
-<circle cx="501.4" cy="76.7" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
-<circle cx="523.6" cy="77.3" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
-<text x="523.6" y="68.3" font-size="11" text-anchor="middle" fill="#1f2328">156</text>
-<text x="523.6" y="186" font-size="11" text-anchor="middle" fill="#59636e">4</text>
-<circle cx="545.7" cy="77.3" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
-<circle cx="567.9" cy="78.5" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
-<text x="567.9" y="69.5" font-size="11" text-anchor="middle" fill="#1f2328">154</text>
-<text x="567.9" y="186" font-size="11" text-anchor="middle" fill="#59636e">6</text>
-<circle cx="590.0" cy="78.5" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
-<circle cx="612.1" cy="79.7" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
-<text x="612.1" y="70.7" font-size="11" text-anchor="middle" fill="#1f2328">152</text>
-<text x="612.1" y="186" font-size="11" text-anchor="middle" fill="#59636e">8</text>
-<circle cx="634.3" cy="79.1" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
-<circle cx="656.4" cy="79.7" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
-<text x="656.4" y="70.7" font-size="11" text-anchor="middle" fill="#1f2328">152</text>
-<text x="656.4" y="186" font-size="11" text-anchor="middle" fill="#59636e">10</text>
-<circle cx="678.6" cy="79.7" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
-<circle cx="700.7" cy="74.3" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
-<text x="700.7" y="65.3" font-size="11" text-anchor="middle" fill="#1f2328">161</text>
-<text x="700.7" y="186" font-size="11" text-anchor="middle" fill="#59636e">12</text>
-<circle cx="722.9" cy="98.7" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
-<circle cx="745.0" cy="100.5" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
-<text x="745.0" y="91.5" font-size="11" text-anchor="middle" fill="#1f2328">117</text>
-<text x="745.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="454.4" cy="76.7" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
+<circle cx="473.8" cy="76.7" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
+<text x="473.8" y="67.7" font-size="11" text-anchor="middle" fill="#1f2328">157</text>
+<text x="473.8" y="186" font-size="11" text-anchor="middle" fill="#59636e">2</text>
+<circle cx="493.1" cy="76.7" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
+<circle cx="512.5" cy="77.3" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
+<text x="512.5" y="68.3" font-size="11" text-anchor="middle" fill="#1f2328">156</text>
+<text x="512.5" y="186" font-size="11" text-anchor="middle" fill="#59636e">4</text>
+<circle cx="531.9" cy="77.3" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
+<circle cx="551.2" cy="78.5" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
+<text x="551.2" y="69.5" font-size="11" text-anchor="middle" fill="#1f2328">154</text>
+<text x="551.2" y="186" font-size="11" text-anchor="middle" fill="#59636e">6</text>
+<circle cx="570.6" cy="78.5" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
+<circle cx="590.0" cy="79.7" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
+<text x="590.0" y="70.7" font-size="11" text-anchor="middle" fill="#1f2328">152</text>
+<text x="590.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">8</text>
+<circle cx="609.4" cy="79.1" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
+<circle cx="628.8" cy="79.7" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
+<text x="628.8" y="70.7" font-size="11" text-anchor="middle" fill="#1f2328">152</text>
+<text x="628.8" y="186" font-size="11" text-anchor="middle" fill="#59636e">10</text>
+<circle cx="648.1" cy="79.7" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
+<circle cx="667.5" cy="74.3" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
+<text x="667.5" y="65.3" font-size="11" text-anchor="middle" fill="#1f2328">161</text>
+<text x="667.5" y="186" font-size="11" text-anchor="middle" fill="#59636e">12</text>
+<circle cx="686.9" cy="98.7" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
+<circle cx="706.2" cy="100.5" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
+<text x="706.2" y="91.5" font-size="11" text-anchor="middle" fill="#1f2328">117</text>
+<text x="706.2" y="186" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="725.6" cy="101.1" r="3.5" fill="#0969da"><title>Prepare less before a command</title></circle>
+<circle cx="745.0" cy="102.3" r="3.5" fill="#0969da"><title>Link the whole program at once</title></circle>
+<text x="745.0" y="93.3" font-size="11" text-anchor="middle" fill="#1f2328">114</text>
+<text x="745.0" y="186" font-size="11" text-anchor="middle" fill="#59636e">16</text>
 <text x="30" y="234" font-size="14" font-weight="bold" fill="#1f2328">CPU, idle window, ms per second</text>
 <path d="M30 370h340" stroke="#d0d7de"/>
-<polyline points="45.0,297.3 67.1,302.4 89.3,303.0 111.4,294.4 133.6,301.8 155.7,306.4 177.9,306.4 200.0,308.1 222.1,348.2 244.3,348.2 266.4,344.2 288.6,349.4 310.7,274.3 332.9,337.9 355.0,350.0" fill="none" stroke="#0969da" stroke-width="2"/>
+<polyline points="45.0,297.3 64.4,302.4 83.8,303.0 103.1,294.4 122.5,301.8 141.9,306.4 161.2,306.4 180.6,308.1 200.0,348.2 219.4,348.2 238.8,344.2 258.1,349.4 277.5,274.3 296.9,337.9 316.2,350.0 335.6,351.1 355.0,348.2" fill="none" stroke="#0969da" stroke-width="2"/>
 <circle cx="45.0" cy="297.3" r="3.5" fill="#0969da"><title>Baseline</title></circle>
 <text x="45.0" y="288.3" font-size="11" text-anchor="middle" fill="#1f2328">1.27</text>
 <text x="45.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">0</text>
-<circle cx="67.1" cy="302.4" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
-<circle cx="89.3" cy="303.0" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
-<text x="89.3" y="294.0" font-size="11" text-anchor="middle" fill="#1f2328">1.17</text>
-<text x="89.3" y="386" font-size="11" text-anchor="middle" fill="#59636e">2</text>
-<circle cx="111.4" cy="294.4" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
-<circle cx="133.6" cy="301.8" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
-<text x="133.6" y="292.8" font-size="11" text-anchor="middle" fill="#1f2328">1.19</text>
-<text x="133.6" y="386" font-size="11" text-anchor="middle" fill="#59636e">4</text>
-<circle cx="155.7" cy="306.4" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
-<circle cx="177.9" cy="306.4" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
-<text x="177.9" y="297.4" font-size="11" text-anchor="middle" fill="#1f2328">1.11</text>
-<text x="177.9" y="386" font-size="11" text-anchor="middle" fill="#59636e">6</text>
-<circle cx="200.0" cy="308.1" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
-<circle cx="222.1" cy="348.2" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
-<text x="222.1" y="339.2" font-size="11" text-anchor="middle" fill="#1f2328">0.38</text>
-<text x="222.1" y="386" font-size="11" text-anchor="middle" fill="#59636e">8</text>
-<circle cx="244.3" cy="348.2" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
-<circle cx="266.4" cy="344.2" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
-<text x="266.4" y="335.2" font-size="11" text-anchor="middle" fill="#1f2328">0.45</text>
-<text x="266.4" y="386" font-size="11" text-anchor="middle" fill="#59636e">10</text>
-<circle cx="288.6" cy="349.4" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
-<circle cx="310.7" cy="274.3" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
-<text x="310.7" y="265.3" font-size="11" text-anchor="middle" fill="#1f2328">1.67</text>
-<text x="310.7" y="386" font-size="11" text-anchor="middle" fill="#59636e">12</text>
-<circle cx="332.9" cy="337.9" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
-<circle cx="355.0" cy="350.0" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
-<text x="355.0" y="341.0" font-size="11" text-anchor="middle" fill="#1f2328">0.35</text>
-<text x="355.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="64.4" cy="302.4" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
+<circle cx="83.8" cy="303.0" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
+<text x="83.8" y="294.0" font-size="11" text-anchor="middle" fill="#1f2328">1.17</text>
+<text x="83.8" y="386" font-size="11" text-anchor="middle" fill="#59636e">2</text>
+<circle cx="103.1" cy="294.4" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
+<circle cx="122.5" cy="301.8" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
+<text x="122.5" y="292.8" font-size="11" text-anchor="middle" fill="#1f2328">1.19</text>
+<text x="122.5" y="386" font-size="11" text-anchor="middle" fill="#59636e">4</text>
+<circle cx="141.9" cy="306.4" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
+<circle cx="161.2" cy="306.4" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
+<text x="161.2" y="297.4" font-size="11" text-anchor="middle" fill="#1f2328">1.11</text>
+<text x="161.2" y="386" font-size="11" text-anchor="middle" fill="#59636e">6</text>
+<circle cx="180.6" cy="308.1" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
+<circle cx="200.0" cy="348.2" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
+<text x="200.0" y="339.2" font-size="11" text-anchor="middle" fill="#1f2328">0.38</text>
+<text x="200.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">8</text>
+<circle cx="219.4" cy="348.2" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
+<circle cx="238.8" cy="344.2" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
+<text x="238.8" y="335.2" font-size="11" text-anchor="middle" fill="#1f2328">0.45</text>
+<text x="238.8" y="386" font-size="11" text-anchor="middle" fill="#59636e">10</text>
+<circle cx="258.1" cy="349.4" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
+<circle cx="277.5" cy="274.3" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
+<text x="277.5" y="265.3" font-size="11" text-anchor="middle" fill="#1f2328">1.67</text>
+<text x="277.5" y="386" font-size="11" text-anchor="middle" fill="#59636e">12</text>
+<circle cx="296.9" cy="337.9" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
+<circle cx="316.2" cy="350.0" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
+<text x="316.2" y="341.0" font-size="11" text-anchor="middle" fill="#1f2328">0.35</text>
+<text x="316.2" y="386" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="335.6" cy="351.1" r="3.5" fill="#0969da"><title>Prepare less before a command</title></circle>
+<circle cx="355.0" cy="348.2" r="3.5" fill="#0969da"><title>Link the whole program at once</title></circle>
+<text x="355.0" y="339.2" font-size="11" text-anchor="middle" fill="#1f2328">0.38</text>
+<text x="355.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">16</text>
 <text x="420" y="234" font-size="14" font-weight="bold" fill="#1f2328">Command line start, ms</text>
 <path d="M420 370h340" stroke="#d0d7de"/>
-<polyline points="435.0,300.3 457.1,300.3 479.3,301.9 501.4,300.3 523.6,300.3 545.7,297.0 567.9,306.8 590.0,303.5 612.1,305.2 634.3,305.2 656.4,305.2 678.6,305.2 700.7,274.3 722.9,274.3 745.0,292.2" fill="none" stroke="#0969da" stroke-width="2"/>
+<polyline points="435.0,300.3 454.4,300.3 473.8,301.9 493.1,300.3 512.5,300.3 531.9,297.0 551.2,306.8 570.6,303.5 590.0,305.2 609.4,305.2 628.8,305.2 648.1,305.2 667.5,274.3 686.9,274.3 706.2,292.2 725.6,300.3 745.0,300.3" fill="none" stroke="#0969da" stroke-width="2"/>
 <circle cx="435.0" cy="300.3" r="3.5" fill="#0969da"><title>Baseline</title></circle>
 <text x="435.0" y="291.3" font-size="11" text-anchor="middle" fill="#1f2328">4.3</text>
 <text x="435.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">0</text>
-<circle cx="457.1" cy="300.3" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
-<circle cx="479.3" cy="301.9" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
-<text x="479.3" y="292.9" font-size="11" text-anchor="middle" fill="#1f2328">4.2</text>
-<text x="479.3" y="386" font-size="11" text-anchor="middle" fill="#59636e">2</text>
-<circle cx="501.4" cy="300.3" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
-<circle cx="523.6" cy="300.3" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
-<text x="523.6" y="291.3" font-size="11" text-anchor="middle" fill="#1f2328">4.3</text>
-<text x="523.6" y="386" font-size="11" text-anchor="middle" fill="#59636e">4</text>
-<circle cx="545.7" cy="297.0" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
-<circle cx="567.9" cy="306.8" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
-<text x="567.9" y="297.8" font-size="11" text-anchor="middle" fill="#1f2328">3.9</text>
-<text x="567.9" y="386" font-size="11" text-anchor="middle" fill="#59636e">6</text>
-<circle cx="590.0" cy="303.5" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
-<circle cx="612.1" cy="305.2" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
-<text x="612.1" y="296.2" font-size="11" text-anchor="middle" fill="#1f2328">4.0</text>
-<text x="612.1" y="386" font-size="11" text-anchor="middle" fill="#59636e">8</text>
-<circle cx="634.3" cy="305.2" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
-<circle cx="656.4" cy="305.2" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
-<text x="656.4" y="296.2" font-size="11" text-anchor="middle" fill="#1f2328">4.0</text>
-<text x="656.4" y="386" font-size="11" text-anchor="middle" fill="#59636e">10</text>
-<circle cx="678.6" cy="305.2" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
-<circle cx="700.7" cy="274.3" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
-<text x="700.7" y="265.3" font-size="11" text-anchor="middle" fill="#1f2328">5.9</text>
-<text x="700.7" y="386" font-size="11" text-anchor="middle" fill="#59636e">12</text>
-<circle cx="722.9" cy="274.3" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
-<circle cx="745.0" cy="292.2" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
-<text x="745.0" y="283.2" font-size="11" text-anchor="middle" fill="#1f2328">4.8</text>
-<text x="745.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="454.4" cy="300.3" r="3.5" fill="#0969da"><title>Prove the archive date parser</title></circle>
+<circle cx="473.8" cy="301.9" r="3.5" fill="#0969da"><title>Strip symbols from the program</title></circle>
+<text x="473.8" y="292.9" font-size="11" text-anchor="middle" fill="#1f2328">4.2</text>
+<text x="473.8" y="386" font-size="11" text-anchor="middle" fill="#59636e">2</text>
+<circle cx="493.1" cy="300.3" r="3.5" fill="#0969da"><title>Test launch options and controller events</title></circle>
+<circle cx="512.5" cy="300.3" r="3.5" fill="#0969da"><title>Suggest only known launch options</title></circle>
+<text x="512.5" y="291.3" font-size="11" text-anchor="middle" fill="#1f2328">4.3</text>
+<text x="512.5" y="386" font-size="11" text-anchor="middle" fill="#59636e">4</text>
+<circle cx="531.9" cy="297.0" r="3.5" fill="#0969da"><title>Lead from an empty version picker to the tools</title></circle>
+<circle cx="551.2" cy="306.8" r="3.5" fill="#0969da"><title>Optimize across crates at link time</title></circle>
+<text x="551.2" y="297.8" font-size="11" text-anchor="middle" fill="#1f2328">3.9</text>
+<text x="551.2" y="386" font-size="11" text-anchor="middle" fill="#59636e">6</text>
+<circle cx="570.6" cy="303.5" r="3.5" fill="#0969da"><title>Say when a download reconnects</title></circle>
+<circle cx="590.0" cy="305.2" r="3.5" fill="#0969da"><title>Quiet controller loop, shared game checks and clearer errors</title></circle>
+<text x="590.0" y="296.2" font-size="11" text-anchor="middle" fill="#1f2328">4.0</text>
+<text x="590.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">8</text>
+<circle cx="609.4" cy="305.2" r="3.5" fill="#0969da"><title>Read launch options once and keep the OptiScaler archive</title></circle>
+<circle cx="628.8" cy="305.2" r="3.5" fill="#0969da"><title>Handle linked game folders in backup and reset</title></circle>
+<text x="628.8" y="296.2" font-size="11" text-anchor="middle" fill="#1f2328">4.0</text>
+<text x="628.8" y="386" font-size="11" text-anchor="middle" fill="#59636e">10</text>
+<circle cx="648.1" cy="305.2" r="3.5" fill="#0969da"><title>Keep Save in view in a low window</title></circle>
+<circle cx="667.5" cy="274.3" r="3.5" fill="#0969da"><title>Rewrite in Blood</title></circle>
+<text x="667.5" y="265.3" font-size="11" text-anchor="middle" fill="#1f2328">5.9</text>
+<text x="667.5" y="386" font-size="11" text-anchor="middle" fill="#59636e">12</text>
+<circle cx="686.9" cy="274.3" r="3.5" fill="#0969da"><title>Load no OpenGL drivers and wake less often</title></circle>
+<circle cx="706.2" cy="292.2" r="3.5" fill="#0969da"><title>Build for size and wait without a clock</title></circle>
+<text x="706.2" y="283.2" font-size="11" text-anchor="middle" fill="#1f2328">4.8</text>
+<text x="706.2" y="386" font-size="11" text-anchor="middle" fill="#59636e">14</text>
+<circle cx="725.6" cy="300.3" r="3.5" fill="#0969da"><title>Prepare less before a command</title></circle>
+<circle cx="745.0" cy="300.3" r="3.5" fill="#0969da"><title>Link the whole program at once</title></circle>
+<text x="745.0" y="291.3" font-size="11" text-anchor="middle" fill="#1f2328">4.3</text>
+<text x="745.0" y="386" font-size="11" text-anchor="middle" fill="#59636e">16</text>
 <text x="400" y="408" font-size="12" text-anchor="middle" fill="#59636e">Improvement round; lower is better</text></svg>

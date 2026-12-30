@@ -107,7 +107,6 @@ test "an appimage with only a menu entry is shown" {
         std.sys.Fs.make_dir_all("/home/u/.local/share/lutris")?
         stub("/home/u/.local/share/applications/lutris.desktop")?
         let programs = environment("/home/u/.local/share")
-        assert programs.menus.contains("lutris")
         let list = candidates("/home/u", programs)
         assert list.len() == 1
         assert list[0].id == "lutris"

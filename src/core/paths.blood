@@ -146,7 +146,7 @@ fn file_exists(path: str) -> bool needs { std.sys.Fs } {
     st.kind == .File
 }
 
-/// Where launcher programs can be: folders of PATH, menu entry names and Flatpak app folders.
+/// Where launcher programs can be: folders of PATH, of menu entries and of Flatpak apps.
 pub struct Programs {
     pub commands: Vec<str> = []
     pub menus: Vec<str> = []
@@ -175,11 +175,7 @@ pub fn environment(data: str) -> Programs needs { std.sys.Env, std.sys.Fs } {
             if part == "flatpak" { is_flatpak = true }
         }
         if is_flatpak { continue }
-        let entries = std.sys.Fs.list(join(dir, "applications")) ?? []
-        for e in entries {
-            if !e.name.ends_with(".desktop") { continue }
-            menus.push(e.name[..e.name.len() - 8].lower())
-        }
+        menus.push(join(dir, "applications"))
     }
     let flatpaks: Vec<str> = ["/var/lib/flatpak/app", join(data, "flatpak/app")]
     let forced: Option<str> = .None
@@ -202,8 +198,10 @@ pub fn is_installed(program: str, programs: Programs) -> bool needs { std.sys.Fs
     for dir in programs.commands {
         if file_exists(join(dir, program)) { return true }
     }
-    for menu in programs.menus {
-        if menu.ends_with(program) { return true }
+    for dir in programs.menus {
+        for entry in std.sys.Fs.list(dir) ?? [] {
+            if entry.name.lower().ends_with("$program.desktop") { return true }
+        }
     }
     false
 }

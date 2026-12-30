@@ -320,7 +320,7 @@ Then:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood build --opt=z && ./proton_manager   # build and start
+blood build --opt=z --lto=full && ./proton_manager   # build and start
 blood test                        # run the tests
 ```
 
@@ -387,7 +387,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood test
 blood check
 blood lint
-blood build --opt=z
+blood build --opt=z --lto=full
 ```
 
 After a change that could affect speed or size, run `packaging/wgpu.sh target/wgpu` once and then

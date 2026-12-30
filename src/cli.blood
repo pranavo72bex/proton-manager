@@ -35,7 +35,10 @@ fn print(rows: Vec<Row>, json: bool) needs { std.sys.Stdio } {
         for row in rows { values.push(row.value.clone()) }
         out(std.json.encode(std.json.Value.List { items: values }))
     } else {
-        for row in rows { out(row.line) }
+        if rows.is_empty() { return }
+        let lines: Vec<str> = []
+        for row in rows { lines.push(row.line.clone()) }
+        out(std.text.join(lines, "\n"))
     }
 }
 
@@ -46,7 +49,6 @@ struct Session {
     launchers: Vec<proton.core.models.Launcher>
     net: proton.core.download.Net
     wanted: Option<str>
-    words: proton.i18n.Words
     /// The built-in sources with those of the user's catalog.
     providers: Vec<proton.core.releases.Provider>
 }
@@ -67,7 +69,7 @@ fn tool(s: Session, id: str) -> proton.core.releases.Provider fails { proton.cor
 }
 
 /// The releases of one tool, from the list that its feed shares.
-fn releases(s: Session, p: proton.core.releases.Provider) -> Vec<proton.core.feeds.Entry> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
+fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Words) -> Vec<proton.core.feeds.Entry> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let feed = p.clone()
     for one in proton.core.feeds.feeds(proton.core.releases.providers()) {
         if !p.added && one.api.url == p.api.url {
@@ -75,7 +77,7 @@ fn releases(s: Session, p: proton.core.releases.Provider) -> Vec<proton.core.fee
             break
         }
     }
-    let (entries, problem) = proton.core.feeds.releases(feed, s.dirs.cache, s.net, false, s.words)?
+    let (entries, problem) = proton.core.feeds.releases(feed, s.dirs.cache, s.net, false, words)?
     if !problem.is_empty() { std.sys.Stdio.eprintln("${p.title}: showing the saved list: $problem") }
     let found: Vec<proton.core.feeds.Entry> = []
     for entry in entries { if entry.provider == p.id { found.push(entry.clone()) } }
@@ -160,9 +162,9 @@ fn installed(s: Session, json: bool) -> Vec<Row> needs { std.sys.Fs } fails { pr
     rows
 }
 
-fn available(s: Session, id: str) -> Vec<Row> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
+fn available(s: Session, id: str) -> Vec<Row> needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let rows: Vec<Row> = []
-    for release in releases(s, tool(s, id)?)? {
+    for release in releases(s, tool(s, id)?, proton.i18n.chosen(s.settings.language))? {
         let value = std.json.object()
         value.push("tool", text(id))
         value.push("version", text(release.name))
@@ -178,21 +180,22 @@ fn available(s: Session, id: str) -> Vec<Row> needs { http.Client, std.sys.Fs, s
 }
 
 /// The updates of one tool, or of every tool this launcher can use when `only` is empty.
-fn updates(s: Session, only: str) -> Vec<proton.core.install.Update> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
+fn updates(s: Session, only: str) -> Vec<proton.core.install.Update> needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let l = launcher(s)?
+    let words = proton.i18n.chosen(s.settings.language)
     let online: Vec<proton.core.feeds.Entry> = []
     for p in s.providers {
         if !only.is_empty() && p.id != only { continue }
         if !proton.core.install.supports(l, p.id, p.category) { continue }
         // One list that cannot be read must not stop the other updates.
-        try { for entry in releases(s, p)? { online.push(entry.clone()) } } catch {
+        try { for entry in releases(s, p, words)? { online.push(entry.clone()) } } catch {
             proton.core.archive.Failure { why } => std.sys.Stdio.eprintln("${p.title}: $why")
         }
     }
     proton.core.install.updates(l, folders(l), online, s.settings.kept)
 }
 
-fn outdated(s: Session) -> Vec<Row> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
+fn outdated(s: Session) -> Vec<Row> needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let rows: Vec<Row> = []
     for update in updates(s, "")? {
         let old = proton.core.paths.basename(update.old)
@@ -249,7 +252,7 @@ fn uninstall(s: Session, folder: str) needs { std.sys.Fs, std.sys.Process, std.s
     out("removed $path")
 }
 
-fn update(s: Session, only: str) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+fn update(s: Session, only: str) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { proton.core.archive.Failure } {
     let l = launcher(s)?
     let found = updates(s, only)?
     if found.is_empty() { out("everything is up to date") }
@@ -280,7 +283,6 @@ fn session(wanted: Option<str>) -> Session needs { http.Client, std.sys.Env, std
     let config_root = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
     let programs = proton.core.paths.environment(if data_root.is_empty() { proton.core.paths.join(dirs.home, ".local/share") } else { data_root.clone() })
     let launchers = proton.core.scan.detect_launchers(dirs.home, customs.view_of(), data_root, config_root, programs)
-    let words = proton.i18n.chosen(settings.language)
     let net = proton.core.download.net_of(settings)
     // The built-in tools still work without the catalog.
     let added = try { proton.core.catalog.load(settings.catalog, net, dirs)? } catch {
@@ -289,7 +291,7 @@ fn session(wanted: Option<str>) -> Session needs { http.Client, std.sys.Env, std
             proton.core.catalog.open(settings.catalog, dirs) ?? []
         }
     }
-    Session { dirs: dirs, providers: proton.core.catalog.providers(added), net: net, settings: settings.clone(), launchers: launchers, wanted: wanted.clone(), words: words }
+    Session { dirs: dirs, providers: proton.core.catalog.providers(added), net: net, settings: settings.clone(), launchers: launchers, wanted: wanted.clone() }
 }
 
 /// Runs one command; `args` are those after the program's name.
@@ -360,7 +362,8 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
         proton.core.install.clear_cache(s.dirs.cache)?
     } else if (n == 2 || n == 3) && command == "install" {
         let p = tool(s, second)?
-        let found = releases(s, p)?
+        let words = proton.i18n.chosen(s.settings.language)
+        let found = releases(s, p, words)?
         let pick: Option<proton.core.feeds.Entry> = .None
         if n == 2 {
             // Nightlies have no stable version.
@@ -368,7 +371,7 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
             if pick is .None && !found.is_empty() { pick = .Some(found[0].clone()) }
         } else {
             for entry in found { if pick is .None && (entry.name == rest[2] || entry.folder == rest[2]) { pick = .Some(entry.clone()) } }
-            if pick is .None { pick = .Some(proton.core.feeds.by_tag(p, rest[2], s.net, s.words)?) }
+            if pick is .None { pick = .Some(proton.core.feeds.by_tag(p, rest[2], s.net, words)?) }
         }
         let entry = pick ?? fail failure("no release found")
         let _ = install(s, entry)?
