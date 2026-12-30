@@ -105,3 +105,32 @@ test "tools are listed by folder, and then by name" {
         assert found == ["/l/runners/wine/a", "/l/runners/wine/b", "/l/runtime/dxvk/a"]
     }
 }
+
+fn epic_names(root: str, programs: proton.core.paths.Programs) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for one in detect_launchers(root, [], "$root/data", "$root/config", programs) { if one.id.starts_with("epic") { out.push(one.name.clone()) } }
+    out
+}
+
+test "the Epic launcher is found in prefixes and in the data folder" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-epic")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        for prefix in [".wine", "Games/epic", "steam/steamapps/compatdata/42/pfx"] {
+            std.sys.Fs.make_dir_all("$root/$prefix/drive_c/ProgramData/Epic/EpicGamesLauncher")?
+        }
+        std.sys.Fs.make_dir_all("$root/Games/other/drive_c")?
+        std.sys.Fs.symlink("$root/Games/epic", "$root/Games/link")?
+        std.sys.Fs.make_dir_all("$root/data/com.epicgames.eglv2")?
+        std.sys.Fs.make_dir_all("$root/bin")?
+        std.sys.Fs.write("$root/bin/steam", [])?
+        std.sys.Fs.make_dir_all("$root/data")?
+        std.sys.Fs.symlink("$root/steam", "$root/data/Steam")?
+        let programs = proton.core.paths.Programs { commands: ["$root/bin"], flatpaks: [] }
+        // A folder without a list of games does not count.
+        assert epic_names(root, programs) == ["Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]
+        std.sys.Fs.write("$root/data/com.epicgames.eglv2/installations.jsonl", [])?
+        assert epic_names(root, programs) == ["Epic Games", "Epic Games (.wine)", "Epic Games (epic)", "Epic Games (42)"]
+    }
+}

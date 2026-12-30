@@ -59,7 +59,7 @@ pub fn is_installed(launcher_id: str, home: str) -> bool needs { std.sys.Fs } {
     if flatpak(launcher_id) is .Some(_) {
         for base in ["/var/lib", data.clone()] {
             let runtime = proton.core.paths.join(base, "flatpak/runtime/org.freedesktop.Platform.VulkanLayer.lsfgvk")
-            let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(runtime)? }
+            let stat: Option<std.sys.Stat> = try { proton.core.paths.stat(runtime)? }
             if stat is .Some(s) { if s.kind == .Dir { return true } }
         }
         return false

@@ -67,3 +67,70 @@ test "each step of a save that fails leaves all files old or all new" {
     }
     assert failed > 20
 }
+
+test "a damaged file is reported and kept" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-store")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let path = "$root/new/list.json"
+        assert load(path).1 == ""
+        save(path, "[1]")?
+        assert load(path).1 == ""
+        std.sys.Fs.write(path, std.bytes.of_str("[1,"))?
+        assert load(path).1.contains("list.json.damaged")
+        save(path, "[]")?
+        assert std.sys.Fs.read_text("$path.damaged")? == "[1,"
+    }
+}
+
+fn chmod(mode: str, path: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("chmod")
+    command.args = [mode.clone(), path.clone()]
+    let _ = std.sys.Process.run_status(command)?
+}
+
+test "one file that cannot be written stops the whole batch" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-store")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        for name in ["a", "b"] { std.sys.Fs.write("$root/$name", std.bytes.of_str("1"))? }
+        let batch = files()
+        for name in ["a", "b", "a"] {
+            let text = text_of(mut batch, "$root/$name")?
+            put_text(mut batch, "$root/$name", "$text+")?
+        }
+        chmod("444", "$root/b")?
+        // The administrator can write everything.
+        if (try writable("$root/b")) is .Ok(_) { return }
+        let why = try { save_all(batch)?; "" } catch { e => e.why }
+        assert why.contains("cannot be written")
+        assert std.sys.Fs.read_text("$root/a")? == "1"
+        assert !std.sys.Fs.exists("$root/a.proton-manager.bak")?
+        assert (try save("$root/b", "2")) is .Err(_)
+        assert std.sys.Fs.read_text("$root/b")? == "1"
+
+        std.sys.Fs.make_dir_all("$root/locked")?
+        std.sys.Fs.write("$root/locked/c", std.bytes.of_str("1"))?
+        let batch = files()
+        put_text(mut batch, "$root/a", "2")?
+        put_text(mut batch, "$root/locked/c", "2")?
+        chmod("555", "$root/locked")?
+        let why = try { save_all(batch)?; "" } catch { e => e.why }
+        chmod("755", "$root/locked")?
+        assert why.contains("$root/locked cannot be written")
+        assert std.sys.Fs.read_text("$root/a")? == "1"
+    }
+}
+
+test "a disk without enough space is named" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-store")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        proton.core.download.has_space(nearest("$root/not/there"), 0)?
+        let why = try { proton.core.download.has_space(root, std.u64.MAX)?; "" } catch { e => e.why }
+        assert why.contains("not enough space")
+    }
+}

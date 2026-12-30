@@ -25,17 +25,17 @@ pub fn plain(id: str) -> bool {
 }
 
 priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    let st = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
     st.kind == .Dir
 }
 
 priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    let st = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
     st.kind == .File
 }
 
 priv fn exists(path: str) -> bool needs { std.sys.Fs } {
-    let _ = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    let _ = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
     true
 }
 
@@ -76,7 +76,7 @@ priv fn parse_json(text: str) -> Option<std.json.Value> {
 
 /// The text of a settings file, or `None` with a line in `problems` when it is there and cannot be used.
 priv fn text_of_file(path: str, mut problems: Vec<str>) -> Option<str> needs { std.sys.Fs } {
-    let stat = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return proton.core.scan.text_or_note(path, mut problems) }
+    let stat = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return proton.core.scan.text_or_note(path, mut problems) }
     if stat.kind != .File || stat.len > LIMIT {
         proton.core.scan.note(path, "not a settings file: $path", mut problems)
         return .None

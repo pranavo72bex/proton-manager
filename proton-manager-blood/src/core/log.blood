@@ -25,7 +25,7 @@ fn append(path: str, line: str) needs { std.sys.Fs } fails { proton.core.archive
     try { std.sys.Fs.make_dir_all(parent)? } catch { e => fail proton.core.archive.io_failure(e) }
     let exists = std.sys.Fs.exists(path) ?? false
     if exists {
-        let stat = std.sys.Fs.stat(path) ?? return
+        let stat = proton.core.paths.stat(path) ?? return
         if stat.len > LIMIT {
             let old = "${path[..path.len() - 4]}.old.txt"
             try { std.sys.Fs.rename(path, old)? } catch { e => fail proton.core.archive.io_failure(e) }

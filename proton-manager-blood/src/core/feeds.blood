@@ -286,7 +286,7 @@ fn keep(cache: str, feed: proton.core.releases.Provider, answer: Answer) needs {
 pub fn releases(feed: proton.core.releases.Provider, cache: str, net: proton.core.download.Net, fresh: bool, words: proton.i18n.Words) -> (Vec<Entry>, str) needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
     let old = saved(cache, feed)
     if !fresh && old is .Some(entries) {
-        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(list_path(cache, feed))? }
+        let stat: Option<std.sys.Stat> = try { proton.core.paths.stat(list_path(cache, feed))? }
         if stat is .Some(stat) {
             let age = std.sys.Clock.wall().ns - stat.modified.ns
             if age >= 0 && age < FRESH_NS { return (entries.clone(), "") }

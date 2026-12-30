@@ -807,10 +807,10 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             s.view = .Tools
             s.place = place
         }
-        // Blood tells no window about dropped files, so a dialog takes their place.
+        // Blood tells no window about dropped files, so a dialog and `PasteFiles` take their place.
         .ChooseFile => {
             if s.tidying || target(s) is .None { return }
-            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "install_file"), folder: "", name: "", glob: "" }
+            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "install_file"), folder: "", name: ".tar.gz, .tar.xz, .tar.zst, .zip", glob: "*.tar.gz *.tgz *.tar.xz *.txz *.tar.zst *.tzst *.tar *.zip", many: true }
             s.outbox.push(.Choose { ask: ask, purpose: .InstallFile })
         }
         .AddFolder => {
@@ -878,7 +878,10 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { std.sys.Fs, std.sys.Pr
             s.view = if games { .Games } else { .Tools }
             s.place = .Installed
         }
-        .DropFiles(files) => { install_files(mut s, files) }
+        .PasteFiles(copied) => {
+            let files = proton.core.portal.files_in(copied)
+            if files.is_empty() { say(mut s, proton.i18n.t(s.lang, "paste_none")) } else { install_files(mut s, files) }
+        }
         .BrowseTools => {
             s.picker = .None
             s.view = .Tools

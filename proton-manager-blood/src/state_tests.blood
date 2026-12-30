@@ -557,11 +557,23 @@ test "a chosen file is installed, and closing the dialog does nothing" {
         apply(mut s, .ChooseFile)
         assert s.outbox.len() == 1 && s.outbox[0] is .Choose { .. }
         s.outbox = []
-        apply(mut s, .Report(.Chosen { purpose: .InstallFile, path: "/d/GE-Proton9-1.tar.gz" }))
+        apply(mut s, .Report(.Chosen { purpose: .InstallFile, paths: ["/d/GE-Proton9-1.tar.gz"] }))
         assert s.outbox.len() == 1 && s.outbox[0] is .Unpack { .. }
         s.outbox = []
-        apply(mut s, .Report(.Chosen { purpose: .InstallFile, path: "" }))
+        apply(mut s, .Report(.Chosen { purpose: .AddFolder, paths: [] }))
         assert s.outbox.is_empty()
+    }
+}
+
+test "pasted files are installed together, and other text only tells what to copy" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test } {
+        let s = sample()
+        s.outbox = []
+        apply(mut s, .PasteFiles("some words"))
+        assert s.outbox.is_empty() && !s.tidying
+        apply(mut s, .PasteFiles("/d/a.tar.gz\n/d/b.zip"))
+        assert s.outbox.len() == 1
+        if s.outbox[0] is .Unpack { files, .. } { assert files == ["/d/a.tar.gz", "/d/b.zip"] } else { assert false }
     }
 }
 
@@ -684,4 +696,51 @@ test "a resting window is not drawn again, and one with something that moves is"
         s.running = true
         assert moves(s)
     }
+}
+
+test "a page is found again by its name" {
+    let s = initial()
+    let pages: Vec<(View, Place)> = [(.All, .Overview), (.Games, .Overview), (.System, .Overview), (.Settings, .Overview), (.Tools, .Overview), (.Tools, .Installed), (.Tools, .From("valve"))]
+    for provider in proton.core.releases.providers() { pages.push((.Tools, .From(provider.id.clone()))) }
+    for (view, place) in pages {
+        s.view = view
+        s.place = place.clone()
+        let name = page_name(s)
+        let other = initial()
+        open_named(mut other, name)
+        assert page_name(other) == name
+        assert other.view == view
+    }
+    open_named(mut s, "source:gone")
+    assert page_name(s) == "overview"
+}
+
+fn undo_for(s: State, change: proton.core.changes.Change) -> Option<proton.core.changes.Edit> needs { std.sys.Fs } {
+    undo_of(s, proton.core.changes.Edit { launcher: proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: .Native }, change: change.clone() })
+}
+
+test "undo brings back the old setup" {
+    provide { std.sys.MemFs } {
+        let s = initial()
+        let settings = std.json.Value.parse("{\"wine\": {\"dxvk\": true}}")?
+        s.games = [proton.core.models.Game { app_id: 7, name: "Fox", launcher_id: "steam", runner: .Some("GE-Proton9-1"), folder: "", prefix: "", launch_options: .None, settings: settings }]
+        assert undo_for(s, .Tool { app_id: 7, tool: .None }) is .Some(old) && old.change is .Tool { app_id: 7, tool: .Some("GE-Proton9-1") }
+        assert undo_for(s, .LaunchOptions { app_id: 7, value: .Some("x") }) is .Some(old) && old.change is .LaunchOptions { app_id: 7, value: .None }
+        assert undo_for(s, .Setting { app_id: 7, section: "wine", key: "dxvk", value: .Null }) is .Some(old) && old.change is .Setting { value: .Bool { value: true }, .. }
+        assert undo_for(s, .Tool { app_id: 8, tool: .None }) is .None
+        assert undo_for(s, .Remove { path: "x" }) is .None
+    }
+}
+
+test "a download states its speed and the time left" {
+    let s = initial()
+    assert rate_text(s) == ""
+    s.progress = Progress { received: 30000000, total: 100000000, had: 10000000, ticks: 20 }
+    let left = proton.i18n.t(s.lang, "time_left").replace("{}", "0:07")
+    assert rate_text(s) == "10.0 MB/s · $left"
+    s.progress.ticks = 5
+    assert rate_text(s) == ""
+    s.progress.ticks = 20
+    s.progress.total = 0
+    assert rate_text(s) == "10.0 MB/s"
 }

@@ -25,9 +25,16 @@ fn response(code: u32, uris: Vec<str>) -> std.bytes.Bytes {
 
 test "a chosen file comes out of the answer" {
     let body = response(0, ["file:///mnt/my%20games/a.exe"])
-    assert answer(std.bytes.Bytes.into_vec(move body))? == .Some("/mnt/my games/a.exe")
+    assert answer(std.bytes.Bytes.into_vec(move body))? == .Some(["/mnt/my games/a.exe"])
+    let two = response(0, ["file:///a.zip", "file:///b.tar.gz"])
+    assert answer(std.bytes.Bytes.into_vec(move two))? == .Some(["/a.zip", "/b.tar.gz"])
     let closed = response(1, [])
     assert answer(std.bytes.Bytes.into_vec(move closed))? is .None
+}
+
+test "copied files are read from the text of the clipboard" {
+    assert files_in("file:///d/GE%20Proton.tar.gz\r\n/d/b c.zip\n") == ["/d/GE Proton.tar.gz", "/d/b c.zip"]
+    assert files_in("copy\nhttps://example.com/a.zip\n\nfile:///%zz").is_empty()
 }
 
 test "an answer without a file on this computer is an error" {
@@ -55,7 +62,7 @@ test "a cut or damaged answer is an error and never a trap" {
 }
 
 test "a call reads back, also when it comes in parts" {
-    let body = question(.Open { title: "Run", folder: "/p/drive_c", name: "Windows (.exe)", glob: "*.[eE][xX][eE]" }, "t")
+    let body = question(.Open { title: "Run", folder: "/p/drive_c", name: "Windows (.exe)", glob: "*.[eE][xX][eE] *.zip", many: true }, "t")
     let all = call(3, DESKTOP, PLACE, "org.freedesktop.portal.FileChooser", "OpenFile", "ssa{sv}", body)
     assert parse(all.view_range(0, 10))? is .None
     assert parse(all.view_range(0, all.len() - 1))? is .None

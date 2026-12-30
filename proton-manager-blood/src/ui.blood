@@ -12,6 +12,10 @@ fn draw_window(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
                 // Blood calls the Ctrl key of Linux `cmd`.
                 let ctrl = ui.Mods { cmd: true }
                 if has_toolbar(s) { v.key(.Char { ch: 'f' }, ctrl, .FocusSearch) }
+                if s.view == .Tools && !s.tidying {
+                    v.key(.Char { ch: 'o' }, ctrl, .ChooseFile)
+                    v.key(.Char { ch: 'v' }, ctrl, .PasteFiles(""))
+                }
                 if s.loading == 0 { v.key(.Char { ch: 'r' }, ctrl, .Refresh) }
                 v.key(.Char { ch: 'b' }, ctrl, .Set(.Sidebar(!s.settings.sidebar_collapsed)))
                 v.key(.Char { ch: ',' }, ctrl, .PickView(proton.state.view_index(.Settings)))

@@ -44,7 +44,7 @@ pub fn log(home: str, launcher: proton.core.models.Launcher, app_id: u64) -> Opt
     let newest: i64 = 0
     for id in ids {
         let path = proton.core.paths.join(dir, "steam-$id.log")
-        let stat = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => continue }
+        let stat = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => continue }
         if stat.kind != .File { continue }
         if best is .None || stat.modified.ns >= newest {
             newest = stat.modified.ns
@@ -55,7 +55,7 @@ pub fn log(home: str, launcher: proton.core.models.Launcher, app_id: u64) -> Opt
 }
 
 fn ends(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let size = std.sys.Fs.stat(path)?.len
+    let size = proton.core.paths.stat(path)?.len
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let bytes = std.sys.Fs.read_exact_at(fd, 0, if size < PART { size } else { PART })?

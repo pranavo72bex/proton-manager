@@ -317,7 +317,7 @@ pub fn programs(folder: str) -> Vec<str> needs { std.sys.Fs } {
     walk(folder, 0, mut found)
     found.sort_by_key(|path| {
         let unity = std.sys.Fs.exists(proton.core.paths.join(proton.core.paths.parent(path), "UnityPlayer.dll")) ?? false
-        let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+        let stat: Option<std.sys.Stat> = try { proton.core.paths.stat(path)? }
         let size: u64 = match stat { .Some(s) => s.len, .None => 0 }
         (!path.lower().ends_with("-shipping.exe"), !unity, 18446744073709551615 - size, path.clone())
     })

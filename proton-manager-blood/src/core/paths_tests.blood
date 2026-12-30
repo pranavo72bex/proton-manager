@@ -142,3 +142,21 @@ test "spaces are part of a name" {
     assert join("/a", " ") == "/a/ "
     assert join("/a ", "b ") == "/a /b "
 }
+
+test "a link counts as what it leads to" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-links")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/real")?
+        std.sys.Fs.write("$root/program", [])?
+        std.sys.Fs.symlink("$root/real", "$root/folder")?
+        std.sys.Fs.symlink("$root/program", "$root/steam")?
+        std.sys.Fs.symlink("$root/gone", "$root/broken")?
+        assert dir_exists("$root/folder")
+        assert is_installed("steam", Programs { commands: [root.clone()] })
+        assert stat("$root/steam")?.mode == std.sys.Fs.stat("$root/program")?.mode
+        assert !dir_exists("$root/broken")
+        assert !is_installed("broken", Programs { commands: [root.clone()] })
+    }
+}

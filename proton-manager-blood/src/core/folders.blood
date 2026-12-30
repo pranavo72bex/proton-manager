@@ -93,7 +93,7 @@ priv fn vdf_value(text: str, key: str) -> Option<str> {
 }
 
 priv fn is_program(path: str) -> bool needs { std.sys.Fs } {
-    let stat = std.sys.Fs.stat(path) ?? return false
+    let stat = proton.core.paths.stat(path) ?? return false
     stat.kind == .File && (stat.mode & 0o111) != 0
 }
 

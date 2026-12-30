@@ -89,7 +89,7 @@ pub fn install(launcher: proton.core.models.Launcher, entry: proton.core.feeds.E
 
 fn locked(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dir: str, part: str, sha256: Option<str>, net: proton.core.download.Net, progress: proton.core.download.Progress) -> str needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
     proton.core.download.fetch(part, entry.url, sha256, net, progress)?
-    let size = try { std.sys.Fs.stat(part)?.len } catch { e => fail of_io(e) }
+    let size = try { proton.core.paths.stat(part)?.len } catch { e => fail of_io(e) }
     // A version is at least twice as large as its archive.
     proton.core.download.has_space(proton.core.store.nearest(dir), size * 2)?
     // The bar runs once more, because unpacking can take as long.
@@ -114,7 +114,7 @@ fn sweep(downloads: str) needs { std.sys.Fs, std.sys.Clock } {
     for entry in std.sys.Fs.list(downloads) ?? [] {
         if !entry.name.ends_with(".part") { continue }
         let path = proton.core.paths.join(downloads, entry.name)
-        let stat = std.sys.Fs.stat(path) ?? continue
+        let stat = proton.core.paths.stat(path) ?? continue
         if std.sys.Clock.wall().ns - stat.modified.ns < KEEP_NS { continue }
         // One that is locked is in use.
         // Rust ignores this error too: the lock may not be held, which is fine.
@@ -138,7 +138,7 @@ pub fn install_file(launcher: proton.core.models.Launcher, file: str, dirs: prot
 fn place_file(launcher: proton.core.models.Launcher, file: str, tools: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
     let archive = proton.core.paths.basename(file)
     std.sys.Fs.make_dir_all(tools)?
-    proton.core.download.has_space(tools, std.sys.Fs.stat(file)?.len * 4)?
+    proton.core.download.has_space(tools, proton.core.paths.stat(file)?.len * 4)?
     let staging = proton.core.archive.stage(tools, "file")?
     defer std.sys.Fs.remove_tree(staging) ?? ()
     let fresh = "$staging/new"

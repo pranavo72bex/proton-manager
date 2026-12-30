@@ -127,3 +127,35 @@ test "no name in an archive leads outside its folder" (seed: u64) {
         }
     }
 }
+
+test "only folders of dead installs are swept" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sweep")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let me = proton.core.paths.basename(std.sys.Fs.resolve("/proc/self")?)
+        // Above the kernel's highest possible process id.
+        let dead = "$root/${STAGING}4194305-a"
+        let replacing = "$root/${STAGING}4194305-b"
+        let live = "$root/$STAGING$me-c"
+        for path in ["$dead/new", "$replacing/old", "$live/new", "$root/GE-Proton1-1"] { std.sys.Fs.make_dir_all(path)? }
+        sweep_staging(root)
+        assert !std.sys.Fs.exists(dead)?
+        for path in ["$replacing/old", "$live/new", "$root/GE-Proton1-1"] { assert std.sys.Fs.exists(path)? }
+    }
+}
+
+test "a folder is known by what it holds" {
+    provide { std.sys.MemFs } {
+        let cases: [([str], Option<proton.core.models.Category>); 5] = [
+            (["proton", "bin/wine"], .Some(.Proton)), (["bin/wine"], .Some(.Wine)), (["x64/d3d11.dll"], .Some(.Dxvk)),
+            (["x64/d3d12.dll"], .Some(.Vkd3d)), (["readme"], .None),
+        ]
+        let nth: u64 = 0
+        for (names, kind) in cases {
+            nth += 1
+            for name in names { std.sys.Fs.make_dir_all("/$nth/$name")? }
+            assert kind_of("/$nth") == kind
+        }
+    }
+}

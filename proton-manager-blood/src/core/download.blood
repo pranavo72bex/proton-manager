@@ -153,7 +153,7 @@ pub fn fetch(part: str, url: str, sha256: Option<str>, net: Net, progress: Progr
 }
 
 fn length(path: str) -> u64 needs { std.sys.Fs } {
-    let stat: Option<std.sys.Stat> = try { std.sys.Fs.stat(path)? }
+    let stat: Option<std.sys.Stat> = try { proton.core.paths.stat(path)? }
     match stat { .Some(s) => s.len, .None => 0 }
 }
 

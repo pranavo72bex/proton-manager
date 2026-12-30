@@ -15,7 +15,7 @@ pub struct Backup {
 fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
 
 pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
-    let stat = std.sys.Fs.stat(path) ?? return false
+    let stat = proton.core.paths.stat(path) ?? return false
     stat.kind == .Dir
 }
 
@@ -65,7 +65,7 @@ fn read(dir: str, file: str) -> Option<Backup> needs { std.sys.Fs } {
     let name = parts[0].clone()
     for i in 1..n - 4 { name = "$name-${parts[i]}" }
     let path = proton.core.paths.join(dir, file)
-    let stat = std.sys.Fs.stat(path) ?? return .None
+    let stat = proton.core.paths.stat(path) ?? return .None
     .Some(Backup {
         path: path
         name: name
@@ -213,7 +213,7 @@ fn put_back(backup: str, prefix: str) needs { std.sys.Fs, std.sys.Process } fail
     let target = proton.core.paths.canonicalize(prefix)
     let parent = proton.core.paths.parent(target)
     std.sys.Fs.make_dir_all(parent)?
-    proton.core.download.has_space(parent, std.sys.Fs.stat(backup)?.len)?
+    proton.core.download.has_space(parent, proton.core.paths.stat(backup)?.len)?
     let staging = proton.core.archive.stage(parent, name)?
     let old = "$staging/old"
     // `old` is the only copy of the replaced prefix, so it is never removed while it is not back in place.

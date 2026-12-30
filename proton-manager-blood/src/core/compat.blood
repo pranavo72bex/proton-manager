@@ -41,7 +41,7 @@ pub fn anti_cheat(text: str) -> Vec<(u64, AntiCheat)> fails { proton.core.archiv
 /// The whole list, so nobody learns which games are installed.
 pub fn read_anti_cheat(cache: str, net: proton.core.download.Net) -> Vec<(u64, AntiCheat)> needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure } {
     let path = "$cache/anti-cheat.json"
-    let stat: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(path)?) } catch { _ => .None }
+    let stat: Option<std.sys.Stat> = try { .Some(proton.core.paths.stat(path)?) } catch { _ => .None }
     if stat is .Some(stat) {
         let age = std.sys.Clock.wall().ns - stat.modified.ns
         if age >= 0 && age < KEEP.to_i64() * 1000000000 {

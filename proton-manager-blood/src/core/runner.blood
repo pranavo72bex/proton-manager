@@ -12,7 +12,7 @@ pub struct Run {
 fn refused(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
 
 fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
-    let stat = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    let stat = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
     stat.kind == kind
 }
 

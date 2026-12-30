@@ -105,7 +105,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
             if msg is .Pads { press_pads(mut s, mut presses, mut taps, host, seen, mut cmds) }
             else if msg is .Escape { if proton.core.gamepad.repeats(mut taps.escapes, "keys", .Escape, now) { return } }
             else if by_user(msg) && !proton.core.gamepad.act(mut taps, now) { return }
-            proton.ui.update(mut s, move msg, mut cmds)
+            if msg is .PasteFiles(_) { proton.state.apply(mut s, .PasteFiles(ui.engine.host_clipboard_read(host) ?? "")) } else { proton.ui.update(mut s, move msg, mut cmds) }
             if s.quit { cmds.quit() }
             // Only this task writes it, and before the next download is sent, so no cancel is lost or hits another download.
             progress.cancelled.store(s.stopping, .Relaxed)

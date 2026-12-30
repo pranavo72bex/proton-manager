@@ -171,3 +171,57 @@ test "a cancelled installation leaves no file while it waits or downloads" {
         assert cancel_in(move large, false)? == "cancelled after 1 requests, 0 downloads and 0 versions left"
     }
 }
+
+test "a file from the disk is installed by what it holds, or leaves nothing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-file")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let at = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "$root/steam", packaging: .Native }
+        let own = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        let good: Vec<u8> = []
+        let w = tar.Writer.new()
+        w.write_entry(tar.Header { path: "My-Proton/proton", size: 2, mode: 493 }, std.bytes.of_str("hi"), mut good)?
+        w.finish(mut good)?
+        let evil: Vec<u8> = []
+        let w = tar.Writer.with_options(tar.Options.raw())
+        w.write_entry(tar.Header { path: "My-Proton/proton", size: 2, mode: 493 }, std.bytes.of_str("hi"), mut evil)?
+        w.write_entry(tar.Header.file("../../../../evil", 1), std.bytes.of_str("x"), mut evil)?
+        w.finish(mut evil)?
+        let tools = "$root/steam/compatibilitytools.d"
+        std.sys.Fs.make_dir_all(tools)?
+
+        std.sys.Fs.write("$root/evil.tar", evil)?
+        let cut: Vec<u8> = good[..600].to_vec()
+        std.sys.Fs.write("$root/cut.tar", cut)?
+        std.sys.Fs.write("$root/none.tar.gz", std.bytes.of_str("no archive"))?
+        for name in ["evil.tar", "cut.tar", "none.tar.gz"] {
+            assert (try install_file(at, "$root/$name", own)) is .Err(_)
+            assert std.sys.Fs.list(tools)?.is_empty()
+        }
+        for place in [root.clone(), "$root/steam"] { assert !std.sys.Fs.exists("$place/evil")? }
+
+        std.sys.Fs.write("$root/download.tar", good)?
+        assert install_file(at, "$root/download.tar", own)? == "$tools/My-Proton"
+        std.sys.Fs.write("$tools/My-Proton/proton", std.bytes.of_str("mine"))?
+        let why = try { install_file(at, "$root/download.tar", own)? } catch { e => e.why }
+        assert why.contains("already")
+        assert std.sys.Fs.read_text("$tools/My-Proton/proton")? == "mine"
+        assert std.sys.Fs.list(tools)?.len() == 1
+    }
+}
+
+test "a file with two names counts once" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-size")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/in")?
+        std.sys.Fs.write("$root/a", std.bytes.of_str(std.text.repeat("x", 100)))?
+        std.sys.Fs.write("$root/in/b", std.bytes.of_str(std.text.repeat("x", 10)))?
+        let link = std.sys.command("ln")
+        link.args = ["$root/a", "$root/in/again"]
+        let _ = std.sys.Process.run(link)?
+        assert size_of(root) == 110
+    }
+}

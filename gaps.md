@@ -591,7 +591,7 @@ The Blood window reads only `launcher`, `theme`, `language` and `badges`. Downlo
 
 Done when: the list is complete, and a test for each of the four settings shows that the version list changes.
 
-### [ ] Task 15: Rust tests that have no Blood copy
+### [x] Task 15: Rust tests that have no Blood copy
 
 **Strong model only.**
 
@@ -615,6 +615,12 @@ Some files were moved to Blood without all their tests. The names below had no c
 3. If a new test fails, the Blood code is wrong. Repair the code.
 
 Done when: each name in the table has a Blood test, or is written under a later task.
+
+Test note (2026-12-30): each name in the table has a Blood test now. The tests found three faults, which are repaired:
+
+- `std.sys.Fs.stat` describes a link itself, not what it leads to. So a linked launcher folder (`~/.steam/root`) or a linked program was not found, and a linked settings file got the wrong rights. **Always use `proton.core.paths.stat`.**
+- Epic's Linux folder was searched in `~/.local/share` also when `XDG_DATA_HOME` names another folder.
+- A version whose `compatibilitytool.vdf` has an empty block got the name of its folder. Its games were then not found when it was removed.
 
 ## 9. Stage C: missing features
 
@@ -732,7 +738,7 @@ The reports come from the internet. Keep every check that Rust does.
 - [x] **Code 24a.** New file `src/core/optiscaler.blood`. Copy the parts that only read: `is_inside` (optiscaler.rs 109-111), `receipt` (optiscaler.rs 113-117), `find` (optiscaler.rs 128-131), `free_proxy` (optiscaler.rs 134-136), `is_program` (optiscaler.rs 329-336), `programs` (optiscaler.rs 298-308), `walk` (optiscaler.rs 311-326) and `folder_name` (optiscaler.rs 233-235).
 - [x] **Code 24b.** Copy `latest` (optiscaler.rs 46-49), `find_release` (optiscaler.rs 51-62), `download` (optiscaler.rs 65-68) and `keep` (optiscaler.rs 70-90). A release without a checksum is refused.
 - [x] **Code 24c.** Copy `copy` (optiscaler.rs 93-106), `write_receipt` (optiscaler.rs 119-125), `unpack` (optiscaler.rs 139-163), `put_files` (optiscaler.rs 193-231) and `install` (optiscaler.rs 166-191).
-- [ ] **Strong check 24c.** The strong model has read 24c line by line and tested it.
+- [x] **Strong check 24c.** The strong model has read 24c line by line and tested it.
 - [x] **Code 24d.** Copy `delete_ours` (optiscaler.rs 238-251), `remove` (optiscaler.rs 254-266), `restore` (optiscaler.rs 268-280) and `is_running` (optiscaler.rs 283-290).
 - [x] **Code 24e.** Add the jobs, and the calls to `note` from task 11.
 - [x] **Code 24f.** Draw the page. Read `program_rows` (ui/editor.rs 700-714), `optiscaler_page` (ui/editor.rs 716-771) and `change_optiscaler` (ui/editor.rs 548-587).
@@ -778,7 +784,7 @@ Already there: `default_tool` in `src/core/changes.blood`. Nothing calls it. Ste
 - [x] **Code 28b.** Add the line to the Settings page with a "Change" button. It opens the list of task 4. Search `steam_default_setting` in `src/ui.rs`.
 - [x] **Code 28c.** A choice sends one job that writes it. It must wait while Steam runs (task 6), and undo (task 18) must work.
 
-Strong model: `default_tool` has no test yet. Write one.
+Test note (2026-12-30): `default_tool` has a test in `changes_tests.blood`.
 
 ### [ ] Task 29: install from a file
 
@@ -790,7 +796,13 @@ Already there: `install_file` in `src/core/install.blood`. Nothing calls it.
 
 Strong model: `install_file` has no test yet. Test a damaged archive, and an archive with a path like `../x` in it. Nothing may be written outside the folder.
 
-Code note (2026-12-29): Blood cannot take a dropped file. The button with the file dialog is there. **WAITING FOR USER**: is the button enough?
+Test note (2026-12-30): both are tested in `install_tests.blood`.
+
+Code note (2026-12-29): Blood cannot take a dropped file. The user asked for the friendliest way instead:
+
+- The dialog takes several files at once and shows only archives. Ctrl+O opens it.
+- Ctrl+V on the page of versions installs the files that were copied in the file manager. A text field keeps its own paste.
+- **WAITING FOR USER**: try both with a real file manager. Blood reads only text from the clipboard, so a file manager that does not offer the path as text gives the message "No copied file found".
 
 ### [ ] Task 30: add and remove launcher folders
 
@@ -933,7 +945,7 @@ Rust: `window`, `page` and `sidebar_collapsed` in `src/settings.rs`. Blood: `app
 - [x] **Code 43a.** Remember the last page and the hidden side bar. Read `page_named` (ui.rs 188-199).
 - [x] **Code 43b.** Remember the window size. Look up `ui.app.WindowSpec`. If the size in the file is broken or too small, use 1060 x 680.
 
-### [ ] Task 44: split `ui.blood`
+### [x] Task 44: split `ui.blood`
 
 Only move code; do not change it. Look at the folders of <https://github.com/anomalyco/bloodshot> first. Run `blood check` after each step.
 
@@ -1186,7 +1198,7 @@ Done when: all 6 run with the Blood program and pass, and `compare.sh` shows `di
 
 Test note (2026-12-29): `offline.py`: 6 of 6 passed. It uses a server on this computer only.
 
-### [ ] Task 56: functions that nothing calls
+### [x] Task 56: functions that nothing calls
 
 - [x] **Code 56a.** The row `core/releases.blood` of the table.
 - [x] **Code 56b.** The row `core/versions.blood` of the table.

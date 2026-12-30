@@ -224,6 +224,32 @@ test "the Ctrl keys work on the pages that have them" {
     }
 }
 
+test "files are pasted on the page of versions, but a text field keeps its own paste" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let s = sample_state()
+        s.list = .None
+        s.loading = 0
+        s.view = .Tools
+        assert bound(s, 'o') && bound(s, 'v')
+        s.tidying = true
+        assert !bound(s, 'o') && !bound(s, 'v')
+        s.tidying = false
+        s.view = .Settings
+        assert !bound(s, 'o') && !bound(s, 'v')
+        s.view = .Tools
+        let w: ui.Scene<proton.msg.Msg> = ui.Scene.new(1060.0, 680.0)
+        let shell = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+        let search = ui.key("window").child("layout").child("toolbar").child("search-box").child("search")
+        ui.Scene.input_with(mut w, mut s, .Focus { id: search }, draw, { mut _: proton.state.State, move _: proton.msg.Msg, move c: ui.Cmds<proton.msg.Msg> => c })
+        let _ = ui.Scene.step_outline_with(mut w, s, mut shell, text, draw)
+        assert w.focused() == search
+        assert ui.bound_key_slot(w, .Char { ch: 'v' }, ui.Mods { cmd: true }) is .None
+        assert ui.bound_key_slot(w, .Char { ch: 'o' }, ui.Mods { cmd: true }) is .Some(_)
+    }
+}
+
 /// A window that keeps what a screen reader is told.
 struct Ears { spoken: Vec<(ui.Id, ui.engine.Role, str)> = [], actions: Vec<(ui.Id, str)> = [] }
 
@@ -392,5 +418,15 @@ test "a page with 355 versions is drawn again without more memory" {
         }
         // One redraw takes about 20 MB and gives it back; 40 redraws that keep it would need 800 MB.
         assert used[1] <= used[0] + 8000000
+    }
+}
+
+test "every source has its own initials" {
+    let seen: Set<str> = Set.new()
+    for one in proton.core.releases.providers() {
+        let image = source_image(one.id)
+        assert std.text.char_count(image) == 2
+        assert !seen.contains(image)
+        seen.insert(image)
     }
 }

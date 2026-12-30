@@ -32,7 +32,7 @@ fn list_opt(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
 }
 
 fn dir_exists(path: str) -> bool needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    let st = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
     match st.kind {
         .Dir => true
         _ => false
@@ -63,7 +63,8 @@ pub fn custom_launcher(folder: str) -> proton.core.models.Launcher needs { std.s
 pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data: str = "", config: str = "", programs: proton.core.paths.Programs = proton.core.paths.Programs {}) -> Vec<proton.core.models.Launcher> needs { std.sys.Fs } {
     let out: Vec<proton.core.models.Launcher> = []
     let seen: Vec<(proton.core.models.LauncherKind, str)> = []
-    for candidate in proton.core.paths.candidates_xdg(home, if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }, programs) {
+    let base = if data.is_empty() { proton.core.paths.join(home, ".local/share") } else { data.clone() }
+    for candidate in proton.core.paths.candidates_xdg(home, base, if config.is_empty() { proton.core.paths.join(home, ".config") } else { config.clone() }, programs) {
         let canon = proton.core.paths.canonicalize(candidate.root.clone())
         let duplicate = false
         for old in seen.view_of() {
@@ -74,7 +75,7 @@ pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data:
         out.push(candidate.clone())
     }
     // Epic's Linux program keeps a list of games in its folder.
-    let epic_root = proton.core.paths.join(home, ".local/share/com.epicgames.eglv2")
+    let epic_root = proton.core.paths.join(base, "com.epicgames.eglv2")
     if (std.sys.Fs.exists(proton.core.paths.join(epic_root.clone(), "installations.jsonl")) ?? false) {
         out.push(proton.core.models.Launcher {
             id: "epic"
@@ -86,7 +87,7 @@ pub fn detect_launchers(home: str, customs: [proton.core.models.Launcher], data:
     }
     // Epic's Windows program lives in Wine prefixes of the usual game folders and launchers.
     let parents: Vec<str> = [
-        proton.core.paths.join(home, ".local/share/wineprefixes"),
+        proton.core.paths.join(base, "wineprefixes"),
         proton.core.paths.join(home, "Games"),
         proton.core.paths.join(home, "Games/Heroic/Prefixes"),
         proton.core.paths.join(home, "Faugus"),
@@ -148,15 +149,7 @@ pub fn read_name(folder: str) -> str needs { std.sys.Fs } fails { proton.core.ar
         }
         std.Malformed { .. } => ""
     }
-    for pair in proton.core.vdf.parse(text) {
-        let parts = pair.path.split("/")
-        let i: u64 = 0
-        while i + 1 < parts.len() {
-            if parts[i] == "compat_tools" { return parts[i + 1].clone() }
-            i += 1
-        }
-    }
-    proton.core.paths.basename(folder)
+    proton.core.vdf.tool_name(text) ?? proton.core.paths.basename(folder)
 }
 
 /// The same name for showing it.
@@ -360,7 +353,7 @@ pub fn localconfig(root: str) -> Option<str> needs { std.sys.Fs } {
     let found: Option<str> = .None
     for entry in list_opt(userdata.clone()) {
         let path = proton.core.paths.join(userdata.clone(), "${entry.name}/config/localconfig.vdf")
-        let stat = try { std.sys.Fs.stat(path.clone())? } catch { _ => continue }
+        let stat = try { proton.core.paths.stat(path.clone())? } catch { _ => continue }
         let modified = stat.modified.ns
         if stat.kind != .File || (found is .Some(_) && modified < newest) { continue }
         newest = modified

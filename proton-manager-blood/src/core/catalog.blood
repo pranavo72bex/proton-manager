@@ -196,7 +196,7 @@ pub fn open(place: str, dirs: proton.core.paths.Dirs) -> Vec<proton.core.release
     // An address that was never read has no copy yet.
     if is_address(place) && !(std.sys.Fs.exists(path) ?? false) { return [] }
     let text = try {
-        if std.sys.Fs.stat(path)?.len > LARGEST { fail failure("$path: too large") }
+        if proton.core.paths.stat(path)?.len > LARGEST { fail failure("$path: too large") }
         std.sys.Fs.read_text(path)?
     } catch {
         std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })

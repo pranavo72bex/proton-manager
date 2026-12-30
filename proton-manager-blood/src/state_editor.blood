@@ -471,7 +471,7 @@ pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { std.sy
             return
         }
         .ImportProfiles => {
-            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "profile_import"), folder: "", name: "", glob: "" }
+            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "profile_import"), folder: "", name: "", glob: "", many: false }
             s.outbox.push(.Choose { ask: ask, purpose: .ImportProfiles { launcher: launcher, app_id: e.app_id } })
             return
         }
@@ -530,7 +530,7 @@ pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { std.sy
             let games = editor_games(s, e)
             if games.is_empty() { return }
             let drive = proton.core.runner.drive(games[0].prefix) ?? return
-            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "run_program"), folder: drive, name: "Windows (.exe)", glob: "*.[eE][xX][eE]" }
+            let ask: proton.core.portal.Ask = .Open { title: proton.i18n.t(s.lang, "run_program"), folder: drive, name: "Windows (.exe)", glob: "*.[eE][xX][eE]", many: false }
             s.outbox.push(.Choose { ask: ask, purpose: .RunProgram { launcher: launcher, game: games[0].clone() } })
             return
         }
@@ -622,13 +622,17 @@ pub fn receive_editor(mut s: State, report: proton.jobs.Report) needs { std.sys.
             let launcher = owner(s, launcher_id) ?? return
             s.outbox.push(.ReadHelp { launcher: launcher, app_id: app_id })
         }
-        .Chosen { purpose, path } => match purpose {
-            .AddFolder => use_folder(mut s, path)
-            .InstallFile => install_files(mut s, [path.clone()])
-            .RunProgram { launcher, game } => s.outbox.push(.RunProgram { launcher: launcher.clone(), game: game.clone(), exe: path.clone() })
-            .ExportProfiles { profiles } => s.outbox.push(.ExportProfiles { profiles: profiles.clone(), path: path.clone() })
-            // The user can look at another game by now.
-            .ImportProfiles { launcher, app_id } => if shown(s, launcher.id, app_id) { s.outbox.push(.ImportProfiles { launcher: launcher.clone(), app_id: app_id, path: path.clone() }) }
+        .Chosen { purpose, paths } => {
+            if paths.is_empty() { return }
+            let path = paths[0].clone()
+            match purpose {
+                .InstallFile => install_files(mut s, paths)
+                .AddFolder => use_folder(mut s, path)
+                .RunProgram { launcher, game } => s.outbox.push(.RunProgram { launcher: launcher.clone(), game: game.clone(), exe: path.clone() })
+                .ExportProfiles { profiles } => s.outbox.push(.ExportProfiles { profiles: profiles.clone(), path: path.clone() })
+                // The user can look at another game by now.
+                .ImportProfiles { launcher, app_id } => if shown(s, launcher.id, app_id) { s.outbox.push(.ImportProfiles { launcher: launcher.clone(), app_id: app_id, path: path.clone() }) }
+            }
         }
         // The launcher must have the request before this process ends.
         .GameStarted => {

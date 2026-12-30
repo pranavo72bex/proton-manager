@@ -116,7 +116,7 @@ pub fn save_all(files: Files) needs { std.sys.Fs } fails { proton.core.archive.F
 }
 
 fn mode_of(path: str) -> u32 needs { std.sys.Fs } fails { proton.core.archive.Failure } {
-    try { (std.sys.Fs.stat(path)?.mode & 0o777).to_u32() } catch { e => fail proton.core.archive.io_failure(e) }
+    try { (proton.core.paths.stat(path)?.mode & 0o777).to_u32() } catch { e => fail proton.core.archive.io_failure(e) }
 }
 
 /// Writes the new content of a file.

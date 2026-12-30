@@ -202,3 +202,36 @@ test "a backup on a failing disk is whole or not there" { assert each_prefix_ste
 test "a reset on a failing disk keeps the backup" { assert each_prefix_step("reset")? == "" }
 
 test "a restore on a failing disk leaves the old or the new prefix" { assert each_prefix_step("restore")? == "" }
+
+test "a prefix in use is neither packed nor reset, and a backup is not replaced" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-cleanup")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/real/pfx/drive_c")?
+        std.sys.Fs.symlink("$root/real", "$root/42")?
+        pack("$root/42", "$root/backups", "a.tar.gz")?
+        let first = std.sys.Fs.read("$root/backups/a.tar.gz")?
+        assert (try pack("$root/42", "$root/backups", "a.tar.gz")) is .Err(_)
+        assert std.sys.Fs.read("$root/backups/a.tar.gz")? == first
+
+        // The game knows its prefix by the link or by the real folder.
+        for (seen, asked) in [("$root/42/pfx", "$root/real"), ("$root/real/pfx", "$root/42")] {
+            let game = std.sys.command("env")
+            game.args = ["WINEPREFIX=$seen", "sleep", "60"]
+            let child = std.sys.spawn_stdin(game)?
+            let tries: u64 = 0
+            // The child shows its variables a moment after its start.
+            while tries < 5000 && !proton.core.processes.in_use(asked) { tries += 1 }
+            let packed = try { pack(asked, "$root/backups", "b.tar.gz")?; "" } catch { e => e.why }
+            let emptied = try { reset(asked)?; "" } catch { e => e.why }
+            std.sys.PipeChild.abort(move child)
+            assert packed == "the game is running"
+            assert emptied == "the game is running"
+            assert std.sys.Fs.exists("$root/real/pfx/drive_c")?
+            assert !std.sys.Fs.exists("$root/backups/b.tar.gz")?
+        }
+        reset("$root/42")?
+        assert std.sys.Fs.list("$root/real")?.is_empty()
+    }
+}

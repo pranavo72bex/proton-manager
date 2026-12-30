@@ -196,7 +196,7 @@ fn draw_toolbar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { P
                     }
                     if s.view == .Tools {
                         if s.settings.advanced { pill(mut v, "previews", proton.i18n.t(s.lang, "preview"), look(s.settings.show_previews), true, .Set(.Previews(!s.settings.show_previews)), 34.0) }
-                        icon_button(mut v, "install-file", "kind-archives", proton.i18n.t(s.lang, "install_file"), .ChooseFile, !s.tidying, false, 8.0)
+                        icon_button(mut v, "install-file", "kind-archives", "${with_keys(s, "install_file", "O")}\n${proton.i18n.t(s.lang, "paste_file")}", .ChooseFile, !s.tidying, false, 8.0)
                         if !s.updates.is_empty() { pill(mut v, "update-all", proton.i18n.t(s.lang, "update_all"), .Main, true, .UpdateAll, 34.0) }
                     }
                     icon_button(mut v, "refresh", "refresh", with_keys(s, "refresh", "R"), .Refresh, s.loading == 0, false, 8.0)

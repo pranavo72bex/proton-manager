@@ -52,3 +52,22 @@ test "tells a whole tool from a broken one" {
         assert unknown.len() > 0 && !unknown.contains("PROTON_LOG=1")
     }
 }
+
+test "a link and a later folder are external, a folder from before is not" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-folders")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let dirs = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        let steam = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "$root/steam", packaging: .Native }
+        let tools = "$root/steam/compatibilitytools.d"
+        std.sys.Fs.make_dir_all("$tools/Before")?
+        let _ = own(dirs, [steam.clone()])?
+        std.sys.Fs.make_dir_all("$tools/Later")?
+        std.sys.Fs.symlink("$tools/Before", "$tools/Link")?
+        let list = own(dirs, [steam])?
+        assert !is_external("$tools/Before", list)
+        assert is_external("$tools/Later", list)
+        assert is_external("$tools/Link", list)
+    }
+}

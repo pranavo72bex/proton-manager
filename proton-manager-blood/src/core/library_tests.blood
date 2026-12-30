@@ -154,3 +154,58 @@ test "damaged library files give no trap" (seed: u64) {
         }
     }
 }
+
+fn epic_at(kind: proton.core.models.LauncherKind, id: str) -> proton.core.models.Launcher {
+    proton.core.models.Launcher { id: id.clone(), name: "Epic Games", kind: kind, root: "/e", packaging: .Native }
+}
+
+test "epic reads the games of its Windows program" {
+    provide { std.sys.MemFs } {
+        let at = "/e/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests"
+        write("$at/1.item", "{\"AppName\": \"Fox\", \"MainGameAppName\": \"Fox\", \"DisplayName\": \"Fox Game\", \"InstallLocation\": \"C:\\\\Games\\\\Fox\"}")?
+        write("$at/2.item", "{\"AppName\": \"Hat\", \"MainGameAppName\": \"Fox\", \"DisplayName\": \"Hat\", \"InstallLocation\": \"C:\\\\Games\\\\Fox\"}")?
+        write("$at/3.item", "{\"AppName\": \"Owl\", \"InstallLocation\": \"Z:/g/Owl\"}")?
+        write("$at/4.item", "{")?
+        let epic = epic_at(.Epic, "epic:x")
+        let problems: Vec<str> = []
+        let found = games(epic, "/home/u", mut problems)
+        assert problems.len() == 1
+        assert found.len() == 2
+        assert found[0].name == "Fox Game"
+        assert found[0].folder == "/e/drive_c/Games/Fox"
+        assert found[1].name == "Owl"
+        assert found[1].folder == "/e/dosdevices/z:/g/Owl"
+        assert found[0].fixed_tool && found[1].fixed_tool
+        assert found[0].start[found[0].start.len() - 1] == "com.epicgames.launcher://apps/Fox?action=launch&silent=true"
+        write("/e/bottle.yml", "")?
+        assert games(epic, "/home/u", mut problems)[0].start.is_empty()
+    }
+}
+
+fn line(id: str, folder: str, artifact: str, more: str) -> str {
+    "{\"installationId\": \"$id\", \"dir\": \"/e/$folder\", \"namespace\": \"ns\", \"itemId\": \"i$id\", \"artifactId\": \"$artifact\", $more}"
+}
+
+test "epic reads the games of its Linux program" {
+    provide { std.sys.MemFs } {
+        for folder in ["fox", "owl", "hat"] { std.sys.Fs.make_dir_all("/e/$folder")? }
+        let whole = "\"complete\": true"
+        let part = "\"complete\": false"
+        let lines: Vec<str> = [
+            "{\"version\": 1, \"entries\": 0}", line("1", "fox", "a1", part), line("1", "fox", "a1", whole), line("2", "owl", "a2", whole)
+            line("3", "hat", "a3", "$whole, \"parentInstallationId\": \"1\""), line("4", "hat", "a4", whole), line("4", "hat", "a4", part)
+            line("5", "gone", "a5", whole), line("6", "hat", "a?b", whole), "{"
+        ]
+        write("/e/installations.jsonl", std.text.join(lines, "\n"))?
+        write("/e/cache/prod/catalog-cache.json", "{\"items\": {\"i1\": {\"item\": {\"title\": \"Fox Game\"}}}}")?
+        let problems: Vec<str> = []
+        let found = games(epic_at(.EpicLinux, "epic"), "/home/u", mut problems)
+        assert problems.len() == 1
+        assert found.len() == 2
+        assert found[0].name == "Fox Game"
+        assert found[1].name == "owl"
+        assert found[0].fixed_tool
+        assert found[0].start == ["xdg-open", "com.epicgames.launcher://apps/ns:i1:a1?action=launch"]
+        assert found[0].prefix == "/e/compat/compatdata/a1"
+    }
+}

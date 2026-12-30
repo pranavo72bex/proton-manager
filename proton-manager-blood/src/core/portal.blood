@@ -2,7 +2,8 @@
 namespace proton.core.portal
 
 pub enum Ask {
-    Open { title: str, folder: str, name: str, glob: str }
+    /// `glob` holds patterns with a space between them.
+    Open { title: str, folder: str, name: str, glob: str, many: bool }
     Save { title: str, folder: str, file: str }
     Folder { title: str }
 }
@@ -109,15 +110,21 @@ fn question(ask: Ask, token: str) -> std.bytes.Bytes {
     }
     match ask {
         .Folder { .. } => put_flag(mut b, "directory", true)
-        .Open { name, glob, .. } => if !glob.is_empty() {
-            put_key(mut b, "filters", "a(sa(us))")
-            let filters = open_array(mut b, 8)
-            put_text(mut b, name)
-            let globs = open_array(mut b, 8)
-            b.push_u32_le(0)
-            put_text(mut b, glob)
-            close_array(mut b, globs)
-            close_array(mut b, filters)
+        .Open { name, glob, many, .. } => {
+            if many { put_flag(mut b, "multiple", true) }
+            if !glob.is_empty() {
+                put_key(mut b, "filters", "a(sa(us))")
+                let filters = open_array(mut b, 8)
+                put_text(mut b, name)
+                let globs = open_array(mut b, 8)
+                for one in glob.split(" ") {
+                    pad(mut b, 8)
+                    b.push_u32_le(0)
+                    put_text(mut b, one)
+                }
+                close_array(mut b, globs)
+                close_array(mut b, filters)
+            }
         }
         .Save { file, .. } => {
             put_key(mut b, "current_name", "s")
@@ -249,8 +256,8 @@ fn parse(bytes: [u8]) -> Option<(Message, u64)> fails { proton.core.archive.Fail
     .Some((m, total))
 }
 
-/// The path that the dialog answered with, or nothing when the user closed it.
-fn answer(body: Vec<u8>) -> Option<str> fails { proton.core.archive.Failure } {
+/// The paths that the dialog answered with, or nothing when the user closed it.
+fn answer(body: Vec<u8>) -> Option<Vec<str>> fails { proton.core.archive.Failure } {
     let r = Reader { bytes: body.clone() }
     if number(mut r)? != 0 { return .None }
     let size = number(mut r)?.to_u64()
@@ -260,9 +267,11 @@ fn answer(body: Vec<u8>) -> Option<str> fails { proton.core.archive.Failure } {
         let key = text(mut r)?
         let types = signature(mut r)?
         if key == "uris" && types == "as" {
-            let list = number(mut r)?
-            if list == 0 { break }
-            return .Some(path_of(text(mut r)?)?)
+            let end = number(mut r)?.to_u64() + r.at
+            let paths: Vec<str> = []
+            while r.at < end { paths.push(path_of(text(mut r)?)?) }
+            if paths.is_empty() { break }
+            return .Some(paths)
         }
         skip(mut r, types, 0)?
     }
@@ -274,6 +283,17 @@ fn path_of(uri: str) -> str fails { proton.core.archive.Failure } {
     let path = ""
     try { std.enc.push_percent_decode(mut path, uri[7..].clone())? } catch { _ => fail short() }
     path
+}
+
+/// The files in the text that a file manager puts on the clipboard: a path or a file address on each line.
+pub fn files_in(copied: str) -> Vec<str> {
+    let files: Vec<str> = []
+    for line in copied.lines() {
+        let one = line.trim()
+        let path = if one.starts_with("/") { one.clone() } else { path_of(one) ?? "" }
+        if !path.is_empty() { files.push(path) }
+    }
+    files
 }
 
 /// The socket in an address such as `unix:path=/run/user/1000/bus,guid=1;tcp:host=x`.
@@ -350,7 +370,7 @@ fn sign_in(fd: std.os.Fd, mut poller: std.sys.Poller, mut input: std.bytes.Bytes
     name
 }
 
-fn talk(fd: std.os.Fd, mut poller: std.sys.Poller, ask: Ask, stop: proton.core.download.Progress) -> Option<str> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn talk(fd: std.os.Fd, mut poller: std.sys.Poller, ask: Ask, stop: proton.core.download.Progress) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure, std.sys.IoError } {
     let input = std.bytes.Bytes.new()
     let name = sign_in(fd, mut poller, mut input, stop, "interface='org.freedesktop.portal.Request',member='Response'")?
     let token = "protonmanager"
@@ -377,8 +397,8 @@ pub fn connect() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { proton
     try { std.sys.Unix.connect(place)? } catch { e => fail proton.core.archive.io_failure(e) }
 }
 
-/// Shows a file dialog and waits for it. Nothing when the user closed it.
-pub fn choose(move fd: std.os.Fd, ask: Ask, stop: proton.core.download.Progress) -> Option<str> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure } {
+/// Shows a file dialog and waits for it. Only an `Open` with `many` gives more than one path. Nothing when the user closed it.
+pub fn choose(move fd: std.os.Fd, ask: Ask, stop: proton.core.download.Progress) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Poll } fails { proton.core.archive.Failure } {
     defer std.sys.Fs.close_quiet(move fd)
     try {
         let poller = std.sys.Poll.open()?

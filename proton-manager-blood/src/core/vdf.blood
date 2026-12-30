@@ -126,6 +126,22 @@ pub fn parse(text: str) -> Vec<VdfPair> {
     pairs
 }
 
+/// The first name in the `compat_tools` block of a `compatibilitytool.vdf`, also when its own block is empty.
+pub fn tool_name(text: str) -> Option<str> {
+    let inside = false
+    for token in tokenize(text) {
+        match token {
+            .Text { value } => {
+                if inside { return .Some(value.clone()) }
+                inside = value == "compat_tools"
+            }
+            .Close => { if inside { return .None } }
+            .Open => {}
+        }
+    }
+    .None
+}
+
 fn join_paths(parts: [str]) -> str {
     let out = ""
     let i: u64 = 0

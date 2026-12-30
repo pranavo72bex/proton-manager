@@ -144,7 +144,7 @@ pub enum Report {
     ProfilesRead { launcher_id: str, app_id: u64, list: Vec<proton.core.profiles.Profile>, named: bool }
     /// `launcher_id` and `app_id` name the game whose setup was marked as working.
     Marked { launcher_id: str, app_id: u64 }
-    Chosen { purpose: Purpose, path: str }
+    Chosen { purpose: Purpose, paths: Vec<str> }
     /// A program was sent to its launcher.
     GameStarted
     ReportMade { text: str, copy: bool }
@@ -718,7 +718,7 @@ pub fn drop_dialog(move dialog: Dialog) needs { std.sys.Fs } {
 pub fn choose(move dialog: Dialog, stop: proton.core.download.Progress) -> Vec<Report> needs { std.sys.Fs, std.sys.Poll } {
     let Dialog { fd, ask, purpose } = move dialog
     try {
-        let path = proton.core.portal.choose(move fd, ask, stop)? ?? return []
-        [.Chosen { purpose: purpose.clone(), path: path }]
+        let paths = proton.core.portal.choose(move fd, ask, stop)? ?? return []
+        [.Chosen { purpose: purpose.clone(), paths: paths }]
     } catch { e => [.Failed { what: dialog_error(purpose), why: e.why.clone() }] }
 }

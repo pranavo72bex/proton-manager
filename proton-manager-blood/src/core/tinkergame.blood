@@ -24,7 +24,7 @@ pub fn on_steamos() -> bool needs { std.sys.Fs } {
 }
 
 fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
-    let stat = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return false }
+    let stat = try { proton.core.paths.stat(path)? } catch { std.sys.IoError { .. } => return false }
     stat.kind == kind
 }
 

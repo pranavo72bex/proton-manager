@@ -81,7 +81,8 @@ pub enum Msg {
     ChangeDefault
     FilterShelf(proton.state.View)
     OpenShelf { launcher: str, games: bool }
-    DropFiles(Vec<str>)
+    /// The text of the clipboard; the window fills it in.
+    PasteFiles(str)
     BrowseTools
     Escape
     Active(bool)

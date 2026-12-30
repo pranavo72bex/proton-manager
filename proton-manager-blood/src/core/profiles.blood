@@ -210,7 +210,7 @@ pub fn export(path: str, profiles: Vec<Profile>) needs { std.sys.Fs } fails { pr
 pub fn import(path: str) -> Vec<Profile> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let value: std.json.Value = .Null
     try {
-        if std.sys.Fs.stat(path.clone())?.len > SIZE { fail failure("the file is too large") }
+        if proton.core.paths.stat(path.clone())?.len > SIZE { fail failure("the file is too large") }
         let bytes = std.sys.Fs.read(path.clone())?
         if bytes.len() > SIZE { fail failure("the file is too large") }
         value = std.json.Value.parse(std.text.from_utf8(bytes)?)?

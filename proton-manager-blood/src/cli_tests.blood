@@ -5,3 +5,17 @@ test "the package and the program have the same version" {
         assert std.sys.Fs.read_text("package.blood")?.contains("version: \"$VERSION\"")
     }
 }
+
+test "Valve's versions are found in every library" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/steamapps")?
+        std.sys.Fs.make_dir_all("/games/steamapps")?
+        std.sys.Fs.write("/s/steamapps/libraryfolders.vdf", std.bytes.of_str("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/games\"\n\t}\n}\n"))?
+        for (at, id, flags) in [("/s", "1493710", "6"), ("/games", "2805730", "4"), ("/games", "2348590", "1026")] {
+            std.sys.Fs.write("$at/steamapps/appmanifest_$id.acf", std.bytes.of_str("\t\"StateFlags\"\t\t\"$flags\"\n"))?
+        }
+        let names: Vec<str> = []
+        for row in valve(proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: "/s", packaging: .Native }) { names.push(row.line.clone()) }
+        assert names == ["Proton Experimental", "Proton 9.0"]
+    }
+}

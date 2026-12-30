@@ -125,3 +125,83 @@ test "a missing pinned version can be installed" {
         assert missing_version(steam, installed, "GE-Proton9-20") is .None
     }
 }
+
+fn user(owner: proton.core.models.Launcher, id: u64, fixed: bool) -> User { User { launcher: owner.clone(), app_id: id, name: "Fox", fixed: fixed } }
+
+test "a version waits for every game, also for edits that are not saved yet" {
+    provide { std.sys.MemFs } {
+        let steam = launcher(.Steam, "steam", "/s")
+        let faugus = launcher(.Faugus, "faugus", "/f")
+        let bottles = launcher(.Bottles, "bottles", "/b")
+        let path = "/s/compatibilitytools.d/Old"
+        put("$path/proton", "x")?
+        assert (try retire(steam, path, [user(faugus, 1, true)], [])) is .Err(_)
+
+        let edits = retire(steam, path, [user(faugus, 1, false), user(steam, 100, false)], [])?
+        let split = split_waiting(edits, ["faugus"])
+        assert split.ready.len() == 1
+        assert split.ready[0].launcher.id == "steam"
+        assert split.waiting.len() == 2
+        assert split.waiting[1].change is .Remove { .. }
+
+        // Game 100 already waits for another version, and game 200 waits for this one.
+        let waiting: Vec<Edit> = [edit(steam, .Tool { app_id: 100, tool: .Some("other") }), edit(steam, .Tool { app_id: 200, tool: .Some("Old") })]
+        let edits = retire(steam, path, [user(steam, 100, false)], waiting)?
+        assert edits.len() == 2
+        assert edits[0].change is .Tool { app_id: 200, tool: .None }
+        assert edits[1].change is .Remove { .. }
+        // Bottles runs only the versions of its own folder, and has no default to go back to.
+        put("/b/runners/Old/proton", "x")?
+        assert (try retire(bottles, "/b/runners/Old", [], [edit(bottles, .Tool { app_id: 1, tool: .Some("Old") })])) is .Err(_)
+    }
+}
+
+test "an update moves games before it removes the old version" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-replace")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let dirs = proton.core.paths.Dirs { home: root.clone(), config: "$root/app", cache: "$root/cache" }
+        let steam = launcher(.Steam, "steam", "$root/steam")
+        let tools = "$root/steam/compatibilitytools.d"
+        // The name Steam uses comes from the tool, not from its folder.
+        put("$tools/first/compatibilitytool.vdf", "\"compatibilitytools\"\n{\n  \"compat_tools\"\n  {\n    \"Old\" // name\n    {\n    }\n  }\n}\n")?
+        put("$tools/New/proton", "x")?
+        put("$root/steam/config/config.vdf", CONFIG)?
+
+        // Another launcher that runs the same version through a link keeps it.
+        let heroic = launcher(.Heroic, "heroic", "$root/heroic")
+        std.sys.Fs.make_dir_all("$root/heroic/tools/proton")?
+        std.sys.Fs.symlink("$tools/first", "$root/heroic/tools/proton/linked")?
+        put("$root/heroic/sideload_apps/library.json", "{\"games\": [{\"app_name\": \"fox\", \"title\": \"Fox\", \"is_installed\": true, \"install\": {\"executable\": \"/g/fox.exe\", \"platform\": \"Windows\"}}]}")?
+        put("$root/heroic/GamesConfig/fox.json", "{\"fox\": {\"wineVersion\": {\"name\": \"linked\", \"bin\": \"/x/linked/proton\", \"type\": \"proton\"}}}")?
+        let found = users([steam.clone(), heroic.clone()], root, "$tools/first")?
+        assert found.len() == 2
+        assert found[0].name == "App 10"
+        assert found[1].name == "Fox"
+        let kept = replace([steam.clone(), heroic.clone()], steam, root, "$tools/first", "$tools/New")?
+        assert kept.len() == 1
+        assert kept[0].change is .Tool { .. }
+
+        let all: Vec<proton.core.models.Launcher> = [steam.clone()]
+        let moves = replace(all, steam, root, "$tools/first", "$tools/New")?
+        assert moves.len() == 2
+        // Removal comes last, in whatever order the edits stand.
+        apply([moves[1].clone(), moves[0].clone()], all, dirs)?
+        assert !std.sys.Fs.exists("$tools/first")?
+        assert users(all, root, "$tools/New")?[0].app_id == 10
+        assert replace(all, launcher(.Lutris, "lutris", root), root, "$tools/New", "$tools/first")?.is_empty()
+    }
+}
+
+test "the default version of Steam is the one of game 0" {
+    provide { std.sys.MemFs } {
+        assert default_tool("/none") is .None
+        put("/s/config/config.vdf", CONFIG)?
+        assert default_tool("/s") is .None
+        put("/s/config/config.vdf", proton.core.vdf.set_compat_tool(CONFIG, 0, .Some("GE-Proton10-1"))?)?
+        assert default_tool("/s") == .Some("GE-Proton10-1")
+        put("/s/config/config.vdf", proton.core.vdf.set_compat_tool(std.sys.Fs.read_text("/s/config/config.vdf")?, 0, .None)?)?
+        assert default_tool("/s") is .None
+    }
+}
