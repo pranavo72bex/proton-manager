@@ -168,7 +168,7 @@ fn available(s: Session, id: str) -> Vec<Row> needs { http.Client, std.sys.Fs, s
         value.push("version", text(release.name))
         value.push("folder", text(release.folder))
         value.push("preview", .Bool { value: release.preview })
-        value.push("size", number(release.size))
+        value.push("size", if release.size == 0 { .Null } else { number(release.size) })
         value.push("url", text(release.url))
         value.push("sha256", maybe(release.sha256))
         let mark = if release.preview { " (preview)" } else { "" }

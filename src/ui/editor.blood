@@ -3,6 +3,8 @@ namespace proton.ui
 const PANEL_WIDTH: f32 = 680.0
 /// The panel without its border and padding.
 const PAGE_WIDTH: f32 = 646.0
+/// The space at the right of a page for its scroll bar.
+const BAR_SPACE: f32 = 12.0
 
 @derive(Copy, Eq)
 enum Look {
@@ -210,7 +212,7 @@ fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<p
         if row.is_empty() { continue }
         empty = false
         hint(mut v, "group-${nth}", proton.i18n.t(s.lang, group.title))
-        chips(mut v, "chips-${nth}", row, PAGE_WIDTH)
+        chips(mut v, "chips-${nth}", row, PAGE_WIDTH - BAR_SPACE)
     }
     if empty { hint(mut v, "no-options", proton.i18n.t(s.lang, "no_options")) }
     if !e.unknown.is_empty() { hint(mut v, "options-hidden", proton.i18n.t(s.lang, "options_hidden")) }
@@ -365,7 +367,7 @@ fn profiles_page(s: proton.state.State, e: proton.editor.Editor, launcher: proto
     chips(mut v, "profile-files", [
         Chip { key: "profile-import", word: proton.i18n.t(s.lang, "profile_import"), msg: on_editor(.ImportProfiles) },
         Chip { key: "profile-export", word: proton.i18n.t(s.lang, "profile_export"), ready: !e.saved.is_empty(), msg: on_editor(.ExportProfiles) },
-    ], PAGE_WIDTH)
+    ], PAGE_WIDTH - BAR_SPACE)
 }
 
 fn setup_words(s: proton.state.State, launcher: proton.core.models.Launcher, tool: Option<str>, options: Option<str>) -> str {
@@ -580,7 +582,7 @@ fn draw_editor_panel(s: proton.state.State, e: proton.editor.Editor, launcher: p
     v.scroll("editor-page-${e.page}", ui.Box { w: .Fill, h: .Fill }) {
         mut v => {
             let gap: f32 = if e.page == .Options { 8.0 } else { 12.0 }
-            v.col("page", ui.Box { w: .Fill, h: .Hug, gap: gap, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) {
+            v.col("page", ui.Box { w: .Fill, h: .Hug, gap: gap, pad: ui.Insets { left: 0.0, top: 0.0, right: BAR_SPACE, bottom: 8.0 } }) {
                 mut v => {
                     match e.page {
                         .Options => options_page(s, e, mut v)

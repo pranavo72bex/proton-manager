@@ -53,7 +53,8 @@ fn icon_button(mut v: ui.View<proton.msg.Msg>, key: str, name: str, word: str, m
 /// An icon, or the letters of a source that has none.
 fn picture(mut v: ui.View<proton.msg.Msg>, key: str, image: str, color: ui.Color) {
     if std.text.char_count(image) > 2 { icon(mut v, key, image, 16.0, color); return }
-    v.text_box(key, image, .Fixed { pt: 16.0 }, .Hug, v.style(ui.Style.plain().with_color(color).with_font(font(10.0, SEMIBOLD, ui.TextAlign.Center))))
+    // A box of one line, because "DW" is wider than an icon.
+    v.text_box(key, image, .Fixed { pt: 16.0 }, .Fixed { pt: 14.0 }, v.style(ui.Style.plain().with_color(color).with_font(font(10.0, SEMIBOLD, ui.TextAlign.Center))))
 }
 
 fn source_image(id: str) -> str {

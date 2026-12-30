@@ -27,12 +27,12 @@ fn optiscaler_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.Vie
         if all.len() == 6 { break }
         all.push(Chip { key: path.clone(), word: proton.core.paths.basename(path), look: look(e.program == Option<str>.Some(path.clone())), tip: path.clone(), msg: on_editor(.Program(path.clone())) })
     }
-    chips(mut v, "programs", all, PAGE_WIDTH)
+    chips(mut v, "programs", all, PAGE_WIDTH - BAR_SPACE)
     if e.receipt is .None {
         hint(mut v, "dll", proton.i18n.t(s.lang, "optiscaler_dll"))
         let dlls: Vec<Chip> = []
         for dll in proton.core.optiscaler.PROXIES { dlls.push(Chip { key: dll.clone(), word: "$dll.dll", look: look(e.dll == dll), msg: on_editor(.Dll(dll.clone())) }) }
-        chips(mut v, "dlls", dlls, PAGE_WIDTH)
+        chips(mut v, "dlls", dlls, PAGE_WIDTH - BAR_SPACE)
     }
     let current = false
     if e.receipt is .Some(old) { if s.scaler is .Some(new) { current = old.version == new.version } }
@@ -77,7 +77,7 @@ fn frames_page(e: proton.editor.Editor, lang: proton.i18n.Words, game: str, mut 
         if profile.name == own { known = true }
         all.push(Chip { key: "profile-$nth", word: profile.name.clone(), look: look(choice == this), msg: draft_msg(proton.core.lsfg.choose(e.draft, this)) })
     }
-    chips(mut v, "choices", all, PAGE_WIDTH)
+    chips(mut v, "choices", all, PAGE_WIDTH - BAR_SPACE)
     if chosen is .Some(profile) { profile_controls(profile, lang, mut v) }
     if !known {
         let programs: Vec<str> = if program.is_empty() { [] } else { [program] }

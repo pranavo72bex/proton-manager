@@ -89,6 +89,13 @@ pub fn install(launcher: proton.core.models.Launcher, entry: proton.core.feeds.E
 
 fn locked(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dir: str, part: str, sha256: Option<str>, net: proton.core.download.Net, progress: proton.core.download.Progress) -> str needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
     proton.core.download.fetch(part, entry.url, sha256, net, progress)?
+    // Only a download that is not complete can go on later.
+    let folder = try { unpack(launcher, entry, dir, part, progress)? } catch { e => { proton.core.download.forget(part); fail e } }
+    proton.core.download.forget(part)
+    folder
+}
+
+fn unpack(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dir: str, part: str, progress: proton.core.download.Progress) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { proton.core.archive.Failure } {
     let size = try { proton.core.paths.stat(part)?.len } catch { e => fail of_io(e) }
     // A version is at least twice as large as its archive.
     proton.core.download.has_space(proton.core.store.nearest(dir), size * 2)?
@@ -103,7 +110,6 @@ fn locked(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry,
         !proton.core.download.is_cancelled(progress)
     }, entry.provider)?
     proton.core.download.settle(folder)
-    proton.core.download.forget(part)
     folder
 }
 

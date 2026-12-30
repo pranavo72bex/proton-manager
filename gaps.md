@@ -1,16 +1,11 @@
 # Open gaps
 
-
 ## To try by hand
 
 Tests cover these, but they need a person and real devices or programs.
 
 - [ ] Move through the window with a real controller.
 - [ ] Install versions from files with a real file manager: "open" (Ctrl+O), and copy then Ctrl+V on the page of versions. Both work in the window with stand-ins. If the file manager offers only a list of addresses and no text, the message is "No copied file found. Press Ctrl+O to choose a file."
-
-## Packages
-
-- [ ] Let GitHub run the checks and the package workflow once. The jobs do not start: GitHub reports a failed payment or a spending limit (Billing & plans). On 2026-12-30 the deb, rpm and Arch packages for x86_64 were built by hand from the same files, and the program from the Arch package answered `--version`. The AppImage and the aarch64 packages were never built.
 
 ## Limits of Blood 0.0.25
 
