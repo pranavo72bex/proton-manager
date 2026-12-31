@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 # Blood is not stable yet: a newer version can refuse this code. Raise it together with the code.
-blood=0.0.25
+blood=0.0.28
 sudo wget -qO /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
 echo "deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
 sudo apt-get update -q

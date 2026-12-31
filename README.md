@@ -303,7 +303,7 @@ The ids are in [catalog.blood](src/core/catalog.blood).
 
 ## Build
 
-You need the Blood compiler 0.0.25, Clang 19 or newer, Steam, the wgpu library, and the development
+You need the Blood compiler 0.0.28, Clang 19 or newer, Steam, the wgpu library, and the development
 packages for xkbcommon, Wayland, XCB, FreeType, HarfBuzz and fontconfig.
 
 On Ubuntu or Debian:
@@ -312,7 +312,7 @@ On Ubuntu or Debian:
 sudo apt install clang-19 unzip libxkbcommon-dev libwayland-dev libxcb1-dev \
   libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
 sudo packaging/wgpu.sh /usr/local && sudo ldconfig
-./install.sh --version 0.0.25   # the Blood compiler, into ~/.blood
+./install.sh --version 0.0.28   # the Blood compiler, into ~/.blood
 ~/.blood/bin/blood pkg fetch     # the packages this program needs
 ```
 
