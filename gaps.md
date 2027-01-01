@@ -112,7 +112,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 5 | Shader caches | - | done | |
 | 22 | Shader caches: clean several | 5 | done | |
 | 8 | Warn about tools with the same name | - | done | |
-| 20A | Prefix problems: find them | - | open | |
+| 20A | Prefix problems: find them | - | done | |
 | 20B | Prefix problems: repair the link | 20A | open | |
 | 18 | List of all prefixes | - | open | |
 | 19 | Copy a prefix | - | open | |
@@ -519,16 +519,7 @@ Checked: `select_variant` returns the default build, so the two `x86_64_v3` vari
 
 **Read first:** `.FixPrefix` in `src/jobs.blood`; `is_prefix`, `idle` and `reset` in `src/core/cleanup.blood`; the prefix card in `help_page` in `src/ui/editor.blood`; `store.takes_files` in `src/core/store.blood`
 
-`game.prefix` is the folder that holds `drive_c`, `dosdevices` and `system.reg`. Look at `is_prefix` and its tests to confirm this for Steam, where it is `compatdata/<App ID>/pfx`.
-
-**Part A: find them**
-
-- [ ] `pub enum PrefixProblem { NoDrive, NoRegistry, BadLink, NoRights }` and `pub fn problems(prefix: str) -> Vec<PrefixProblem>` in `cleanup.blood`, in this order.
-- [ ] A prefix folder that is not there gives an empty list: the game has never run.
-- [ ] `NoDrive`: `drive_c` is not a folder. `NoRegistry`: `system.reg` is missing or has 0 bytes. `NoRights`: `store.takes_files(prefix)` fails.
-- [ ] `BadLink`: `dosdevices/c:` is missing, is not a link, or does not lead to `drive_c`. Compare `paths.canonicalize` of both. Do not report it together with `NoDrive`.
-- [ ] Read it in the job `ReadHelp`, and keep it in the editor beside the log. Show each problem in the prefix card in words.
-- [ ] Tests: one for each problem, a healthy prefix, and a folder that is not there.
+For a game, `game.prefix` holds the prefix: `drive_c`, `dosdevices` and `system.reg` are in `game.prefix/pfx` for Steam (`compatdata/<App ID>`) and directly in `game.prefix` for Wine, as `is_prefix` and its tests show.
 
 **Part B: repair the link**
 
@@ -888,9 +879,9 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **1. Troubleshooting**
 
-- There: rules for common launch failures; Vulkan problems; fix with one click after a question; way back to the last working setup
+- There: rules for common launch failures; Vulkan problems; fix with one click after a question; way back to the last working setup; prefix check for a missing drive C, a missing system.reg, a broken dosdevices/c: link and write rights
 - Task 6: missing dependencies
-- Task 20: broken or missing prefixes; permission problems
+- Task 20B: repair a broken link
 - Task 33: DXVK problems in the list; what a fix changes; record of what was done
 - Task 34: other Proton versions and variables to try
 

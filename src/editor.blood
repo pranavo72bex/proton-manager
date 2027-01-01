@@ -42,6 +42,8 @@ pub struct Editor {
     pub tool: Option<str> = .None
     pub log_read: bool = false
     pub log: Option<proton.core.help.Log> = .None
+    /// What is wrong with the game's prefix, as `cleanup.problems` found it.
+    pub prefix_problems: Vec<proton.core.cleanup.PrefixProblem> = []
     pub working: Option<proton.core.help.Setup> = .None
     pub snapshots: Vec<proton.core.history.Snapshot> = []
     pub saved: Vec<proton.core.profiles.Profile> = []

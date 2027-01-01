@@ -592,12 +592,13 @@ fn shown(s: State, launcher_id: str, app_id: u64) -> bool {
 /// Takes what a job read for the panel, if the panel still shows that game.
 pub fn receive_editor(mut s: State, report: proton.jobs.Report) needs { proton.core.look.Disk } {
     match report {
-        .HelpRead { launcher_id, app_id, working, snapshots, can_replace } => {
+        .HelpRead { launcher_id, app_id, working, snapshots, can_replace, prefix_problems } => {
             if !shown(s, launcher_id, app_id) { return }
             let e = (s.editor.clone()) ?? return
             e.working = working.clone()
             e.snapshots = snapshots.clone()
             e.can_replace = can_replace
+            e.prefix_problems = prefix_problems.clone()
             s.editor = .Some(e)
         }
         .LogRead { launcher_id, app_id, log } => {

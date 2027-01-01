@@ -19,6 +19,40 @@ pub fn is_prefix(dir: str) -> bool needs { std.sys.Fs } {
     !dir.is_empty() && (proton.core.paths.dir_exists(proton.core.paths.join(dir, "drive_c")) || proton.core.paths.dir_exists(proton.core.paths.join(dir, "pfx/drive_c")))
 }
 
+/// A problem that stops a Wine prefix from working.
+@derive(Copy, Eq)
+pub enum PrefixProblem { NoDrive, NoRegistry, BadLink, NoRights }
+
+/// The folder that holds `drive_c`, `dosdevices` and `system.reg`: `pfx` inside a Steam prefix, else the prefix itself.
+fn prefix_root(prefix: str) -> str needs { std.sys.Fs } {
+    let inner = proton.core.paths.join(prefix, "pfx")
+    if proton.core.paths.dir_exists(inner) { inner } else { prefix.clone() }
+}
+
+/// What is wrong with a prefix, in the order of the enum. A prefix that is not there has no problems.
+pub fn problems(prefix: str) -> Vec<PrefixProblem> needs { std.sys.Fs } {
+    let out: Vec<PrefixProblem> = []
+    if prefix.is_empty() || !proton.core.paths.dir_exists(prefix) { return out }
+    let root = prefix_root(prefix)
+    let drive = proton.core.paths.join(root, "drive_c")
+    let has_drive = proton.core.paths.dir_exists(drive)
+    if !has_drive { out.push(.NoDrive) }
+    let reg = proton.core.paths.join(root, "system.reg")
+    let reg_ok = try {
+        let stat = proton.core.paths.stat(reg)?
+        stat.kind == .File && stat.len > 0
+    } catch { _ => false }
+    if !reg_ok { out.push(.NoRegistry) }
+    if has_drive {
+        let link = proton.core.paths.join(root, "dosdevices/c:")
+        let is_link = try { std.sys.Fs.lstat(link)?.kind == .Symlink } catch { _ => false }
+        if !is_link || proton.core.paths.canonicalize(link) != proton.core.paths.canonicalize(drive) { out.push(.BadLink) }
+    }
+    let writable = try { proton.core.store.takes_files(root)?; true } catch { _ => false }
+    if !writable { out.push(.NoRights) }
+    out
+}
+
 /// False when more than this game would be lost: its own files, another game, or the shared prefix of Wine.
 pub fn can_replace(game: proton.core.models.Game, games: Vec<proton.core.models.Game>, home: str) -> bool needs { std.sys.Fs } {
     if game.prefix.is_empty() { return false }

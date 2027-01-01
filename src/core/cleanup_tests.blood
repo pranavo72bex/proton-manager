@@ -302,6 +302,63 @@ test "a reset on a failing disk keeps the backup" { assert each_prefix_step("res
 
 test "a restore on a failing disk leaves the old or the new prefix" { assert each_prefix_step("restore")? == "" }
 
+fn chmod(mode: str, path: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("chmod")
+    command.args = [mode.clone(), path.clone()]
+    let _ = std.sys.Process.run_status(command)?
+}
+
+test "prefix problems are found in order" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-problems")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let base = std.sys.Fs.resolve(dir.path())?
+        // A healthy Steam prefix, where the files are in `pfx`.
+        std.sys.Fs.make_dir_all("$base/good/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$base/good/pfx/dosdevices")?
+        std.sys.Fs.write("$base/good/pfx/system.reg", std.bytes.of_str("x"))?
+        std.sys.Fs.symlink("../drive_c", "$base/good/pfx/dosdevices/c:")?
+        assert problems("$base/good") == []
+        // A Wine prefix holds the files directly.
+        std.sys.Fs.make_dir_all("$base/wine/drive_c")?
+        std.sys.Fs.make_dir_all("$base/wine/dosdevices")?
+        std.sys.Fs.write("$base/wine/system.reg", std.bytes.of_str("x"))?
+        std.sys.Fs.symlink("../drive_c", "$base/wine/dosdevices/c:")?
+        assert problems("$base/wine") == []
+        // A prefix that is not there has no problem.
+        assert problems("$base/none") == []
+        assert problems("") == []
+        // No drive C, and no complaint about the link.
+        std.sys.Fs.make_dir_all("$base/nodrive/pfx/dosdevices")?
+        std.sys.Fs.write("$base/nodrive/pfx/system.reg", std.bytes.of_str("x"))?
+        assert problems("$base/nodrive") == [.NoDrive]
+        // A missing registry, and an empty one.
+        std.sys.Fs.make_dir_all("$base/noreg/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$base/noreg/pfx/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$base/noreg/pfx/dosdevices/c:")?
+        assert problems("$base/noreg") == [.NoRegistry]
+        std.sys.Fs.write("$base/noreg/pfx/system.reg", std.bytes.of_str(""))?
+        assert problems("$base/noreg") == [.NoRegistry]
+        // A missing link, and one that leads elsewhere.
+        std.sys.Fs.make_dir_all("$base/badlink/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$base/badlink/pfx/dosdevices")?
+        std.sys.Fs.write("$base/badlink/pfx/system.reg", std.bytes.of_str("x"))?
+        assert problems("$base/badlink") == [.BadLink]
+        std.sys.Fs.symlink("../elsewhere", "$base/badlink/pfx/dosdevices/c:")?
+        assert problems("$base/badlink") == [.BadLink]
+        // A prefix that takes no new files.
+        std.sys.Fs.make_dir_all("$base/locked/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$base/locked/pfx/dosdevices")?
+        std.sys.Fs.write("$base/locked/pfx/system.reg", std.bytes.of_str("x"))?
+        std.sys.Fs.symlink("../drive_c", "$base/locked/pfx/dosdevices/c:")?
+        chmod("555", "$base/locked/pfx")?
+        let found = problems("$base/locked")
+        chmod("755", "$base/locked/pfx")?
+        // The administrator can write everything.
+        if (try proton.core.store.takes_files("$base/locked/pfx")) is .Err(_) { assert found == [.NoRights] }
+    }
+}
+
 test "a prefix in use is neither packed nor reset, and a backup is not replaced" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("pm-cleanup")?

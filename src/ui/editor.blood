@@ -457,6 +457,15 @@ fn draw_log(s: proton.state.State, e: proton.editor.Editor, game: proton.core.mo
     }
 }
 
+fn prefix_problem_word(problem: proton.core.cleanup.PrefixProblem) -> str {
+    match problem {
+        .NoDrive => "prefix_no_drive"
+        .NoRegistry => "prefix_no_registry"
+        .BadLink => "prefix_bad_link"
+        .NoRights => "prefix_no_rights"
+    }
+}
+
 fn card_heading(mut v: ui.View<proton.msg.Msg>, key: str, word: str) needs { Paint } {
     v.text(key, word, v.style(ui.Style.plain().with_color(text_color()).with_font(body_text()).with_pad_xy(16.0, 12.0)))
 }
@@ -513,12 +522,19 @@ fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.co
     let put_back = e.can_replace && !s.tidying
     let prefix_note = proton.i18n.t(s.lang, "saves_warning")
     for (path, size) in s.sizes { if path == game.prefix { prefix_note = "${prefix_note} · ${proton.state.size_text(size)}" } }
+    let prefix_problems = e.prefix_problems.clone()
     v.col("prefix-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
-        mut v => setting_row(mut v, "prefix", proton.i18n.t(s.lang, "prefix_label"), prefix_note, { mut v =>
-            pill(mut v, "back-up", if s.tidying { "…" } else { proton.i18n.t(s.lang, "back_up") }, .Plain, there, .BackupPrefix { game_index: idx })
-            let word = if !game.prefix.is_empty() && s.confirming == game.prefix { "delete_saves" } else { "reset" }
-            pill(mut v, "reset-prefix", proton.i18n.t(s.lang, word), .Danger, there && e.can_replace, .ResetPrefix { game_index: idx })
-        }, false, proton.i18n.t(s.lang, "what_prefix"))
+        mut v => {
+            setting_row(mut v, "prefix", proton.i18n.t(s.lang, "prefix_label"), prefix_note, { mut v =>
+                pill(mut v, "back-up", if s.tidying { "…" } else { proton.i18n.t(s.lang, "back_up") }, .Plain, there, .BackupPrefix { game_index: idx })
+                let word = if !game.prefix.is_empty() && s.confirming == game.prefix { "delete_saves" } else { "reset" }
+                pill(mut v, "reset-prefix", proton.i18n.t(s.lang, word), .Danger, there && e.can_replace, .ResetPrefix { game_index: idx })
+            }, false, proton.i18n.t(s.lang, "what_prefix"))
+            for nth in 0..prefix_problems.len() {
+                let text = proton.i18n.t(s.lang, prefix_problem_word(prefix_problems[nth]))
+                v.text_box("prefix-problem-${nth}", text, .Fill, .Hug, plain_text_style(mut v, warning_color()))
+            }
+        }
     }
     if s.settings.badges && launcher.kind == .Steam && game.program is .None {
         let ac_status: Option<proton.core.compat.AntiCheat> = .None

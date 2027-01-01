@@ -152,7 +152,7 @@ pub enum Report {
     /// The versions that were removed, and the ones that failed with their names and reasons.
     RemovedAll { removed: u64, failed: Vec<(str, str)> }
     /// What the help page shows, except the log.
-    HelpRead { launcher_id: str, app_id: u64, working: Option<proton.core.help.Setup>, snapshots: Vec<proton.core.history.Snapshot>, can_replace: bool }
+    HelpRead { launcher_id: str, app_id: u64, working: Option<proton.core.help.Setup>, snapshots: Vec<proton.core.history.Snapshot>, can_replace: bool, prefix_problems: Vec<proton.core.cleanup.PrefixProblem> = [] }
     LogRead { launcher_id: str, app_id: u64, log: Option<proton.core.help.Log> }
     /// `named` is true when a profile got the name in the field.
     ProfilesRead { launcher_id: str, app_id: u64, list: Vec<proton.core.profiles.Profile>, named: bool }
@@ -743,14 +743,19 @@ pub fn change_scaler(launcher_id: str, app_id: u64, folder: str, dll: str, relea
 fn read_help(launcher: proton.core.models.Launcher, app_id: u64, games: Vec<proton.core.models.Game>, dirs: proton.core.paths.Dirs) -> Vec<Report> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<Report> = []
     let can_replace = false
+    let prefix = ""
     for game in games {
-        if game.app_id == app_id && game.launcher_id == launcher.id { can_replace = proton.core.cleanup.can_replace(game, games, dirs.home) }
+        if game.app_id == app_id && game.launcher_id == launcher.id {
+            can_replace = proton.core.cleanup.can_replace(game, games, dirs.home)
+            prefix = game.prefix.clone()
+        }
     }
+    let prefix_problems = proton.core.cleanup.problems(prefix)
     let snapshots: Vec<proton.core.history.Snapshot> = []
     try { snapshots = proton.core.history.snapshots(dirs, launcher, app_id)? } catch {
         e => out.push(.Failed { what: "read_failed", why: e.why.clone() })
     }
-    out.push(.HelpRead { launcher_id: launcher.id.clone(), app_id: app_id, working: proton.core.help.working(dirs, launcher, app_id), snapshots: snapshots, can_replace: can_replace })
+    out.push(.HelpRead { launcher_id: launcher.id.clone(), app_id: app_id, working: proton.core.help.working(dirs, launcher, app_id), snapshots: snapshots, can_replace: can_replace, prefix_problems: prefix_problems })
     if launcher.kind != .Steam { return out }
     let log: Option<proton.core.help.Log> = .None
     try {
