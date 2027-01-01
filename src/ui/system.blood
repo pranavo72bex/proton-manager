@@ -75,6 +75,18 @@ fn cache_name(s: proton.state.State, path: str) -> str {
     "${proton.i18n.t(s.lang, "app_id")} ${proton.core.paths.basename(path)}"
 }
 
+fn cache_used(s: proton.state.State, path: str) -> bool {
+    let id = std.num.parse_u64(proton.core.paths.basename(path)) ?? 0
+    for game in s.games { if game.app_id == id { return true } }
+    false
+}
+
+fn chosen_shader_size(s: proton.state.State) -> u64 {
+    let total: u64 = 0
+    for (path, size) in s.shader_caches { if s.chosen_shader_caches.contains(path) { total += size } }
+    total
+}
+
 fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     let ready = !s.tidying
     hint_row(mut v, "unused", proton.i18n.t(s.lang, "unused_label"), "", { mut v => pill(mut v, "find", if s.tidying { "…" } else { proton.i18n.t(s.lang, "find_unused") }, .Plain, ready, .FindUnused) })
@@ -107,10 +119,24 @@ fn cleanup_card(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { P
         if s.searched_caches && s.shader_caches.is_empty() {
             hint_row(mut v, "no-shader-caches", proton.i18n.t(s.lang, "no_shader_caches"), "", { mut _v => () })
         }
-        for (path, size) in s.shader_caches {
-            hint_row(mut v, path, cache_name(s, path), proton.state.size_text(size), { mut v =>
-                pill(mut v, "delete", shader_word(s, path), .Danger, ready, .RemoveShaderCache { path: path.clone() })
+        if !s.shader_caches.is_empty() {
+            let chosen = !s.chosen_shader_caches.is_empty()
+            let all_chosen = s.chosen_shader_caches.len() >= s.shader_caches.len()
+            hint_row(mut v, "shader-cache-choice", "", "", { mut v =>
+                pill(mut v, "choose-all", proton.i18n.t(s.lang, "choose_all"), .Plain, ready && !all_chosen, .ChooseAllShaderCaches)
+                pill(mut v, "delete-chosen", "${proton.i18n.t(s.lang, "delete_chosen")} (${proton.state.size_text(chosen_shader_size(s))})", .Danger, ready && chosen, .RemoveChosenShaderCaches)
             })
+            for (path, size) in s.shader_caches {
+                let note = proton.state.size_text(size)
+                if !cache_used(s, path) { note = "$note · ${proton.i18n.t(s.lang, "unused_build")}" }
+                if size >= 5000000000 { note = "$note · ${proton.i18n.t(s.lang, "large_cache")}" }
+                hint_row(mut v, path, cache_name(s, path), note, { mut v =>
+                    let pick = if s.chosen_shader_caches.contains(path) { "unchoose" } else { "choose" }
+                    pill(mut v, "choose", proton.i18n.t(s.lang, pick), .Plain, ready, .ChooseShaderCache { path: path.clone() })
+                    pill(mut v, "back-up", proton.i18n.t(s.lang, "back_up"), .Plain, ready, .BackUpShaderCache { path: path.clone() })
+                    pill(mut v, "delete", shader_word(s, path), .Danger, ready, .RemoveShaderCache { path: path.clone() })
+                })
+            }
         }
     }
 }

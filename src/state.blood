@@ -494,9 +494,11 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
             s.remeasure = []
             if why.is_empty() {
                 keep_unused(mut s)
-                // Drop shader caches that no longer exist.
+                // Drop shader caches that no longer exist, and choices that are no longer in the list.
                 s.shader_caches.retain(|one| proton.core.look.Disk.dir_exists(one.0))
-                s.chosen_shader_caches.retain(|p| proton.core.look.Disk.dir_exists(p))
+                let kept: Vec<str> = []
+                for (path, _) in s.shader_caches { kept.push(path.clone()) }
+                s.chosen_shader_caches.retain(|p| kept.contains(p))
                 say(mut s, text)
                 for path in again {
                     s.sizes.retain(|one| one.0 != path)
@@ -861,6 +863,11 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             let launcher = target(s) ?? return
             if !confirmed(mut s, path) { return }
             start_tidy(mut s, .RemoveShaderCache { launcher: launcher.clone(), path: path.clone() })
+        }
+        .BackUpShaderCache { path } => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            start_tidy(mut s, .BackUpShaderCache { launcher: launcher.clone(), path: path.clone() })
         }
         .ChooseShaderCache { path } => {
             if s.chosen_shader_caches.contains(path) {

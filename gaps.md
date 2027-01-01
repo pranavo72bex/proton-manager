@@ -110,7 +110,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 21 | Edit DLL overrides | - | done | |
 | 25 | More about anti-cheat | - | done | |
 | 5 | Shader caches | - | done | |
-| 22 | Shader caches: clean several | 5 | open | |
+| 22 | Shader caches: clean several | 5 | done | |
 | 8 | Warn about tools with the same name | - | open | |
 | 20A | Prefix problems: find them | - | open | |
 | 20B | Prefix problems: repair the link | 20A | open | |
@@ -556,27 +556,6 @@ Checked: `select_variant` returns the default build, so the two `x86_64_v3` vari
 
 **Tests:** see each part.
 
-### Task 22: Shader caches: clean several, and back up (medium, after task 5)
-
-**Read first:** what task 5 built; `delete_chosen_shader_caches`, `backup_one_shader_cache`, `pack` and `back_up` in `src/core/cleanup.blood`; `chosen_shader_caches` in `src/state.blood`
-
-An earlier round ticked this task, but there is no button, job or test, and the two functions are unsafe. Correct them:
-
-| Function | What is wrong |
-|---|---|
-| `delete_chosen_shader_caches` | deletes any path it is given, also while Steam runs, and stops at the first failure |
-| `backup_one_shader_cache` | always returns `""`, compares only the last part of the path, and says nothing if no cache matched |
-
-- [ ] `delete_chosen_shader_caches(root, paths, launcher) -> (u64, Vec<(str, str)>)`: the bytes that are free again, and each path that failed with its reason. Measure the size first, call `remove_shader_cache` in `try { } catch { }` for each path, and add the size only if it worked.
-- [ ] `backup_one_shader_cache(name, root, path, dir) -> str`: fail unless `shader_caches(root)` contains exactly `path`, then return `back_up(name, path, dir)`. If `back_up` refuses a folder without `drive_c`, call `pack` in the same way as `back_up` does.
-- [ ] Jobs `RemoveShaderCaches { launcher, paths }` and `BackUpShaderCache { launcher, path }` in the `tidy(...)` group. The text of `.Tidied` says how much space is free again, and names the caches that failed.
-- [ ] Messages `ChooseShaderCache { path }` (adds or removes it in `s.chosen_shader_caches`), `ChooseAllShaderCaches` and `RemoveChosenShaderCaches`. Add the last one to `question_of`. Every change of the choice sets `s.confirming = ""`, so that a second click never deletes another choice.
-- [ ] In the list of task 5: a button "Choose" or "Chosen" in each row, "Choose all", and "Delete chosen (SIZE)". The last one is grey when nothing is chosen.
-- [ ] Mark a cache as "unused" if no game in `s.games` has this App ID, and as "large" from 5 GB (5,000,000,000 bytes).
-- [ ] After a new search or a deletion, drop paths from the choice that are not in the list.
-
-**Tests:** only the chosen ones go; a path outside `shadercache` is refused and the others still go; a failure is named and not counted; nothing goes while Steam runs; the backup returns a path that exists; an unknown cache fails.
-
 ### Task 23: Check Gamescope options against the installed version (medium)
 
 **Read first:** `FLAGS`, `scope` and `has_flag` in `src/core/overlay.blood`; `screen_page` in `src/ui/editor.blood`; the job `Tell` in `src/jobs.blood`
@@ -961,8 +940,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **2. Shader caches**
 
-- There: browse by game; sizes; clean one; warning about stutter
-- Task 22: unused caches; clean all; backup; large caches; space saved
+- There: browse by game; sizes; clean one; warning about stutter; unused caches; clean all; backup; large caches; space saved
 
 **2. Gamescope**
 

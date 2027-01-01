@@ -762,6 +762,35 @@ test "the first click on a shader cache deletes nothing" {
     }
 }
 
+test "a change of the shader cache choice forgets the first delete click" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        let a = "/home/u/.local/share/Steam/steamapps/shadercache/570"
+        let b = "/home/u/.local/share/Steam/steamapps/shadercache/440"
+        s.shader_caches = [(a.clone(), 100), (b.clone(), 200)]
+        apply(mut s, .ChooseShaderCache { path: a.clone() })
+        apply(mut s, .RemoveChosenShaderCaches)
+        assert s.outbox.is_empty()
+        assert s.confirming == "remove chosen shader caches"
+        apply(mut s, .ChooseShaderCache { path: b.clone() })
+        assert s.confirming == ""
+        apply(mut s, .RemoveChosenShaderCaches)
+        assert s.outbox.is_empty()
+        apply(mut s, .RemoveChosenShaderCaches)
+        assert s.tidying
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .RemoveShaderCaches { paths, .. } && paths.len() == 2
+        // A new search drops choices that are not in the list.
+        s.tidying = false
+        s.chosen_shader_caches = [a.clone(), "/gone".clone()]
+        apply(mut s, .Report(.ShaderCaches { items: [(a.clone(), 100)], why: "" }))
+        assert s.chosen_shader_caches == [a]
+        // Changing the choice also drops a first click.
+        apply(mut s, .ChooseAllShaderCaches)
+        assert s.confirming == ""
+    }
+}
+
 test "a finished cleanup keeps the rows that are still on disk" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()

@@ -52,6 +52,7 @@ pub enum Msg {
     FindUnused
     FindShaderCaches
     RemoveShaderCache { path: str }
+    BackUpShaderCache { path: str }
     ChooseShaderCache { path: str }
     ChooseAllShaderCaches
     RemoveChosenShaderCaches

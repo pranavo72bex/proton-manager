@@ -264,29 +264,29 @@ pub fn remove_leftover(root: str, prefix: str) needs { std.sys.Fs } fails { prot
     reset(prefix)?
 }
 
-/// Packs a prefix and gives the path of the new file.
-pub fn back_up(name: str, prefix: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+/// The name of a new backup file.
+fn packed_name(name: str) -> str needs { std.sys.Process } fails { proton.core.archive.Failure } {
     let date = std.sys.command("date")
     date.args = ["+%Y-%m-%d-%H%M%S"]
     let time = (std.sys.Process.run(date) ?? fail failure("the time is unknown")).stdout.trim().clone()
     if time.is_empty() { fail failure("the time is unknown") }
-    pack(prefix, dir, "${file_name(name)}-$time.tar.gz")?
+    "${file_name(name)}-$time.tar.gz"
 }
 
-pub fn pack(prefix: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
-    if !is_prefix(prefix) { fail failure("not a prefix") }
-    idle(prefix)?
+/// Packs any folder and gives the path of the new file.
+fn pack_folder(folder: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    idle(folder)?
     let path = proton.core.paths.join(dir, name)
     try {
         std.sys.Fs.make_dir_all(dir)?
         // Half is a guess: Windows libraries shrink well, but the files of a game may not.
-        proton.core.download.has_space(dir, proton.core.install.size_of(prefix) / 2)?
+        proton.core.download.has_space(dir, proton.core.install.size_of(folder) / 2)?
         if std.sys.Fs.exists(path)? { fail failure("already exists: $path") }
         let file = std.sys.AtomicFile.create(path, 384)?
         try {
-            write_pack(file, prefix)?
+            write_pack(file, folder)?
             // The game can have started and changed files while they were packed.
-            idle(prefix)?
+            idle(folder)?
         } catch {
             e => {
                 std.sys.AtomicFile.abort(move file)
@@ -300,6 +300,17 @@ pub fn pack(prefix: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys
         _ => fail failure("the prefix cannot be packed")
     }
     path
+}
+
+/// Packs a prefix and gives the path of the new file.
+pub fn back_up(name: str, prefix: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let file = packed_name(name)?
+    pack(prefix, dir, file)?
+}
+
+pub fn pack(prefix: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    if !is_prefix(prefix) { fail failure("not a prefix") }
+    pack_folder(prefix, dir, name)?
 }
 
 /// The shader cache folders in a Steam library.
@@ -329,11 +340,18 @@ pub fn shader_caches(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.
     result
 }
 
-/// Back up one shader cache. Fails unless `shader_caches(root)` contains exactly `path`, then returns the backup path from `back_up`.
+/// Back up one shader cache. Fails unless `shader_caches(root)` contains exactly `path`, then returns the path of the new backup.
 pub fn backup_one_shader_cache(name: str, root: str, path: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
     let caches = shader_caches(root)?
     if !caches.contains(path) { fail failure("path is not a shader cache") }
-    back_up(name, path, dir)?
+    let packed = try { back_up(name, path, dir)? } catch {
+        proton.core.archive.Failure { why } => {
+            // A shader cache has no drive_c, so back_up refuses it. Pack the folder itself.
+            if is_prefix(path) { fail failure(why) }
+            pack_folder(path, dir, packed_name(name)?)?
+        }
+    }
+    packed
 }
 
 /// Remove a specific shader cache folder. Fails if the game is running or if the path is not a known shader cache.
