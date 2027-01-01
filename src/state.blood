@@ -178,6 +178,8 @@ pub struct State {
     pub tidying: bool = false
     /// Unused versions and leftover prefixes found by the last search.
     pub unused: Vec<proton.jobs.Unused> = []
+    /// The shader caches chosen for deletion.
+    pub chosen_shader_caches: Vec<str> = []
     /// True once a search for unused files has finished.
     pub searched: bool = false
     /// The path whose delete button was clicked once. The second click acts.
@@ -434,7 +436,11 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
         }
         .Badges { ratings, anti_cheat, unrated, why } => {
             s.ratings = ratings.clone()
-            if anti_cheat is .Some(list) { s.anti_cheat = list.clone() }
+            if anti_cheat is .Some(list) {
+                s.anti_cheat = []
+                for (id, status, _) in list { s.anti_cheat.push((id, status)) }
+                s.anti_cheat_detail = list.clone()
+            }
             if !why.is_empty() { fail_with(mut s, "badges_failed", why) }
             rate_next(mut s, unrated)
         }

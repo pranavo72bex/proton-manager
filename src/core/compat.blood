@@ -59,7 +59,10 @@ pub fn anti_cheat_detail(text: str) -> Vec<(u64, AntiCheat, Option<AntiCheatDeta
         let reference = game.get("reference")?.as_str() ?? ""
         let date_changed = game.get("dateChanged")?.as_str() ?? ""
         let anticheats = game.get("anticheats")
-        let ac_names: Vec<str> = anticheats.as_list()?.view_of().map(|a| a.as_str() ?? "").filter(|s| !s.is_empty()).collect()
+        let ac_names: Vec<str> = match anticheats {
+            .Some(v) => { let list = v.as_list()?.view_of().map(|a| a.as_str() ?? "").filter(|s| !s.is_empty()).collect(); list }
+            .None => []
+        }
         let link = if reference != "" { reference } else { "https://protondb.com/app/$app_id" }
         let date = if date_changed != "" { date_changed } else { "" }
         let anti_cheat = match status.as_str() ?? "" {

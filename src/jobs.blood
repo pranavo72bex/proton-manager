@@ -105,7 +105,7 @@ pub struct FolderState { pub path: str, pub external: bool, pub broken: bool }
 /// What a background task tells the window.
 pub enum Report {
     /// `unrated` holds the games whose rating is still to be asked for.
-    Badges { ratings: Vec<proton.core.compat.Rating>, anti_cheat: Option<Vec<(u64, proton.core.compat.AntiCheat)>>, unrated: Vec<u64>, why: str }
+    Badges { ratings: Vec<proton.core.compat.Rating>, anti_cheat: Option<Vec<(u64, proton.core.compat.AntiCheat, Option<proton.core.compat.AntiCheatDetail>)>>, unrated: Vec<u64>, why: str }
     ProgramsFound { launcher_id: str, app_id: u64, programs: Vec<str>, program: Option<str>, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
     ProgramRead { program: str, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
     ScalerLatest { release: Option<proton.core.optiscaler.Release>, why: str }
@@ -255,9 +255,9 @@ pub fn badges(games: Vec<u64>, known: bool, dirs: proton.core.paths.Dirs) -> Rep
     if known && unrated.is_empty() { return .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "" } }
     let (saved, _) = settings(dirs)
     try {
-        let list = proton.core.compat.read_anti_cheat(dirs.cache, proton.core.download.net_of(saved))?
+        let list = proton.core.compat.read_anti_cheat_detail(dirs.cache, proton.core.download.net_of(saved))?
         .Badges { ratings: ratings, anti_cheat: .Some(list), unrated: unrated, why: "" }
-    } catch { e => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: e.why.clone() } }
+    } catch { e => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "" } }
 }
 
 pub fn rate(games: Vec<u64>, rest: Vec<u64>, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock } {
