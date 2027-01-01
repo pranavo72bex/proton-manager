@@ -1,0 +1,646 @@
+/// Reads the rows of one table in a SQLite file without the SQLite library.
+/// It only reads the `games` table of Lutris's `pga.db`, and treats the file as untrusted.
+namespace proton.core.sqlite_read
+
+const MAGIC: str = "SQLite format 3\0"
+const MAX_FILE: u64 = 1073741824
+const MAX_PAYLOAD: u64 = 67108864
+const MAX_DEPTH: u64 = 64
+const NOT_FOUND: u64 = std.u64.MAX
+
+/// One installed Lutris game from `pga.db`.
+pub struct Row {
+    pub id: u64
+    pub name: str
+    pub directory: str
+    pub configpath: str
+}
+
+fn damaged<T>() -> T fails { proton.core.archive.Failure } {
+    fail proton.core.archive.Failure { why: "the SQLite file is damaged" }
+}
+
+fn unreadable(path: str) -> proton.core.archive.Failure {
+    proton.core.archive.Failure { why: "$path could not be read" }
+}
+
+/// A value of one column in a record.
+enum Val {
+    Null
+    Int(i64)
+    Text(str)
+    Other
+}
+
+/// The default of a column, from the `CREATE TABLE` text.
+enum Def {
+    Missing
+    Null
+    Int(i64)
+    Text(str)
+    Other
+}
+
+struct Column {
+    name: str
+    ipk: bool
+    def: Def
+}
+
+struct Schema {
+    root: u64
+    columns: Vec<Column>
+    id: u64
+    name: u64
+    directory: u64
+    config: u64
+    installed: u64
+    runner: u64
+    id_ipk: bool
+}
+
+struct Db {
+    data: Vec<u8>
+    page_size: u64
+    usable: u64
+    pages: u64
+}
+
+struct Payload {
+    rowid: u64
+    bytes: Vec<u8>
+}
+
+/// Installed `wine` games of Lutris, with a settings file.
+pub fn games(path: str) -> Vec<Row> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    let db = open(path)?
+    let schema = schema_of(path, db)?
+    let payloads: Vec<Payload> = []
+    let used = std.Set.new<u64>()
+    walk(db, schema.root, mut payloads, mut used)?
+    let games: Vec<Row> = []
+    for one in payloads {
+        let vals = parse_record(one.bytes.view_of())?
+        if row_is_game(schema, one.rowid, vals) is .Some(game) { games.push(game) }
+    }
+    games
+}
+
+/// Checks the neighbours and the header of the file, then reads all of it.
+fn open(path: str) -> Db needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    // A journal or log means the file alone is not the newest state; do not show old rows.
+    if std.sys.Fs.exists("$path-wal") ?? false { fail unreadable(path) }
+    if std.sys.Fs.exists("$path-journal") ?? false {
+        let log = try { std.sys.Fs.read("$path-journal")? } catch { _ => fail unreadable(path) }
+        if !log.is_empty() { fail unreadable(path) }
+    }
+    let st = try { std.sys.Fs.stat(path)? } catch { _ => fail unreadable(path) }
+    if st.kind != .File || st.len > MAX_FILE { fail unreadable(path) }
+    let data = try { std.sys.Fs.read(path)? } catch { _ => fail unreadable(path) }
+    if data.len() < 100 { return damaged<Db>()? }
+    let i: u64 = 0
+    while i < 16 {
+        if data[i] != MAGIC.byte(i) { return damaged<Db>()? }
+        i += 1
+    }
+    let view = data.view_of()
+    let raw = std.bytes.load_u16_be(view, 16).to_u64()
+    let page_size = if raw == 1 { 65536 } else { raw }
+    if page_size < 512 || page_size > 65536 || (page_size & (page_size - 1)) != 0 { return damaged<Db>()? }
+    let reserved = data[20].to_u64()
+    if reserved >= page_size || page_size - reserved < 480 { return damaged<Db>()? }
+    // Only UTF-8 text is read.
+    if std.bytes.load_u32_be(view, 56) != 1 { return damaged<Db>()? }
+    let pages = data.len() / page_size
+    if pages == 0 { return damaged<Db>()? }
+    Db { data: data, page_size: page_size, usable: page_size - reserved, pages: pages }
+}
+
+/// Reads a varint at `pos` and moves `pos` past it. `end` is the end of the input.
+fn varint(data: [u8], mut pos: u64, end: u64) -> u64 fails { proton.core.archive.Failure } {
+    let value: u64 = 0
+    let i: u64 = 0
+    while i < 8 {
+        if pos >= end { return damaged<u64>()? }
+        let b = data[pos]
+        pos += 1
+        value = (value << 7) | (b & 0x7f).to_u64()
+        if (b & 0x80) == 0 { return value }
+        i += 1
+    }
+    if pos >= end { return damaged<u64>()? }
+    let last = data[pos]
+    pos += 1
+    (value << 8) | last.to_u64()
+}
+
+/// Walks the pages of the table under `root`. It refuses pages already read and pages too deep.
+fn walk(db: Db, root: u64, mut out: Vec<Payload>, mut used: std.Set<u64>) fails { proton.core.archive.Failure } {
+    let view = db.data.view_of()
+    // Page number and depth from the root.
+    let stack: Vec<(u64, u64)> = [(root, 0u64)]
+    while !stack.is_empty() {
+        let node = stack.pop() ?? damaged<(u64, u64)>()?
+        let page = node.0
+        let depth = node.1
+        if depth > MAX_DEPTH { return damaged<()>()? }
+        if page == 0 || page > db.pages { return damaged<()>()? }
+        if !used.insert(page) { return damaged<()>()? }
+        let at = (page - 1) * db.page_size
+        let h = if page == 1 { at + 100 } else { at }
+        let end = at + db.page_size
+        if h + 8 > end { return damaged<()>()? }
+        let kind = db.data[h]
+        let count = std.bytes.load_u16_be(view, h + 3).to_u64()
+        let pointer = if kind == 5 { h + 12 } else { h + 8 }
+        if kind != 5 && kind != 13 { return damaged<()>()? }
+        if pointer + count * 2 > end { return damaged<()>()? }
+        if kind == 13 {
+            let i: u64 = 0
+            while i < count {
+                let off = std.bytes.load_u16_be(view, pointer + i * 2).to_u64()
+                if off >= db.page_size { return damaged<()>()? }
+                let one = leaf_cell(db, at + off, end, mut used)?
+                out.push(one)
+                i += 1
+            }
+        } else {
+            let right = std.bytes.load_u32_be(view, h + 8).to_u64()
+            if right == 0 || right > db.pages { return damaged<()>()? }
+            stack.push((right, depth + 1))
+            let i: u64 = 0
+            while i < count {
+                let off = std.bytes.load_u16_be(view, pointer + i * 2).to_u64()
+                if off + 4 > db.page_size { return damaged<()>()? }
+                let child = std.bytes.load_u32_be(view, at + off).to_u64()
+                if child == 0 || child > db.pages { return damaged<()>()? }
+                // The key after the child page number must still be a valid varint.
+                let key_at = at + off + 4
+                let key_pos = key_at
+                let _key = varint(view, mut key_pos, at + db.page_size)?
+                stack.push((child, depth + 1))
+                i += 1
+            }
+        }
+    }
+}
+
+/// Reads one table leaf cell and its overflow pages.
+fn leaf_cell(db: Db, cell: u64, end: u64, mut used: std.Set<u64>) -> Payload fails { proton.core.archive.Failure } {
+    let view = db.data.view_of()
+    let pos = cell
+    let len = varint(view, mut pos, end)?
+    let rowid = varint(view, mut pos, end)?
+    if len > MAX_PAYLOAD || len > db.data.len() { return damaged<Payload>()? }
+    let u = db.usable
+    let x = u - 35
+    let m = ((u - 12) * 32 / 255) - 23
+    let local: u64 = if len <= x {
+        len
+    } else {
+        let k = m + ((len - m) % (u - 4))
+        if k <= x { k } else { m }
+    }
+    if pos > end || local > end - pos { return damaged<Payload>()? }
+    let buf = std.bytes.Bytes.with_capacity(len)
+    buf.push_bytes(view[pos..pos + local])
+    if len > x {
+        if pos + local + 4 > end { return damaged<Payload>()? }
+        let next = std.bytes.load_u32_be(view, pos + local).to_u64()
+        if next == 0 || next > db.pages { return damaged<Payload>()? }
+        while buf.len() < len {
+            if next == 0 || next > db.pages { return damaged<Payload>()? }
+            if !used.insert(next) { return damaged<Payload>()? }
+            let start = (next - 1) * db.page_size
+            if start + u > db.data.len() || u < 4 { return damaged<Payload>()? }
+            let want = len - buf.len()
+            let take = if want < u - 4 { want } else { u - 4 }
+            buf.push_bytes(view[start + 4..start + 4 + take])
+            next = std.bytes.load_u32_be(view, start).to_u64()
+        }
+    }
+    Payload { rowid: rowid, bytes: buf.into_vec() }
+}
+
+/// The size in bytes of a value with serial type `st`, and its kind: 0 null, 1 int, 2 real, 3 text, 4 blob.
+fn serial(st: u64) -> (u64, u64) fails { proton.core.archive.Failure } {
+    if st == 0 { return (0, 0) }
+    if st >= 1 && st <= 4 { return (st, 1) }
+    if st == 5 { return (6, 1) }
+    if st == 6 { return (8, 1) }
+    if st == 7 { return (8, 2) }
+    if st == 8 || st == 9 { return (0, 1) }
+    if st == 10 || st == 11 { return damaged<(u64, u64)>()? }
+    if st > 274877906944 { return damaged<(u64, u64)>()? }
+    if st % 2 == 0 { return ((st - 12) / 2, 4) }
+    ((st - 13) / 2, 3)
+}
+
+fn signed_of(p: [u8], at: u64, size: u64) -> i64 {
+    let raw: u64 = 0
+    let i: u64 = 0
+    while i < size {
+        raw = (raw << 8) | p[at + i].to_u64()
+        i += 1
+    }
+    if size < 8 {
+        let sign = 1u64 << (size * 8 - 1)
+        if (raw & sign) != 0 {
+            raw = raw | (std.u64.MAX << (size * 8))
+        }
+    }
+    std.u64.cast_signed(raw)
+}
+
+/// Reads all values of one record.
+fn parse_record(payload: [u8]) -> Vec<Val> fails { proton.core.archive.Failure } {
+    let end = payload.len()
+    let pos = 0u64
+    let header = varint(payload, mut pos, end)?
+    if header < pos || header > end { return damaged<Vec<Val>>()? }
+    let serials: Vec<u64> = []
+    while pos < header {
+        let st = varint(payload, mut pos, end)?
+        if pos > header { return damaged<Vec<Val>>()? }
+        serials.push(st)
+    }
+    if pos != header { return damaged<Vec<Val>>()? }
+    let vals: Vec<Val> = []
+    let at = header
+    for st in serials {
+        let (size, kind) = serial(st)?
+        if size > end - at { return damaged<Vec<Val>>()? }
+        if kind == 0 {
+            vals.push(.Null)
+        } else if kind == 1 {
+            let n = if st == 8 { 0i64 } else if st == 9 { 1i64 } else { signed_of(payload, at, size) }
+            vals.push(.Int(n))
+        } else if kind == 3 {
+            vals.push(.Text(std.text.from_utf8_lossy(payload[at..at + size])))
+        } else {
+            vals.push(.Other)
+        }
+        at += size
+    }
+    vals
+}
+
+/// The byte offset just after the closing quote of an identifier or string, or 0.
+fn quoted_end(s: str, open: u64) -> u64 {
+    let quote = s.byte(open)
+    let close: u8 = if quote == '[' { ']' } else { quote }
+    let len = s.len()
+    let i = open + 1
+    while i < len {
+        if s.byte(i) == close {
+            if close != ']' && i + 1 < len && s.byte(i + 1) == close { i += 2; continue }
+            return i + 1
+        }
+        i += 1
+    }
+    0
+}
+
+/// The text inside a quoted identifier or string, with doubled quotes made one.
+fn unquote(s: str, open: u64, end: u64) -> str {
+    let quote = s.byte(open)
+    let close: u8 = if quote == '[' { ']' } else { quote }
+    let stop = end - 1
+    let out = std.bytes.Bytes.new()
+    let i = open + 1
+    while i < stop {
+        let b = s.byte(i)
+        if b == close && close != ']' && i + 1 < stop && s.byte(i + 1) == close { i += 1 }
+        out.push_byte(b)
+        i += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Splits the text in brackets of `CREATE TABLE` into the column definitions.
+fn split_columns(body: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let len = body.len()
+    let start = 0u64
+    let i = 0u64
+    let depth = 0u64
+    while i < len {
+        let b = body.byte(i)
+        if b == '\'' || b == '"' || b == '`' || b == '[' {
+            let close: u8 = if b == '[' { ']' } else { b }
+            let j = i + 1
+            while j < len {
+                if body.byte(j) == close {
+                    if close != ']' && j + 1 < len && body.byte(j + 1) == close { j += 2; continue }
+                    j += 1
+                    break
+                }
+                j += 1
+            }
+            i = j
+            continue
+        }
+        if b == '(' { depth += 1 }
+        else if b == ')' { if depth > 0 { depth -= 1 } }
+        else if b == ',' && depth == 0 {
+            parts.push(body[start..i].trim().clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < len { parts.push(body[start..len].trim().clone()) }
+    parts
+}
+
+/// Words of a column definition in lower case, made of letters, digits and `_`.
+fn words_of(s: str) -> Vec<str> {
+    let lower = std.text.ascii_lower_str(s)
+    let out: Vec<str> = []
+    let len = lower.len()
+    let i = 0u64
+    while i < len {
+        let b = lower.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' {
+            let start = i
+            while i < len {
+                let c = lower.byte(i)
+                if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') { break }
+                i += 1
+            }
+            out.push(lower[start..i].clone())
+            continue
+        }
+        i += 1
+    }
+    out
+}
+
+/// Byte offset of the first word `wanted` in `s`, or 0.
+fn word_at(s: str, wanted: str) -> u64 {
+    let lower = std.text.ascii_lower_str(s)
+    let len = lower.len()
+    let i = 0u64
+    while i < len {
+        let b = lower.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' {
+            let start = i
+            while i < len {
+                let c = lower.byte(i)
+                if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') { break }
+                i += 1
+            }
+            if lower[start..i] == wanted { return start }
+            continue
+        }
+        i += 1
+    }
+    0
+}
+
+fn skip_spaces(s: str, at: u64) -> u64 {
+    let p = at
+    while p < s.len() && (s.byte(p) == ' ' || s.byte(p) == '\t' || s.byte(p) == '\n' || s.byte(p) == '\r') { p += 1 }
+    p
+}
+
+/// Reads the default value after the keyword `default` in a column definition.
+fn parse_default(rest: str) -> Def {
+    let at = word_at(rest, "default")
+    if at == 0 { return .Missing }
+    let pos = skip_spaces(rest, at + 7)
+    if pos >= rest.len() { return .Other }
+    let b = rest.byte(pos)
+    if b == '(' { return .Other }
+    if b == '\'' || b == '"' {
+        let end = quoted_end(rest, pos)
+        if end == 0 || end > rest.len() { return .Other }
+        return .Text(unquote(rest, pos, end))
+    }
+    if b == 'x' || b == 'X' {
+        if pos + 1 < rest.len() && quoted_end(rest, pos + 1) > 0 { return .Other }
+    }
+    if b == '-' || b == '+' || (b >= '0' && b <= '9') {
+        let start = pos
+        let end = pos
+        if b == '-' || b == '+' { end += 1 }
+        let digits = end
+        while end < rest.len() && rest.byte(end) >= '0' && rest.byte(end) <= '9' { end += 1 }
+        if end == digits { return .Other }
+        if end < rest.len() && (rest.byte(end) == '.' || rest.byte(end) == 'e' || rest.byte(end) == 'E') { return .Other }
+        let parsed = try { std.num.parse_i64(rest[start..end])? } catch { _ => return .Other }
+        return .Int(parsed)
+    }
+    if word_at(rest, "null") == pos { return .Null }
+    if word_at(rest, "true") == pos { return .Int(1) }
+    if word_at(rest, "false") == pos { return .Int(0) }
+    .Other
+}
+
+/// One column definition of a `CREATE TABLE` text.
+fn parse_column(item: str) -> Column fails { proton.core.archive.Failure } {
+    if item.is_empty() { return damaged<Column>()? }
+    let first = item.byte(0)
+    let name: str = ""
+    let rest_at: u64 = 0
+    if first == '"' || first == '\'' || first == '`' || first == '[' {
+        let end = quoted_end(item, 0)
+        if end == 0 { return damaged<Column>()? }
+        name = unquote(item, 0, end)
+        rest_at = end
+    } else {
+        let len = item.len()
+        let i = 0u64
+        while i < len {
+            let b = item.byte(i)
+            if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '(' || b == ')' || b == ',' { break }
+            i += 1
+        }
+        if i == 0 { return damaged<Column>()? }
+        name = item[0..i].clone()
+        rest_at = i
+    }
+    let rest = item[rest_at..].trim()
+    let words = words_of(rest)
+    let ipk = false
+    if words.len() > 0 && words[0] == "integer" {
+        let wi = 1u64
+        while wi + 1 < words.len() {
+            if words[wi] == "primary" && words[wi + 1] == "key" { ipk = true }
+            wi += 1
+        }
+    }
+    Column { name: std.text.ascii_lower_str(name), ipk: ipk, def: parse_default(rest) }
+}
+
+/// Whether an item is a table constraint, not a column.
+fn is_constraint(item: str) -> bool {
+    if item.is_empty() { return false }
+    let first = item.byte(0)
+    if first == '"' || first == '\'' || first == '`' || first == '[' { return false }
+    let words = words_of(item)
+    if words.len() == 0 { return false }
+    let w = words[0].clone()
+    w == "constraint" || w == "primary" || w == "unique" || w == "check" || w == "foreign"
+}
+
+/// The columns of a `CREATE TABLE` text. `None` when the text cannot be read.
+fn parse_table(sql: str) -> Option<Vec<Column>> {
+    let len = sql.len()
+    let open = len
+    let i = 0u64
+    while i < len {
+        let b = sql.byte(i)
+        if b == '\'' || b == '"' || b == '`' || b == '[' {
+            let end = quoted_end(sql, i)
+            if end == 0 { return .None }
+            i = end
+            continue
+        }
+        if b == '(' { open = i; break }
+        i += 1
+    }
+    if open == len { return .None }
+    // The column list ends at the matching `)`.
+    let close = 0u64
+    let depth = 1u64
+    let j = open + 1
+    while j < len {
+        let b = sql.byte(j)
+        if b == '\'' || b == '"' || b == '`' || b == '[' {
+            let end = quoted_end(sql, j)
+            if end == 0 { return .None }
+            j = end
+            continue
+        }
+        if b == '(' { depth += 1 }
+        else if b == ')' {
+            depth -= 1
+            if depth == 0 { close = j; break }
+        }
+        j += 1
+    }
+    if close == 0 || close <= open { return .None }
+    let tail = std.text.ascii_lower_str(sql[close + 1..].clone())
+    if tail.contains("without") && tail.contains("rowid") { return .None }
+    let columns: Vec<Column> = []
+    for item in split_columns(sql[open + 1..close]) {
+        if item.is_empty() || is_constraint(item) { continue }
+        let column = try { parse_column(item)? } catch { _ => return .None }
+        columns.push(column)
+    }
+    .Some(columns)
+}
+
+fn make_schema(root: u64, move columns: Vec<Column>) -> Schema {
+    let schema = Schema {
+        root: root
+        columns: columns
+        id: NOT_FOUND
+        name: NOT_FOUND
+        directory: NOT_FOUND
+        config: NOT_FOUND
+        installed: NOT_FOUND
+        runner: NOT_FOUND
+        id_ipk: false
+    }
+    let i = 0u64
+    while i < schema.columns.len() {
+        let name = schema.columns[i].name.clone()
+        if name == "id" { schema.id = i }
+        else if name == "name" { schema.name = i }
+        else if name == "directory" { schema.directory = i }
+        else if name == "configpath" { schema.config = i }
+        else if name == "installed" { schema.installed = i }
+        else if name == "runner" { schema.runner = i }
+        i += 1
+    }
+    if schema.id != NOT_FOUND { schema.id_ipk = schema.columns[schema.id].ipk }
+    schema
+}
+
+/// Reads `sqlite_schema` on page 1 and finds the `games` table.
+fn schema_of(path: str, db: Db) -> Schema fails { proton.core.archive.Failure } {
+    let rows: Vec<Payload> = []
+    let used = std.Set.new<u64>()
+    walk(db, 1, mut rows, mut used)?
+    let root = 0u64
+    let found = false
+    let columns: Vec<Column> = []
+    for one in rows {
+        let vals = parse_record(one.bytes.view_of())?
+        let kind = match vals.get_cloned(0) { .Some(.Text(s)) => s, _ => continue }
+        if kind != "table" { continue }
+        let name = match vals.get_cloned(1) { .Some(.Text(s)) => s, _ => continue }
+        if name != "games" { continue }
+        let page = match vals.get_cloned(3) { .Some(.Int(n)) => n, _ => 0 }
+        if page <= 0 { continue }
+        let sql = match vals.get_cloned(4) { .Some(.Text(s)) => s, _ => "" }
+        if sql.is_empty() { continue }
+        let parsed = parse_table(sql) ?? return damaged<Schema>()?
+        root = page.to_u64()
+        columns = parsed
+        found = true
+        break
+    }
+    if !found || root == 0 || root > db.pages { return damaged<Schema>()? }
+    let schema = make_schema(root, move columns)
+    // SQLite refuses a query that names a missing column; an empty list would hide the problem.
+    for at in [schema.id, schema.name, schema.directory, schema.config, schema.installed, schema.runner] {
+        if at == NOT_FOUND { return damaged<Schema>()? }
+    }
+    schema
+}
+
+/// The value of column `idx`: from the row, or its default when the row has fewer values than columns.
+fn value_of(vals: Vec<Val>, schema: Schema, idx: u64) -> Val {
+    if idx == NOT_FOUND { return .Null }
+    if idx < vals.len() { return vals.get_cloned(idx) ?? .Null }
+    if idx >= schema.columns.len() { return .Null }
+    let def = schema.columns[idx].def.clone()
+    match def {
+        .Int(n) => .Int(n)
+        .Text(s) => .Text(s)
+        .Null => .Null
+        _ => .Other
+    }
+}
+
+/// Turns one record into a game when it matches the query of Lutris.
+fn row_is_game(schema: Schema, rowid: u64, vals: Vec<Val>) -> Option<Row> {
+    let id: u64 = 0
+    let ipk_null = false
+    match value_of(vals, schema, schema.id) {
+        .Int(n) => { if n >= 0 { id = n.to_u64() } }
+        .Null => { ipk_null = true }
+        _ => {}
+    }
+    // An INTEGER PRIMARY KEY is stored as NULL; its value is the row ID.
+    if schema.id != NOT_FOUND && schema.id_ipk && ipk_null { id = rowid }
+    let name = match value_of(vals, schema, schema.name) {
+        .Text(s) => s
+        _ => ""
+    }
+    let directory = match value_of(vals, schema, schema.directory) {
+        .Text(s) => s
+        _ => ""
+    }
+    let present = false
+    let configpath = ""
+    match value_of(vals, schema, schema.config) {
+        .Null => { present = false }
+        .Text(s) => { present = true; configpath = s }
+        _ => { present = true }
+    }
+    let installed: Option<i64> = match value_of(vals, schema, schema.installed) {
+        .Int(n) => .Some(n)
+        _ => .None
+    }
+    let runner: Option<str> = match value_of(vals, schema, schema.runner) {
+        .Text(s) => .Some(s)
+        _ => .None
+    }
+    let ok_installed = match installed { .Some(n) => n == 1, .None => false }
+    let ok_runner = match runner { .Some(s) => s == "wine", .None => false }
+    if !(ok_installed && ok_runner && present) { return .None }
+    .Some(Row { id: id, name: name, directory: directory, configpath: configpath })
+}

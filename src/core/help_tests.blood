@@ -4,13 +4,24 @@ fn portal() -> proton.core.models.Game {
     proton.core.models.Game { app_id: 620, name: "Portal 2", launcher_id: "steam", runner: .None, folder: "", prefix: "", launch_options: .None }
 }
 
+test "a report shows the facts of the computer and no private details" {
+    provide { std.sys.MemFs } {
+        let private = private_of("/home/ann", "ann", "ann-tower")
+        let facts: Vec<str> = ["Kernel: Linux 7.1", "Processor: Ryzen ann", "Memory: 16.0 GB", "Graphics: Card, radv", "Desktop: KDE", "Display server: wayland"]
+        let text = report_of("/home/ann", [], [], facts, [], private)
+        assert text.starts_with("Proton Manager")
+        assert text.contains("\nKernel: Linux 7.1\nProcessor: Ryzen <user>\nMemory: 16.0 GB\nGraphics: Card, radv\nDesktop: KDE\nDisplay server: wayland\n")
+        assert !text.contains("ann")
+    }
+}
+
 test "a report names problems and no private details" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/home/fox/faugus")?
         std.sys.Fs.write("/home/fox/faugus/games.json", std.bytes.of_str("{"))?
         let faugus = proton.core.models.Launcher { id: "faugus", name: "Faugus", kind: .Faugus, root: "/home/fox/faugus", packaging: .Native }
         let check = proton.core.system.Check { name: "check_vulkan", problem: "", ok: false, found: "none", fix: .None }
-        let text = report_of("/home/fox", [faugus], [check], ["2026-01-01 foxuser on foxhost failed"], private_of("/home/fox", "foxuser", "foxhost"))
+        let text = report_of("/home/fox", [faugus], [check], [], ["2026-01-01 foxuser on foxhost failed"], private_of("/home/fox", "foxuser", "foxhost"))
         for part in ["Faugus [faugus] ~/faugus", "!  check_vulkan none", "2026-01-01 <user> on <host> failed", "  ! "] { assert text.contains(part) }
         assert !text.contains("/home/fox")
     }
@@ -96,7 +107,7 @@ test "a report never holds a random user, home folder or token" (seed: u64) {
         let private = private_of("/home/$user", user, host)
         let line = "error for $user@$host in /home/$user/x: github_token=$token \"github_token\": \"$token\", Authorization: Bearer $token"
         provide { std.sys.MemFs } {
-            let text = report_of("/home/$user", [], [], [line], private)
+            let text = report_of("/home/$user", [], [], [], [line], private)
             assert !text.contains(token) && !text.contains("/home/$user") && !text.contains(user) && !text.contains(host)
         }
     }
@@ -112,7 +123,7 @@ test "an old token in the settings is in no message and no report" {
             // The text goes to the window and to the log as it is.
             let (_, problem) = proton.core.settings.load(path)
             assert !problem.contains("ghp_old1")
-            assert !report_of("/home/fox", [], [], [problem, "read $text"], private).contains("ghp_old1")
+            assert !report_of("/home/fox", [], [], [], [problem, "read $text"], private).contains("ghp_old1")
         }
     }
 }

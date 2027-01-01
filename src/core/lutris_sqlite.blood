@@ -85,8 +85,8 @@ pub fn launch_option_edits(value: Option<str>) -> Vec<Edit> {
 /// Writes settings of one game.
 pub fn set(mut files: proton.core.store.Files, root: str, app_id: u64, edits: Vec<Edit>) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let config = ""
-    for row in rows(root, "SELECT configpath FROM games WHERE id = ${app_id}")?.view_of() {
-        config = owned_text(row.vals.get_cloned(0))
+    for row in game_rows(root)?.view_of() {
+        if row.id == app_id { config = row.configpath.clone() }
     }
     if !proton.core.paths.is_component(config) {
         fail proton.core.archive.Failure { why: "not a settings file: $config" }
@@ -194,45 +194,22 @@ priv fn game_from_yaml(app_id: u64, name: str, directory: str, settings: std.jso
     }
 }
 
-priv fn owned_text(v: Option<bsqlite.OwnedVal>) -> str {
-    match v {
-        .Some(x) => x.as_str() ?? "",
-        .None => ""
-    }
-}
-
-priv fn owned_id(v: Option<bsqlite.OwnedVal>) -> u64 {
-    match v {
-        .Some(x) => match x.as_i64() {
-            .Some(i) => if i < 0 { 0 } else { i.to_u64() }
-            .None => 0
-        }
-        .None => 0
-    }
-}
-
-fn rows(root: str, sql: str) -> Vec<bsqlite.OutRow> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+fn game_rows(root: str) -> Vec<proton.core.sqlite_read.Row> needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     let path = proton.core.paths.join(root, "pga.db")
-    let failure = proton.core.archive.Failure { why: "$path could not be read" }
-    let db = try { bsqlite.Database.open(path)? } catch { _ => fail failure }
-    let found = try { db.query(sql)? } catch { _ => { db.close(); fail failure } }
-    let out = found.rows.clone()
-    db.close()
-    out
+    try { proton.core.sqlite_read.games(path)? } catch { _ => fail proton.core.archive.Failure { why: "$path could not be read" } }
 }
 
 /// Read installed games from Lutris pga.db database and their YAML configurations.
 pub fn read_games(root: str, launcher_id: str, mut problems: Vec<str>) -> Vec<proton.core.models.Game> needs { std.sys.Fs } {
     if !(std.sys.Fs.exists(proton.core.paths.join(root, "pga.db")) ?? false) { return [] }
-    let sql = "SELECT id, name, directory, configpath FROM games WHERE installed = 1 AND runner = 'wine' AND configpath IS NOT NULL"
-    let rows = try { rows(root, sql)? } catch { proton.core.archive.Failure { why } => { problems.push(why); return [] } }
+    let rows = try { game_rows(root)? } catch { proton.core.archive.Failure { why } => { problems.push(why); return [] } }
     let games_dir = proton.core.paths.join(proton.core.paths.lutris_config_dir(root), "games")
     let games: Vec<proton.core.models.Game> = []
     for row in rows.view_of() {
-        let id = owned_id(row.vals.get_cloned(0))
-        let name = owned_text(row.vals.get_cloned(1))
-        let directory = owned_text(row.vals.get_cloned(2))
-        let config = owned_text(row.vals.get_cloned(3))
+        let id = row.id
+        let name = row.name.clone()
+        let directory = row.directory.clone()
+        let config = row.configpath.clone()
         if !proton.core.paths.is_component(config) { continue }
         let config_path = proton.core.paths.join(games_dir, "${config}.yml")
         // One broken settings file must not hide the other games.

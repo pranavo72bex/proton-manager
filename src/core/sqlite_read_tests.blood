@@ -1,0 +1,237 @@
+namespace proton.core.sqlite_read
+
+/// Rows of the query, sorted by id, in the form the tests compare.
+fn sorted_rows(mut rows: Vec<(i64, str, str, str)>) -> Vec<(i64, str, str, str)> {
+    rows.sort_by { a, b =>
+        if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal }
+    }
+    rows.clone()
+}
+
+fn tuples_of(rows: Vec<Row>) -> Vec<(i64, str, str, str)> {
+    let out: Vec<(i64, str, str, str)> = []
+    for row in rows {
+        out.push((row.id.to_i64(), row.name.clone(), row.directory.clone(), row.configpath.clone()))
+    }
+    sorted_rows(mut out)
+}
+
+fn from_sqlite(path: str) -> Vec<(i64, str, str, str)> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open(path)?
+    defer db.close()
+    let sql = "SELECT id, name, directory, configpath FROM games WHERE installed = 1 AND runner = 'wine' AND configpath IS NOT NULL"
+    let found = db.query(sql)?
+    let out: Vec<(i64, str, str, str)> = []
+    for row in found.rows.view_of() {
+        let id: bsqlite.OwnedVal = row.vals.get_cloned(0) ?? .Null
+        let name: bsqlite.OwnedVal = row.vals.get_cloned(1) ?? .Null
+        let directory: bsqlite.OwnedVal = row.vals.get_cloned(2) ?? .Null
+        let config: bsqlite.OwnedVal = row.vals.get_cloned(3) ?? .Null
+        out.push((id.as_i64() ?? 0, name.as_str() ?? "", directory.as_str() ?? "", config.as_str() ?? ""))
+    }
+    sorted_rows(mut out)
+}
+
+fn compare(path: str) needs { std.sys.Fs } fails { bsqlite.Error, proton.core.archive.Failure } {
+    let mine = games(path)?
+    let expected = from_sqlite(path)?
+    assert tuples_of(mine) == expected
+}
+
+fn created(path: str, page_size: u64, sql: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    defer db.close()
+    let _ = db.exec("PRAGMA page_size = ${page_size}")?
+    let _ = db.exec(sql)?
+}
+
+const TABLE: str = "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, runner TEXT, directory TEXT, installed INTEGER, configpath TEXT)"
+
+test "reads a library without games" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 4096, TABLE)?
+        compare(path)?
+        assert games(path)?.is_empty()
+    }
+}
+
+test "reads one game like SQLite does, for each page size" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for page_size in [512u64, 4096, 65536] {
+            let path = "${dir.path()}/pga-${page_size}.db"
+            created(path, page_size, TABLE)?
+            let path2 = path.clone()
+            let db = bsqlite.Database.open_rw(path2)?
+            defer db.close()
+            let _ = db.exec("INSERT INTO games VALUES (1, 'One', 'one', 'wine', '/games/one', 1, 'one-1')")?
+                compare(path)?
+        }
+    }
+}
+
+test "reads 2000 games across child pages" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 512, TABLE)?
+        let db = bsqlite.Database.open_rw(path)?
+        defer db.close()
+        let _ = db.exec("BEGIN")?
+        let i = 0u64
+        while i < 2000 {
+            let _ = db.exec("INSERT INTO games VALUES (${i + 1}, 'Game number ${i}', 'g-${i}', 'wine', '/games/${i}', 1, 'cfg-${i}')")?
+            i += 1
+        }
+        let _ = db.exec("COMMIT")?
+        let mine = games(path)?
+        assert mine.len() == 2000
+        compare(path)?
+    }
+}
+
+test "reads long names by overflow pages and names outside ASCII" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 512, TABLE)?
+        let long = std.text.repeat("a", 10000)
+        let db = bsqlite.Database.open_rw(path)?
+        defer db.close()
+        let _ = db.exec("INSERT INTO games VALUES (1, '${long}', 'long', 'wine', '/games/long', 1, 'long-1')")?
+        let _ = db.exec("INSERT INTO games VALUES (2, 'Café é', 'e', 'wine', '/games/é', 1, 'e-1')")?
+        let _ = db.exec("INSERT INTO games VALUES (3, '日本語のゲーム', 'jp', 'wine', '/games/日本', 1, 'jp-1')")?
+        let mine = games(path)?
+        assert mine.len() == 3
+        compare(path)?
+    }
+}
+
+test "a column added after the rows gives them its default" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 4096, "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, runner TEXT, installed INTEGER, configpath TEXT)")?
+        let db = bsqlite.Database.open_rw(path)?
+        defer db.close()
+        let _ = db.exec("INSERT INTO games VALUES (1, 'Old', 'old', 'wine', 1, 'old-1'), (2, 'Old two', 'old2', 'wine', 1, 'old-2')")?
+        let _ = db.exec("ALTER TABLE games ADD COLUMN directory TEXT DEFAULT '/old'")?
+        let _ = db.exec("INSERT INTO games (id, name, slug, runner, installed, configpath, directory) VALUES (3, 'New', 'new', 'wine', 1, 'new-1', '/new')")?
+        compare(path)?
+        let mine = games(path)?
+        assert mine.len() == 3
+    }
+}
+
+test "games are filtered like the query" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 4096, TABLE)?
+        let db = bsqlite.Database.open_rw(path)?
+        defer db.close()
+        let _ = db.exec("INSERT INTO games VALUES (1, 'Good', 'good', 'wine', '/g', 1, 'good')")?
+        let _ = db.exec("INSERT INTO games VALUES (2, 'Not installed', 'ni', 'wine', '/g', 0, 'ni')")?
+        let _ = db.exec("INSERT INTO games VALUES (3, 'Linux', 'linux', 'linux', '/g', 1, 'linux')")?
+        let _ = db.exec("INSERT INTO games VALUES (4, 'No config', 'nc', 'wine', '/g', 1, NULL)")?
+        let _ = db.exec("INSERT INTO games VALUES (5, 'Also good', 'ag', 'wine', '/g', 1, 'also')")?
+        let mine = games(path)?
+        assert tuples_of(mine) == [(1i64, "Good", "/g", "good"), (5i64, "Also good", "/g", "also")]
+        compare(path)?
+    }
+}
+
+test "a real file cut at random places gives no trap" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let bytes = std.bytes.Bytes.new()
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 4096, TABLE)?
+        let db = bsqlite.Database.open_rw(path)?
+        defer db.close()
+        let _ = db.exec("BEGIN")?
+        let i = 0u64
+        while i < 40 {
+            let _ = db.exec("INSERT INTO games VALUES (${i + 1}, 'Cut game ${i}', 'c-${i}', 'wine', '/games/${i}', 1, 'cut-${i}')")?
+            i += 1
+        }
+        let _ = db.exec("COMMIT")?
+        let all = std.sys.Fs.read(path)?
+        bytes.push_bytes(all.view_of())
+    }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/l")?
+        std.sys.Fs.write("/l/pga.db", bytes.view_of().to_vec())?
+        let full = tuples_of(games("/l/pga.db")?)
+        assert full.len() == 40
+        let consistent = true
+        let refused = 0u64
+        let round = 0u64
+        while round < 30 {
+            let cut = random.pick(bytes.len() + 1)
+            std.sys.Fs.write("/l/pga.db", bytes.view_of()[0..cut].to_vec())?
+            let outcome: Option<Vec<(i64, str, str, str)>> = try {
+                .Some(tuples_of(games("/l/pga.db")?))
+            } catch { _ => {
+                refused += 1
+                .None
+            } }
+            if outcome is .Some(rows) {
+                if rows != full { consistent = false }
+            }
+            round += 1
+        }
+        assert consistent
+        assert refused > 0
+    }
+}
+
+test "a log of changes beside the file is refused" {
+    let bytes = std.bytes.Bytes.new()
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 4096, TABLE)?
+        let db = bsqlite.Database.open_rw(path)?
+        defer db.close()
+        let _ = db.exec("INSERT INTO games VALUES (1, 'One', 'one', 'wine', '/g', 1, 'one')")?
+        bytes.push_bytes(std.sys.Fs.read(path)?.view_of())
+    }
+    provide { std.sys.MemFs } {
+        for folder in ["/wal", "/journal", "/empty"] {
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write("${folder}/pga.db", bytes.view_of().to_vec())?
+        }
+        std.sys.Fs.write("/wal/pga.db-wal", std.bytes.of_str("log"))?
+        std.sys.Fs.write("/journal/pga.db-journal", std.bytes.of_str("log"))?
+        std.sys.Fs.write("/empty/pga.db-journal", [])?
+        let wal: Option<Vec<Row>> = try { .Some(games("/wal/pga.db")?) } catch { _ => .None }
+        let journal: Option<Vec<Row>> = try { .Some(games("/journal/pga.db")?) } catch { _ => .None }
+        assert wal is .None
+        assert journal is .None
+        let empty = games("/empty/pga.db")?
+        assert empty.len() == 1
+    }
+}
+
+test "a table without a needed column is refused" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/pga.db"
+        created(path, 4096, "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, runner TEXT, installed INTEGER, configpath TEXT)")?
+        let found: Option<Vec<Row>> = try { .Some(games(path)?) } catch { _ => .None }
+        assert found is .None
+    }
+}

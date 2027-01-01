@@ -52,7 +52,7 @@ installed, lets you search for a version, and downloads it into the right folder
   with one step. A download is checked against its SHA-256 checksum when the
   source publishes one, and continues where it stopped after a lost connection
   or a restart of the app.
-- **Small and fast.** One native program and its graphics library, about 16 MB.
+- **Small and fast.** One native program and its graphics library, about 13 MB.
   It needs no browser and no runtime.
 - **Private.** It reads release lists and downloads the archives you pick, from
   the projects' own pages or through Steam. Only the
@@ -158,7 +158,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Niche and legacy tools** | Hidden in Settings until you turn on **Show niche tools** or **Show legacy tools**, as in ProtonPlus. |
 | **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
 | **Steam Games** | Changes the Proton version of one game or several, and edits launch options, with one-click MangoHud, GameMode, Gamescope and more. Also opens a game in Steam, and its folder, prefix or ProtonDB page. |
-| **System check** | Finds what often breaks games: missing or 32-bit Vulkan drivers, a software renderer, NTSync, `vm.max_map_count`, controller permissions and libraries on NTFS. It shows the command for your distribution and never runs it. |
+| **System check** | Finds what often breaks games: missing or 32-bit Vulkan drivers, a software renderer, NTSync, `vm.max_map_count`, controller permissions and libraries on NTFS. It shows the command for your distribution and never runs it. The bug report also lists the kernel, processor, memory, graphics, desktop and display server. |
 | **Recommended setup** | One button picks an installed GE-Proton or Proton-CachyOS and only the options your graphics cards need, which is usually none. Options for tools that are not installed are greyed out, and those for another graphics card are hidden. |
 | **Compatibility badges** | ProtonDB rating and anti-cheat status for each Steam game. Off until you turn them on in Settings, because the app IDs of your games are sent to ProtonDB. |
 | **Game status** | Each game shows **Ready**, **Update available**, **Missing dependency** or **Conflict**, with the reason on hover. |
@@ -174,7 +174,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Light and dark** | Follows your desktop's colour setting, or a theme picked in Settings. |
 | **Languages** | Follows `LANG`. |
 | **Gamepad** | Controls the whole window. See [Gamepad](#gamepad). |
-| **Command line** | `proton-manager list`, `search`, `outdated`, `install`, `update`, `cache` and more, with `--json` for scripts. See `proton-manager help`. |
+| **Command line** | `proton-manager list`, `search`, `outdated`, `install`, `update`, `cache`, `check`, `report`, `sync`, `version` and more, with `--json` for scripts. See `proton-manager help`. |
 
 ## Screenshots
 
@@ -365,7 +365,7 @@ translate the values.
     catalog, feeds, releases, valve, tinkergame, versions   sources and their versions
     download, proxy, archive, zip, sevenz, install          downloading and unpacking
     models, folders, paths, scan, library, shortcuts        launchers and their games
-    library_edit, changes, vdf, yaml, lutris_sqlite         changing the launchers' files
+    library_edit, changes, vdf, yaml, lutris_sqlite, sqlite_read  changing the launchers' files
     options, overlay, optiscaler, lsfg, runner              settings and tools of a game
     compat, community, status, help, system, processes      ratings, problems and system check
     history, profiles, cleanup                              earlier setups, profiles, backups

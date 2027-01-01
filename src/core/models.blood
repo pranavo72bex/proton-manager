@@ -1,7 +1,7 @@
 namespace proton.core.models
 
 /// How a launcher was installed. The badge shown in the sidebar.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Packaging {
     System
     Native
@@ -9,7 +9,7 @@ pub enum Packaging {
     Snap
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum LauncherKind {
     Steam
     Lutris
@@ -33,7 +33,7 @@ pub struct Launcher {
 }
 
 /// What a compatibility tool is for.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Category {
     Proton
     Wine
@@ -51,7 +51,7 @@ pub fn category_label(c: Category) -> str {
 }
 
 /// Where a runner comes from.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum RunnerSource {
     Valve
     ProtonGe

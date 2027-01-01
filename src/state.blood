@@ -4,7 +4,7 @@ namespace proton.state
 const AUTO_UPDATE_TICKS: u64 = 36000
 
 /// Which place the sidebar shows.
-@derive(Eq, Show)
+@derive(Eq)
 pub enum Place {
     Overview
     Installed
@@ -13,7 +13,7 @@ pub enum Place {
 }
 
 /// Top-level view.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum View {
     Tools
     Games
@@ -44,7 +44,7 @@ pub fn view_from_index(i: u64) -> View {
 }
 
 /// A panel with a list, over the window.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum List {
     None
     Languages
@@ -73,7 +73,7 @@ pub enum Setting {
 }
 
 /// Which games the list shows.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum GameFilter {
     All
     Custom

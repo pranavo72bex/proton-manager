@@ -3,7 +3,7 @@ namespace proton.core.cleanup
 const PACK_STEP: u64 = 4194304
 
 /// One saved prefix.
-@derive(Eq, Show)
+@derive(Eq)
 pub struct Backup {
     pub path: str
     /// The game, as far as a file name can hold it.

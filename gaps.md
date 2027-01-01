@@ -34,44 +34,25 @@ Read this part first. It applies to every task below.
 - The app shows a system command to copy. It never runs one that changes the system.
 - Add no new package to `package.blood` unless the task says so.
 
-## Task 1: Update Blood from 0.0.25 to 0.0.28
-
-Do this first: it can change the sizes in the tasks after it.
-
-**Started on 2026-12-31** (commit `5480af5` and later edits). Run `git status` and `git diff` first, and go on from there. Do not undo that work.
-
-**Read first:** `blood guide upgrading`
-
-- [ ] Commit or put aside all other changes, so that this one can be undone alone.
-- [ ] `blood update`, then read `UPGRADE.md` and `api-diff.txt` in `~/.blood/toolchains/v0.0.28/share/migrations/`.
-- [ ] `blood pkg update` (changes only `package.lock`).
-- [ ] `blood rewrite --to 0.0.28 --from 0.0.25` shows the changes. If they look right, run it again with `--apply`.
-- [ ] Change `0.0.25` to `0.0.28` in `packaging/setup.sh` (`blood=`) and in two places in `README.md`.
-- [ ] Go through "Limits of Blood 0.0.25" at the end of this file. Rename the heading, and turn a limit that is gone into a task.
-- [ ] Run the finish gate and `offline.py`. Start `./proton_manager` and open each page once.
-
-**Done when:** all checks pass and `git grep -n "0\.0\.25"` finds no line that still asks for the old version.
-
 ## Task 2: Make the program smaller
 
 **Goal:** a smaller `proton_manager` that behaves the same and runs on the same Linux systems.
 
-### What was measured (2026-12-31, Blood 0.0.25, `--opt=z --lto=full`)
+### What was measured (2027-01-01, Blood 0.0.28, `--opt=z --lto=full`)
 
-The program is 7,937,128 bytes and is already stripped.
+The program is 4,862,920 bytes and is already stripped. It was 7,937,128 with Blood 0.0.25 and `bsqlite`.
 
 | Section | Bytes | What it is |
 |---|---:|---|
-| `.text` | 6,343,845 | code |
-| `.blood_loc` | 562,753 | Blood's own data; the program loads it |
-| `.rodata` | 556,803 | text and constants |
-| `.blood_blame` | 366,919 | Blood's own data; the program loads it |
+| `.text` | 3,801,397 | code |
+| `.rodata` | 532,267 | text and constants |
+| `.blood_loc` | 261,945 | Blood's own data; the program loads it |
+| `.blood_blame` | 188,929 | Blood's own data; the program loads it |
 
-Code by package, from a build with `--symbols`:
+Code by package, from the old build with Blood 0.0.25 (`bsqlite` is now only in the tests):
 
 | Package | Bytes | Used for |
 |---|---:|---|
-| `bsqlite` | 2,470,096 | one `SELECT` on the Lutris game list |
 | `proton` (this app) | 1,264,214 | 125,878 of it is `src/i18n.blood` |
 | `std` | 902,404 | |
 | `ui` | 456,745 | the window |
@@ -82,73 +63,13 @@ Code by package, from a build with `--symbols`:
 ### Rules for this task
 
 - Make one change, then run the finish gate and `offline.py`. If anything fails or behaves differently, undo that change.
-- `readelf -d proton_manager | grep NEEDED` must list no new library. Do not replace `bsqlite` with the system's SQLite.
+- `readelf -d proton_manager | grep NEEDED` must list no new library. Do not use the system's SQLite.
 - Do not use UPX or another packer.
 - Do not remove `.blood_loc` or `.blood_blame` with `objcopy`: they are loaded sections (flag `A`), so the program may read them.
 - Do not spend time on these; they were checked:
   - `strip`: the program is already stripped.
   - `.comment`: 68 bytes. There is no build-id section.
   - Linker flags: `blood build --help` offers none. `--opt=z` and `--lto=full` are already in use.
-
-### Step 2.1: Keep a baseline
-
-- [ ] Read `blood build --help` and `blood guide perf`. A newer Blood can have new options: try each one alone.
-
-- [ ] Run the finish gate, then `cp proton_manager /tmp/baseline_bin`.
-- [ ] Save the output of these commands:
-
-```sh
-stat -c%s proton_manager
-size -A proton_manager
-readelf -S proton_manager
-readelf -d proton_manager | grep NEEDED
-ldd proton_manager
-```
-
-- [ ] The normal program has no symbols. Build a second one to see the largest functions:
-
-```sh
-blood build --opt=z --lto=full --symbols -o /tmp/pm_sym
-nm -S --size-sort /tmp/pm_sym | tail -n 25
-```
-
-`g_measure` is large in that list but takes no space in the file (it is in `.bss`).
-
-### Step 2.2: Read the Lutris list without `bsqlite` (largest gain, hardest step)
-
-About 2.4 MB of code goes away if no other code needs it. This is an estimate until it is built.
-
-**Read first:** `rows` and `read_games` in `src/core/lutris_sqlite.blood`, `src/core/lutris_tests.blood`, and <https://www.sqlite.org/fileformat2.html>
-
-Do it in four parts, each with its tests, and keep `bsqlite` in use until the last one:
-
-1. Header, varints and one page of rows.
-2. Child pages and overflow pages.
-3. `sqlite_schema`, the order of the columns, and the filter of the query.
-4. Damaged files, then the switch in `read_games` and the change in `package.blood`.
-
-Lutris's `lutris/database/sql.py` sets no `journal_mode`, so a normal rollback journal is likely. Confirm it before you write code: check bytes 18 and 19 of a real `~/.local/share/lutris/pga.db` (1 = rollback journal, 2 = write-ahead log). If Lutris uses the log, the new reader must read `pga.db-wal` too. If that is too hard, stop here and leave `bsqlite` in place.
-
-- [ ] Add `src/core/sqlite_read.blood`. It only reads, and only what this query needs:
-      `SELECT id, name, directory, configpath FROM games WHERE installed = 1 AND runner = 'wine' AND configpath IS NOT NULL`
-- [ ] Check the header: the first 16 bytes, the page size (the value 1 means 65536), the reserved bytes per page, and the text encoding (UTF-8 only).
-- [ ] Read the table on page 1 (`sqlite_schema`) to find the first page of `games` and its `CREATE TABLE` text. Page 1 has a 100-byte file header before its page header.
-- [ ] Take the order of the columns from the `CREATE TABLE` text. Never use fixed positions: Lutris adds columns over time. Allow quoted names and commas inside brackets.
-- [ ] Walk the table: page type 5 has child pages, type 13 has rows. Read varints, serial types and overflow pages.
-- [ ] Handle two special cases: an `INTEGER PRIMARY KEY` is stored as NULL and its value is the row ID; a row with fewer values than columns has the column's default, or NULL without one.
-- [ ] Treat the file as untrusted. Check every offset, limit the depth, and refuse a page that was already visited. A damaged file gives the problem "`$path could not be read`", as now, and never a crash.
-- [ ] If `pga.db-journal` is there and not empty, or `pga.db-wal` is there and you do not read it, report the same problem. Do not show old data.
-- [ ] Use the new reader in `read_games`. Remove `rows`, `owned_text` and `owned_id`.
-- [ ] In `package.blood`, move the `bsqlite` line from `deps` to `test_deps`. The tests use it to make test files.
-
-**Tests, each comparing the new reader with `bsqlite` on the same file:**
-
-- [ ] no games, one game, and 2,000 games (this needs child pages)
-- [ ] a name of 10,000 letters (this needs overflow pages), and names with `é` and `日本語`
-- [ ] a column added with `ALTER TABLE ... ADD COLUMN` after the rows
-- [ ] games that are not installed, with another runner, or with a NULL `configpath`
-- [ ] page sizes 512, 4096 and 65536
-- [ ] keep "a damaged library is named and gives no trap", and add a real file cut at random places
 
 ### Step 2.3: Smaller translations
 
@@ -158,16 +79,15 @@ Lutris's `lutris/database/sql.py` sets no `journal_mode`, so a normal rollback j
 - [ ] Build and compare the size. Change the other six only if the program got smaller; otherwise undo it.
 - [ ] Do not read the words from files at run time: the app must work as one file.
 
-### Step 2.4: Unused packages, code and data
+### Step 2.4: Unused code and data
 
-Do one point at a time. Build and compare after each, and undo a change that saves nothing.
+Do one point at a time. Build and compare after each, and undo a change that saves nothing. Unused packages are already gone. For `nm`, first run `blood build --opt=z --lto=full --symbols -o /tmp/pm_sym`.
 
-- [ ] **Packages:** for each `Dep` in `package.blood`, search `src/` and `main.blood` for its use. A search on 2026-12-31 found no direct use of `motion`; `ui` may need it, so remove it only if it is a `Dep` here and the build and tests pass without it.
 - [ ] **Code:** run `blood lint` and remove what it reports as unused.
 - [ ] **Standard library:** replace a package with `std` only if every edge case is the same. Keep `toml` (it keeps comments), `regex` (private details), `tar`, `xz`, `http` and `tls`.
 - [ ] **Window and commands:** both are in one program, so the window code cannot be left out of the commands. A second program would add size: do not make one.
-- [ ] **Embedded data:** list the largest constants with `nm -S --size-sort /tmp/pm_sym | grep -i ' r ' | tail -n 25`. All of `.rodata` is only 556,803 bytes, and 34,314 of it are the shaders of `ui`. Change only what is over 20 KB and belongs to this app. A file that is missing at run time must never stop the app.
-- [ ] **`@derive`:** there are 56 in `src/`. Remove a name such as `Show` that nothing uses, tests included. Keep it if `blood test` or `blood check` then fails.
+- [ ] **Embedded data:** list the largest constants with `nm -S --size-sort /tmp/pm_sym | grep -i ' r ' | tail -n 25`. All of `.rodata` is only 532,267 bytes, and 34,314 of it are the shaders of `ui`. Change only what is over 20 KB and belongs to this app. A file that is missing at run time must never stop the app.
+- [ ] **`@derive`:** there are 0 in `src/`, and `Show` is already gone where nothing used it. Remove a name such as `Show` that nothing uses, tests included. Keep it if `blood test` or `blood check` then fails.
 - [ ] **Generic functions:** find copies of one function for several types: `nm -S --size-sort /tmp/pm_sym | grep ' t ' | tail -n 200`. Join them only if the types stay clear and the behavior is the same.
 
 ### Step 2.5: Compare and report
@@ -189,50 +109,11 @@ Do one point at a time. Build and compare after each, and undo a change that sav
 
 ## Features to add
 
-Tasks 3 to 40 cover two checklists: ideas for this app, and the features of ProtonPlus. The list "Where each checklist item is" near the end has every line of both.
+Tasks 5 to 40 cover two checklists: ideas for this app, and the features of ProtonPlus. The list "Where each checklist item is" near the end has every line of both.
 
 - **Check first** in a task means that nobody has confirmed the fact yet. Do that step before you write code. If the feature is already there, remove the task and write no code.
 - A task in parts (A, B, C) is done one part at a time. Each part must pass the finish gate alone.
 - **Owner first** means: ask the owner the question in the task, and do not start without the answer.
-
-### Task 3: Computer details in the bug report (easy)
-
-**Goal:** the report on the System page also shows the kernel, processor, memory, graphics card with driver, desktop, and Wayland or X11.
-
-**Read first:** `report`, `report_of`, `protondb_report` and `distribution` in `src/core/help.blood`; `graphics` in `src/core/system.blood`
-
-- [ ] Add a function `computer()` in `help.blood` that returns `Vec<str>`, one fact per line:
-
-| Fact | Source |
-|---|---|
-| Kernel | `/proc/sys/kernel/osrelease` (`protondb_report` already does this) |
-| Processor | the first `model name` line in `/proc/cpuinfo`; ARM often has none, so leave it out |
-| Memory | `MemTotal` in `/proc/meminfo`, in GB |
-| Graphics | `proton.core.system.graphics()` |
-| Desktop | the variable `XDG_CURRENT_DESKTOP` |
-| Session | the variable `XDG_SESSION_TYPE` |
-
-- [ ] Leave out a fact that cannot be read. Never fail because of one.
-- [ ] Give the lines to `report_of` as a new argument, and put them after the first line. They must go through `shared(...)`, which removes private details.
-- [ ] `graphics()` starts programs, so `report` now needs `std.sys.Process`. Add it to the callers if `blood check` asks for it.
-
-**Test:** in `help_tests.blood`, give `report_of` made-up facts, one of them with the user's name in it. The facts are in the report and the name is not.
-
-### Task 4: `check`, `report` and `sync` on the command line (easy, after task 3)
-
-**Goal:** `proton-manager check` prints the system check, and `proton-manager report` prints the bug report. This helps when the window does not open.
-
-**Read first:** `HELP`, `run`, `Row` and `print` in `src/cli.blood`; `read_system` in `src/jobs.blood`; `docs/context/decky.md`
-
-- [ ] `check`: one line per check with `ok` or `!`, the name and what was found, then the problem and the command that fixes it. Use the words from `proton.i18n`.
-- [ ] `check --json`: a list of objects with `name`, `ok`, `found`, `problem` and `fix` (`null` if there is none). `name` and `problem` are the keys, not translated text.
-- [ ] `report`: prints `proton.core.help.report(...)`. It has no `--json`.
-- [ ] `sync`: loads the release lists of all tools of the launcher again, with the same function as `list TOOL`. One failure does not stop the others; the exit code is then 1.
-- [ ] `version`: the same as `--version`.
-- [ ] Add all four to `HELP`. Add `check` to the condition for `--json` in `run`, and to its error text.
-- [ ] Do not change the output of any other command: the Decky plugin reads it.
-
-**Tests:** in `offline.py`, copy `test_commands_for_other_programs_print_json`. `check --json` gives a list that is not empty, `report` starts with "Proton Manager", and `report --json` fails.
 
 ### Task 5: Shader caches (medium)
 
@@ -414,9 +295,9 @@ fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_m
 
 **Tests:** normal output, damaged output, and a folder with a space in its name.
 
-### Task 16: More facts about the computer (medium, after task 3)
+### Task 16: More facts about the computer (medium)
 
-**Read first:** `cards_of` and `graphics` in `src/core/system.blood`; `computer()` from task 3
+**Read first:** `cards_of` and `graphics` in `src/core/system.blood`; `computer()` in `src/core/help.blood`
 
 Add these to `computer()`, and show the same lines in a "Computer" part of the System page, read once by a job:
 
@@ -758,16 +639,14 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **3. Hardware**
 
-- There: graphics card; gaming tools
-- Task 3: processor; graphics driver; kernel; desktop; Wayland or X11; memory
+- There: graphics card; gaming tools; processor; graphics driver; kernel; desktop; Wayland or X11; memory
 - Task 15: free disk space
 - Task 16: instruction set; Vulkan version; Mesa version; NVIDIA version; storage type
 
 **3. Diagnostics**
 
-- There: Vulkan; 32-bit libraries; missing packages with the command; report to copy
+- There: Vulkan; 32-bit libraries; missing packages with the command; report to copy; report without the window
 - Task 16: conflicting drivers
-- Task 4: report without the window
 - Task 40 (confirm): DXVK; VKD3D; Wine dependencies; Flatpak rights; library rights
 
 **3. System optimization**
@@ -874,8 +753,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **11. Command line**
 
-- There: help; list; search by name and description; outdated; `cache clear`; install; uninstall; update one or all; JSON; for one launcher; versions; used by Decky
-- Task 4: `version`; `sync`
+- There: help; list; search by name and description; outdated; `cache clear`; install; uninstall; update one or all; JSON; for one launcher; versions; used by Decky; `version`; `sync`
 - Task 35: use with Flatpak
 - Not planned: Meta Package Manager: the work is in that project
 - Task 40 (confirm): several launchers in one command
@@ -910,7 +788,7 @@ Tests cover these, but they need a person and real devices or programs.
 - [ ] Move through the window with a real controller.
 - [ ] Install versions from files with a real file manager: "open" (Ctrl+O), and copy then Ctrl+V on the page of versions. Both work in the window with stand-ins. If the file manager offers only a list of addresses and no text, the message is "No copied file found. Press Ctrl+O to choose a file."
 
-## Limits of Blood 0.0.25
+## Limits of Blood 0.0.28
 
 Nothing to do here until the library changes.
 

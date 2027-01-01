@@ -1,6 +1,6 @@
 namespace proton.core.shortcuts
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum ShortcutError {
     Broken
 }

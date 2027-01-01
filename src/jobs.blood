@@ -198,7 +198,7 @@ pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher
 }
 
 // shortcut: only the libraries of Steam are checked for NTFS, add the game folders of the others if someone needs it.
-fn read_system(launchers: Vec<proton.core.models.Launcher>, programs: proton.core.paths.Programs) -> proton.core.system.System needs { std.sys.Fs } {
+pub fn read_system(launchers: Vec<proton.core.models.Launcher>, programs: proton.core.paths.Programs) -> proton.core.system.System needs { std.sys.Fs } {
     let libraries: Vec<str> = []
     for launcher in launchers {
         if launcher.kind != .Steam { continue }
