@@ -58,20 +58,28 @@ pub fn anti_cheat_detail(text: str) -> Vec<(u64, AntiCheat, Option<AntiCheatDeta
         let status = game.get("status") ?? continue
         let reference = game.get("reference")?.as_str() ?? ""
         let date_changed = game.get("dateChanged")?.as_str() ?? ""
-        let anticheats = game.get("anticheats")
-        let ac_names: Vec<str> = match anticheats {
-            .Some(v) => { let list = v.as_list()?.view_of().map(|a| a.as_str() ?? "").filter(|s| !s.is_empty()).collect(); list }
-            .None => []
+        let anticheats = game.get("anticheats") ?? .Null
+        let ac_names: Vec<str> = if anticheats is .Null {
+            []
+        } else if anticheats is .List { items } {
+            let list: Vec<str> = []
+            for item in items.view_of() {
+                let name = item.as_str() ?? ""
+                if !name.is_empty() { list.push(name.clone()) }
+            }
+            list
+        } else {
+            []
         }
         let link = if reference != "" { reference } else { "https://protondb.com/app/$app_id" }
         let date = if date_changed != "" { date_changed } else { "" }
         let anti_cheat = match status.as_str() ?? "" {
-            "Supported" | "Running" => .Works
-            "Broken" | "Denied" => .Blocked
-            "Planned" => .Planned
-            _ => .Works
+            "Supported" | "Running" => AntiCheat.Works
+            "Broken" | "Denied" => AntiCheat.Blocked
+            "Planned" => AntiCheat.Planned
+            _ => AntiCheat.Works
         }
-        let detail = if ac_names.is_empty() {
+        let detail: Option<AntiCheatDetail> = if ac_names.is_empty() {
             .None
         } else {
             .Some(AntiCheatDetail { name: std.text.join(ac_names, ", "), link: link.clone(), date: date.clone() })
