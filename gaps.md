@@ -107,7 +107,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 29 | How often to look for updates | - | done | |
 | 15 | Free disk space | - | done | |
 | 14 | Uninstall all versions | - | done | |
-| 21 | Edit DLL overrides | - | doing | |
+| 21 | Edit DLL overrides | - | done | |
 | 25 | More about anti-cheat | - | done | |
 | 5 | Shader caches | - | open | |
 | 22 | Shader caches: clean several | 5 | open | |
@@ -576,17 +576,6 @@ Checked: `select_variant` returns the default build, so the two `x86_64_v3` vari
 - [ ] Tests: after `fix_link`, `problems` is empty; a real folder named `c:` stays; files in `drive_c` stay.
 
 **Tests:** see each part.
-
-### Task 21: Edit DLL overrides (easy)
-
-**Read first:** the functions around `WINEDLLOVERRIDES` in `src/core/options.blood`
-
-- [x] **Check first** what the editor offers now. The code already reads and writes the entries. Before this, only the OptiScaler page and the text of the command could change them.
-- [x] Add a list with one row per entry: name, order (`n,b`, `b,n`, `n`, `b` or off), and a remove button.
-- [x] A name may have letters, digits, `_`, `-` and `.` only. Refuse `;`, `=`, quotes and spaces.
-- [x] Do not touch entries that OptiScaler added.
-
-**Tests:** add, change and remove keep the other entries; a bad name is refused.
 
 ### Task 22: Shader caches: clean several, and back up (medium, after task 5)
 
