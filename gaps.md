@@ -4,14 +4,12 @@
 
 Read this part first. It applies to every task below.
 
-1. Take the first open task, from the top. Do one task at a time, and only what it says.
+1. Take the task from the table in "Work loop" below. Do one row at a time, and only what it says.
 2. Read `AGENTS.md`, then the files named under **Read first**. Line numbers move, so search for the function names.
 3. Run `export PATH="$HOME/.blood/bin:$PATH"`. For Blood syntax, run `blood guide` and `blood guide std`. Do not guess.
 4. Write the test in the `*_tests.blood` file beside the code. File tests use `provide { std.sys.MemFs }`; copy the test "finds only prefixes without a game" in `src/core/cleanup_tests.blood`.
-5. Run one test with `blood test -k "part of its name"`. Then run the finish gate:
-   `blood test && blood check && blood lint && blood build --opt=z --lto=full`
-   Then run `python3 offline.py`. Close Steam first. The build takes about 3 to 4 minutes.
-6. If a check fails and you cannot fix the cause, undo your own change and write under the task what failed. Never delete or weaken a test to make it pass.
+5. Run one test with `blood test -k "part of its name"`. Then run the finish gate: `blood check`, `blood test`, `blood lint`, the build and `offline.py`, as in step 5 of "Work loop".
+6. If a check fails and you cannot fix the cause, follow "When you are stuck" below. Never delete or weaken a test to make it pass.
 7. When the task is done, remove it from this file. Update the feature table in `README.md`, and its "For developers" list if you added a file.
 
 **Adding text to the window.** Every new key goes in 14 places: the 7 files in `locales/`, and the 7 `*_catalog` functions in `src/i18n.blood`. The program reads only `src/i18n.blood`. Show the text with `proton.i18n.t(s.lang, "key")`.
@@ -33,6 +31,119 @@ Read this part first. It applies to every task below.
 - Every download goes through `src/core/download.blood`.
 - The app shows a system command to copy. It never runs one that changes the system.
 - Add no new package to `package.blood` unless the task says so.
+
+## Work loop
+
+Do these steps again and again. One finished task is not the end: go to step 1 at once. Do not ask "shall I go on?" and do not wait for an answer.
+
+**To start it**, give the model this text, in `/loop` or any other tool that repeats a prompt:
+
+> Read "How to do a task from this file" and "Work loop" in gaps.md. Follow the loop until no row can be taken. Do not stop after one task.
+
+1. **Look.** Run `git status --short` and `git branch --show-current`.
+   - A row is `doing`: an earlier run stopped there. Read `git diff`, and go on with that row.
+   - Only `gaps.md` is changed and no row is `doing`: commit it, and go on.
+   - No row is `doing`, but other files are changed: they belong to the owner. Do not touch them. This is the one reason to stop before the end: say which files.
+   - The branch is not `feat/gaps`: run `git switch feat/gaps`, or `git switch -c feat/gaps` if it does not exist.
+2. **Take a row.** The first row from the top that is `open` and whose **Needs** are all `done`. If there is none, go to "The end". Write `doing` in its row.
+3. **Read** only that task's section, not the whole file, and its **Read first** files. Do its **Check first** step now.
+4. **Build it.** Write the test first, then the smallest change that passes it. Run `blood check` after each file: it takes under a minute and finds most mistakes.
+5. **Run the gate.** Run each line alone, in the background or with a time limit of 10 minutes. The tests take about 5 minutes.
+
+   ```sh
+   blood check > /tmp/gate_check.log 2>&1; echo "exit $?"
+   blood test > /tmp/gate_test.log 2>&1; echo "exit $?"; tail -n 1 /tmp/gate_test.log
+   blood lint > /tmp/gate_lint.log 2>&1; echo "exit $?"
+   blood build --opt=z --lto=full > /tmp/gate_build.log 2>&1; echo "exit $?"
+   python3 offline.py > /tmp/gate_offline.log 2>&1; echo "exit $?"; tail -n 3 /tmp/gate_offline.log
+   ```
+
+   - Each must say `exit 0`. Never put `| tail` behind the command itself: it hides the failure.
+   - The last line of the tests must have `failed=0` and `refused=0`. `refused` means that code does not compile.
+   - Lint lines with `advice` are fine.
+   - For a Decky task, also run `cd integrations/decky && npm test && npm run build`.
+   - If Steam is open, do not close it: `offline.py` leaves out one test. Write that in the **Note**.
+6. **Finish.** Remove the task's section (for a part such as 6A, only that part). Set its row to `done`. Move its lines in "Where each checklist item is" to "There". Update `README.md`.
+7. **Commit** on this computer: `git add` the files of this task by name, then `git commit -m "feat: what it does"`. Add no other lines. Never push, merge, change `main` or open a pull request: the owner does that.
+8. Go to step 1.
+
+### When you are stuck
+
+Stuck means: the same check failed after 3 different fixes, or the task needs something that you do not have (a real game, a program, a person, an answer).
+
+1. Run `git stash push -u -m "task N"`, with the task's number. This keeps the work and gives clean files. Never use `git reset --hard`, `git clean` or `git checkout .`.
+2. Set the row to `blocked`. In **Note**, write in one line what failed, what you tried, and the name of the stash.
+3. Commit only `gaps.md`: `git commit -m "docs: task N is blocked" gaps.md`.
+4. Go to step 1 of the loop. Rows that need this one wait; the others go on.
+
+If only the look at the window or a real device is missing, the task is not blocked: finish it, and add a line to "To try by hand".
+
+### Never, also not to go on faster
+
+- Guess an answer of the owner, or take a row with the status `owner`.
+- Write `done` when a check of step 5 did not run or did not pass.
+- Delete the owner's games, prefixes, settings or Steam files to try something. Use `MemFs` or a temporary folder.
+- Start a second task while one is `doing`.
+
+### The end
+
+The loop ends only when no row is `open` with all its **Needs** `done`. Then run the gate once more and write: the rows that are `done`, the rows that are `blocked` with the reason, and the questions of the rows that are `owner`. The last line is `LOOP FINISHED`.
+
+### Rows
+
+`open`: can be taken. `doing`: in work. `done`: finished. `blocked`: see **Note**. `owner`: only the owner can change it to `open`. The order of the rows is the order of the work; it is not the order of the sections below.
+
+| Task | What | Needs | Status | Note |
+|---|---|---|---|---|
+| 7 | Size of a game's prefix | - | open | |
+| 13 | F1 for help | - | open | |
+| 29 | How often to look for updates | - | open | |
+| 15 | Free disk space | - | open | |
+| 14 | Uninstall all versions | - | open | |
+| 21 | Edit DLL overrides | - | open | |
+| 25 | More about anti-cheat | - | open | |
+| 5 | Shader caches | - | open | |
+| 22 | Shader caches: clean several | 5 | open | |
+| 8 | Warn about tools with the same name | - | open | |
+| 20 | Find and repair prefix problems | - | open | |
+| 18 | List of all prefixes | - | open | |
+| 19 | Copy a prefix | - | open | |
+| 16 | More facts about the computer | - | open | |
+| 17 | Builds that the processor can run | 16 | open | |
+| 32 | Storage overview | 5, 15, 18 | open | |
+| 23 | Check Gamescope options | - | open | |
+| 11 | lsfg-vk profiles | - | open | |
+| 30 | Controller settings | - | open | |
+| 9 | Save and load the setup of all games | - | open | |
+| 6A | Protontricks: find and start it | - | open | |
+| 6B | Protontricks: components | 6A | open | |
+| 6C | Protontricks: from the log | 6B | open | |
+| 33 | Fix my game | 6B, 20 | open | |
+| 34 | Better recommendations | - | open | |
+| 31 | Decky: install updates by itself | - | open | |
+| 28A | Downloads: pause | - | open | |
+| 28B | Downloads: order | 28A | open | |
+| 28C | Downloads: start at an hour | 28A | open | |
+| 10A | MangoHud: the numbers | - | open | |
+| 10B | MangoHud: turn logging on | 10A | open | |
+| 10C | MangoHud: show and keep runs | 10B | open | |
+| 10D | MangoHud: export | 10C | open | |
+| 24 | Player reports by computer | - | open | |
+| 26 | Signatures of downloads | - | open | |
+| 27 | Repair tools with the same name | 8 | open | |
+| 12A | Add to Steam: write the file | - | open | |
+| 12B | Add to Steam: add one entry | 12A | open | |
+| 12C | Add to Steam: the button | 12B | open | |
+| 28D | Two downloads at the same time | 28C | open | |
+| 2.3 | Smaller translations | - | open | |
+| 2.4 | Unused code and data | - | open | |
+| 2.5 | Compare and report | 2.3, 2.4 | open | |
+| 40 | Confirm the rest of the checklists | - | open | |
+| 35 | Flathub package | - | owner | wait for the owner's answer |
+| 36 | Try several Proton versions | 10C | owner | wait for the owner's answer |
+| 37 | Power profiles | - | owner | wait for the owner's answer |
+| 38 | Shared game setups | 9 | owner | wait for the owner's answer |
+| 39 | The same setup on two computers | 9 | owner | wait for the owner's answer |
 
 ## Task 2: Make the program smaller
 
@@ -87,7 +198,7 @@ Do one point at a time. Build and compare after each, and undo a change that sav
 - [ ] **Standard library:** replace a package with `std` only if every edge case is the same. Keep `toml` (it keeps comments), `regex` (private details), `tar`, `xz`, `http` and `tls`.
 - [ ] **Window and commands:** both are in one program, so the window code cannot be left out of the commands. A second program would add size: do not make one.
 - [ ] **Embedded data:** list the largest constants with `nm -S --size-sort /tmp/pm_sym | grep -i ' r ' | tail -n 25`. All of `.rodata` is only 532,267 bytes, and 34,314 of it are the shaders of `ui`. Change only what is over 20 KB and belongs to this app. A file that is missing at run time must never stop the app.
-- [ ] **`@derive`:** there are 0 in `src/`, and `Show` is already gone where nothing used it. Remove a name such as `Show` that nothing uses, tests included. Keep it if `blood test` or `blood check` then fails.
+- [ ] **`@derive`:** there are 56 in `src/`, and `Show` is already gone where nothing used it. Remove a name such as `Show` that nothing uses, tests included. Keep it if `blood test` or `blood check` then fails.
 - [ ] **Generic functions:** find copies of one function for several types: `nm -S --size-sort /tmp/pm_sym | grep ' t ' | tail -n 200`. Join them only if the types stay clear and the behavior is the same.
 
 ### Step 2.5: Compare and report
