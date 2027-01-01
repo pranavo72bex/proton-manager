@@ -180,6 +180,8 @@ pub struct State {
     pub unused: Vec<proton.jobs.Unused> = []
     /// The shader caches chosen for deletion.
     pub chosen_shader_caches: Vec<str> = []
+    /// The shader caches found by the last search, with their sizes.
+    pub shader_caches: Vec<(str, u64)> = []
     /// True once a search for unused files has finished.
     pub searched: bool = false
     /// The path whose delete button was clicked once. The second click acts.
@@ -304,6 +306,7 @@ fn question_of(msg: proton.msg.Msg) -> str {
         .RestoreBackup { game_index, path } => "restore $game_index $path"
         .DeleteBackup { path } => "backup $path"
         .RemoveLeftover { path } => "leftover $path"
+        .RemoveChosenShaderCaches => "remove chosen shader caches"
         .Uninstall(row) => "version ${row.path}"
         .RemoveAll(source) => "remove-all $source"
         _ => ""
@@ -488,6 +491,8 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
             s.remeasure = []
             if why.is_empty() {
                 keep_unused(mut s)
+                // Drop chosen shader cache paths that no longer exist
+                s.chosen_shader_caches.retain(|p| proton.core.look.Disk.dir_exists(p))
                 say(mut s, text)
                 for path in again {
                     s.sizes.retain(|one| one.0 != path)
@@ -505,6 +510,14 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
             if !of.is_empty() && !(target(s) is .Some(l) && l.id == of) { return }
             s.unused = items.clone()
             s.searched = true
+        }
+        .ShaderCaches { items, why } => {
+            s.shader_caches = items.clone()
+            // Drop chosen paths that are no longer in the list
+            let valid: Vec<str> = []
+            for (path, _) in items { valid.push(path.clone()) }
+            s.chosen_shader_caches.retain(|p| valid.contains(p))
+            if !why.is_empty() { fail_with(mut s, "cleanup_failed", why) }
         }
         .OldSettings { old, new, found } => {
             s.old_settings = if found { .Some((old.clone(), new.clone())) } else { .None }
@@ -830,6 +843,36 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             if s.tidying { return }
             let launcher = target(s) ?? return
             start_tidy(mut s, .BackUpLeftover { root: launcher.root.clone(), path: path.clone() })
+        }
+        .FindShaderCaches => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            s.outbox.push(.FindShaderCaches { launcher: launcher.clone() })
+        }
+        .RemoveShaderCache { path } => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            start_tidy(mut s, .RemoveShaderCache { launcher: launcher.clone(), path: path.clone() })
+        }
+        .ChooseShaderCache { path } => {
+            if s.chosen_shader_caches.contains(path) {
+                s.chosen_shader_caches.retain(|p| p != path)
+            } else {
+                s.chosen_shader_caches.push(path.clone())
+            }
+            s.confirming = ""
+        }
+        .ChooseAllShaderCaches => {
+            let all: Vec<str> = []
+            for (path, _) in s.shader_caches { all.push(path.clone()) }
+            s.chosen_shader_caches = all.clone()
+            s.confirming = ""
+        }
+        .RemoveChosenShaderCaches => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            if !confirmed(mut s, "remove chosen shader caches") { return }
+            start_tidy(mut s, .RemoveShaderCaches { launcher: launcher.clone(), paths: s.chosen_shader_caches.clone() })
         }
         .CopyOldSettings => {
             if s.old_settings is .Some((old, new)) {

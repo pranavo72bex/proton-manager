@@ -41,7 +41,11 @@ pub enum Job {
     DeleteBackup { path: str }
     RemoveLeftover { root: str, path: str }
     FindUnused { launcher: proton.core.models.Launcher }
+    FindShaderCaches { launcher: proton.core.models.Launcher }
     BackUpLeftover { root: str, path: str }
+    RemoveShaderCache { launcher: proton.core.models.Launcher, path: str }
+    RemoveShaderCaches { launcher: proton.core.models.Launcher, paths: Vec<str> }
+    BackUpShaderCache { launcher: proton.core.models.Launcher, path: str }
     FindOldSettings
     CopyOldSettings { old: str, new: str }
     /// Backs the prefix up and makes a new one.
@@ -132,6 +136,8 @@ pub enum Report {
     Tidied { text: str, why: str }
     /// The result of a search for unused files.
     Unused { items: Vec<Unused> }
+    /// The shader caches of a Steam launcher, with their sizes.
+    ShaderCaches { items: Vec<(str, u64)>, why: str }
     /// The old and new settings folders of TinkerGame, when the old one exists.
     OldSettings { old: str, new: str, found: bool }
     /// The end of a copy of the old settings. An empty `why` means that it worked.
@@ -249,14 +255,25 @@ pub fn check_app(dirs: proton.core.paths.Dirs) -> Report needs { http.Client, st
     catch { e => .Newer { version: "", why: e.why.clone() } }
 }
 
-pub fn badges(games: Vec<u64>, known: bool, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock } {
+pub fn badges(games: Vec<u64>, known: bool, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let ratings = proton.core.compat.saved_ratings(dirs.cache)
     let unrated = proton.core.compat.unrated(ratings, games)
     if known && unrated.is_empty() { return .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "" } }
     let (saved, _) = settings(dirs)
     try {
         let list = proton.core.compat.read_anti_cheat_detail(dirs.cache, proton.core.download.net_of(saved))?
-        .Badges { ratings: ratings, anti_cheat: .Some(list), unrated: unrated, why: "" }
+        let today = proton.core.history.now()
+        let marked: Vec<(u64, proton.core.compat.AntiCheat, Option<proton.core.compat.AntiCheatDetail>)> = []
+        for (app_id, status, detail) in list {
+            let one: Option<proton.core.compat.AntiCheatDetail> = if detail is .Some(d) {
+                let old = proton.core.compat.is_old(d.date, today)
+                .Some(proton.core.compat.AntiCheatDetail { name: d.name.clone(), link: d.link.clone(), date: d.date.clone(), old: old })
+            } else {
+                .None
+            }
+            marked.push((app_id, status.clone(), one))
+        }
+        .Badges { ratings: ratings, anti_cheat: .Some(marked), unrated: unrated, why: "" }
     } catch { e => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "" } }
 }
 
@@ -314,7 +331,7 @@ fn find_game(world: World, app_id: u64, launcher_id: str) -> proton.core.models.
 }
 
 /// Runs one cleanup job and returns the text for the banner. All paths are read again here, not taken from the window.
-fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: proton.i18n.Words, programs: proton.core.paths.Programs) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: proton.i18n.Words, programs: proton.core.paths.Programs) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
     let world = load(dirs, [], data, config, programs)
     match job {
         .BackUp { app_id, launcher_id } => {
@@ -366,6 +383,25 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: p
             for l in leftovers { if l == path { found = true } }
             if !found { fail refused("not a leftover") }
             let result = proton.core.cleanup.back_up(proton.core.paths.basename(path), path, proton.core.cleanup.backup_dir(dirs, data))?
+            "${proton.i18n.t(words, "backup_saved")}: $result"
+        }
+        .RemoveShaderCache { launcher, path } => {
+            let size = proton.core.install.size_of(path)
+            proton.core.cleanup.remove_shader_cache(launcher.root, path, launcher)?
+            "${proton.i18n.t(words, "shader_cache_total")}: ${proton.state.size_text(size)} freed"
+        }
+        .RemoveShaderCaches { launcher, paths } => {
+            let (freed, failed) = proton.core.cleanup.delete_chosen_shader_caches(launcher.root, paths, launcher)?
+            if failed.is_empty() {
+                "${proton.i18n.t(words, "shader_cache_total")}: ${proton.state.size_text(freed)} freed"
+            } else {
+                let names: Vec<str> = []
+                for (path, why) in failed { names.push("$path: $why") }
+                "${proton.i18n.t(words, "shader_cache_total")}: ${proton.state.size_text(freed)} freed; ${std.text.join(names, "; ")}"
+            }
+        }
+        .BackUpShaderCache { launcher, path } => {
+            let result = proton.core.cleanup.backup_one_shader_cache(proton.core.paths.basename(path), launcher.root, path, proton.core.cleanup.backup_dir(dirs, data))?
             "${proton.i18n.t(words, "backup_saved")}: $result"
         }
         _ => fail refused("not a cleanup job")
@@ -553,11 +589,12 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
             out.push(.Unpacked { launcher: launcher.clone(), folders: folders, problem: problem })
         }
-        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } => {
+        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } | .RemoveShaderCache { .. } | .RemoveShaderCaches { .. } | .BackUpShaderCache { .. } => {
             let text = ""
             let why = ""
             try { text = tidy(job, dirs, data, config, words, programs)? } catch {
-                e => { why = e.why.clone() }
+                proton.core.archive.Failure { why: w } => { why = w.clone() }
+                std.sys.IoError { kind, path: p } => { why = "io error" }
             }
             out.push(.Tidied { text: text, why: why })
         }
@@ -616,6 +653,19 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
             out.push(.Unused { items: items })
             if unread { out.push(.Failed { what: "unread_files", why: world.diagnostics[0].problem.clone() }) }
+            return out
+        }
+        .FindShaderCaches { launcher } => {
+            let items: Vec<(str, u64)> = []
+            // Read shader caches for Steam launchers
+            if launcher.kind == .Steam {
+                let caches = proton.core.cleanup.shader_caches(launcher.root) ?? []
+                for cache in caches {
+                    let size = proton.core.install.size_of(cache)
+                    items.push((cache.clone(), size))
+                }
+            }
+            out.push(.ShaderCaches { items: items, why: "" })
             return out
         }
         // Jobs handled above and network jobs run on other tasks.

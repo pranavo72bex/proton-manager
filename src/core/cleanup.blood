@@ -303,7 +303,7 @@ pub fn pack(prefix: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys
 }
 
 /// The shader cache folders in a Steam library.
-fn shader_caches(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
+pub fn shader_caches(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
     let result: Vec<str> = []
     let libraries: Vec<str> = []
     for library in proton.core.scan.steam_libraries(root) {
@@ -329,18 +329,17 @@ fn shader_caches(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.core
     result
 }
 
-/// Checks if a shader cache path is valid (in the list of found caches)
-fn is_shader_cache(path: str, caches: Vec<str>) -> bool needs { std.sys.Fs } {
-    for cache in caches {
-        if proton.core.paths.canonicalize(path) == proton.core.paths.canonicalize(cache) { return true }
-    }
-    false
+/// Back up one shader cache. Fails unless `shader_caches(root)` contains exactly `path`, then returns the backup path from `back_up`.
+pub fn backup_one_shader_cache(name: str, root: str, path: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let caches = shader_caches(root)?
+    if !caches.contains(path) { fail failure("path is not a shader cache") }
+    back_up(name, path, dir)?
 }
 
 /// Remove a specific shader cache folder. Fails if the game is running or if the path is not a known shader cache.
-fn remove_shader_cache(root: str, path: str, launcher: proton.core.models.Launcher) -> bool needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+pub fn remove_shader_cache(root: str, path: str, launcher: proton.core.models.Launcher) -> bool needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
     let caches = shader_caches(root)?
-    if !is_shader_cache(path, caches) { fail failure("not a shader cache") }
+    if !caches.contains(path) { fail failure("not a shader cache") }
     if proton.core.processes.game_running() { fail failure("a game is running") }
     if proton.core.processes.running(launcher) { fail failure("launcher is running") }
     // Try to remove the directory
@@ -348,46 +347,22 @@ fn remove_shader_cache(root: str, path: str, launcher: proton.core.models.Launch
     true
 }
 
-/// The total size of shader caches to delete.
-fn shader_cache_size(root: str, paths: Vec<str>) -> u64 needs { std.sys.Fs } {
-    let total: u64 = 0
-    for path in paths {
-        total += proton.core.install.size_of(path)
-    }
-    total
-}
-
-/// Check if any game using this shader cache is running.
-fn any_game_running(launcher: proton.core.models.Launcher) -> bool needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
-    proton.core.processes.game_running() || proton.core.processes.running(launcher)
-}
-
 /// Delete chosen shader caches and return total size freed.
-pub fn delete_chosen_shader_caches(root: str, paths: Vec<str>, launcher: proton.core.models.Launcher) -> u64 needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+pub fn delete_chosen_shader_caches(root: str, paths: Vec<str>, launcher: proton.core.models.Launcher) -> (u64, Vec<(str, str)>) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
     let freed: u64 = 0
-    for path in paths {
-        if proton.core.paths.dir_exists(path) {
-            let size = proton.core.install.size_of(path)
-            let _ = std.sys.Fs.remove_tree(path)?;
-            freed = freed + size
-        }
-    }
-    freed
-}
-
-/// Back up one shader cache with the same pack function as the prefix backup.
-pub fn backup_one_shader_cache(name: str, prefix: str, dir: str, root: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let failed: Vec<(str, str)> = []
     let caches = shader_caches(root)?
-    for cache in caches {
-        if proton.core.paths.basename(cache) == proton.core.paths.basename(prefix) {
-            let date = std.sys.command("date")
-            date.args = ["+%Y-%m-%d-%H%M%S"]
-            let time = (std.sys.Process.run(date) ?? fail failure("the time is unknown")).stdout.trim().clone()
-            if time.is_empty() { fail failure("the time is unknown") }
-            let _ = std.sys.Fs.make_dir_all(dir)?
-            let _ = pack(prefix, dir, "${file_name(name)}-$time.tar.gz")?
-            break
+    for path in paths {
+        if !caches.contains(path) {
+            failed.push((path.clone(), "not a shader cache")); continue
         }
+        let size = proton.core.install.size_of(path)
+        try { remove_shader_cache(root, path, launcher)? }
+        catch {
+            proton.core.archive.Failure { why } => { failed.push((path.clone(), why.clone())); continue }
+            std.sys.IoError { kind, path: p } => { failed.push((path.clone(), "io error")); continue }
+        }
+        freed = freed + size
     }
-    ""
+    (freed, failed)
 }

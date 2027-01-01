@@ -78,27 +78,6 @@ fn badges(s: proton.state.State, game: proton.core.models.Game, mut v: ui.View<p
         tag_label(mut v, "anti-cheat", proton.i18n.t(s.lang, word), color)
         break
     }
-    // Show detailed anti-cheat info if available
-    if !s.anti_cheat_detail.is_empty() {
-        for (app_id, ac_status, detail) in s.anti_cheat_detail {
-            if app_id != game.app_id { continue }
-            if detail is .Some(d) {
-                // Show anti-cheat name
-                let ac_name = d.name.clone()
-                tag_label(mut v, "anti-cheat-name", ac_name, if !d.name.is_empty() { warning_color() } else { muted_color() })
-                // Show link if available
-                if d.link != "" {
-                    let link_text = proton.i18n.t(s.lang, "anti-cheat-link")
-                    pill(mut v, "anti-cheat-link-${app_id}", link_text, .Plain, true, .Refresh)
-                }
-                // Show date
-                if d.date != "" {
-                    let date_text = proton.i18n.t(s.lang, "anti-cheat-date")
-                    tag_label(mut v, "anti-cheat-date", date_text, muted_color())
-                }
-            }
-        }
-    }
     let rating = proton.core.compat.rating_of(s.ratings, game.app_id) ?? return
     let name = proton.core.compat.rating_name(rating.tier ?? "") ?? return
     let color = match name { "Native" | "Platinum" | "Gold" => success_color(), "Borked" => warning_color(), _ => muted_color() }

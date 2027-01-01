@@ -35,7 +35,7 @@ END
 git grep -nE 'i18n\.t\([a-z.]+, "[a-z]+-' -- src
 ```
 
-Until tasks 5, 22 and 25 are done, the first one names their keys. Names of view parts, such as the second argument of `pill`, are not translation keys.
+Until tasks 5 and 22 are done, the first one names their keys. Names of view parts, such as the second argument of `pill`, are not translation keys.
 
 **Adding a button that does slow work.** Copy `FindUnused`. Search for that word in each file, in this order:
 
@@ -108,7 +108,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 15 | Free disk space | - | done | |
 | 14 | Uninstall all versions | - | done | |
 | 21 | Edit DLL overrides | - | doing | |
-| 25 | More about anti-cheat | - | open | |
+| 25 | More about anti-cheat | - | done | |
 | 5 | Shader caches | - | open | |
 | 22 | Shader caches: clean several | 5 | open | |
 | 8 | Warn about tools with the same name | - | open | |
@@ -669,33 +669,6 @@ Other real values: `gpu` "Radeon RX 590"; `os` "Manjaro Linux", "Debian GNU/Linu
 
 **Tests:** see each part.
 
-### Task 25: More about anti-cheat (easy)
-
-**Read first:** `anti_cheat`, `anti_cheat_detail` and `read_anti_cheat_detail` in `src/core/compat.blood`; `badges` in `src/ui/games.blood` and in `src/jobs.blood`; `anti_cheat_detail` in `src/state.blood`
-
-An earlier round ticked this task, but the code has faults and no tests. One entry of the real list (1,167 games):
-
-```json
-{"name": "Example", "status": "Supported", "reference": "https://example.com/news", "anticheats": ["Easy Anti-Cheat", "BattlEye"], "dateChanged": "2024-01-19T04:40:56.000Z", "storeIds": {"steam": "570"}}
-```
-
-`reference` is empty for 1,033 of them. `status` is Broken, Running, Supported, Denied or Planned. `dateChanged` can also look like `2026-12-03T02:13:03.0000000-05:00`.
-
-Write a failing test for each fault first, then correct it:
-
-- [ ] `game.get("reference")?` and `game.get("dateChanged")?`: one game without the field loses the whole list. Use `?? .Null`.
-- [ ] An unknown status becomes `.Works`. Skip the game, as `anti_cheat` does.
-- [ ] An empty `reference` becomes a link to ProtonDB, which is not the source. Use `""`. Use `""` also for a link that does not start with `https://`.
-- [ ] A game without names in `anticheats` gets no detail, so its date and link are lost. Return a detail with an empty `name`.
-- [ ] The two functions read the same list twice. Let `anti_cheat` take its list from `anti_cheat_detail`.
-- [ ] `badges` in `games.blood`: the link button sends `.Refresh`. It must send `.Open(link)`. Use `.Open` only for a link from the function above.
-- [ ] The keys are wrong: the code asks for `anti-cheat-link` and `anti-cheat-date`. The right ones are `anti_cheat_link` and `anti_cheat_date`. They are in `locales/` but not in `src/i18n.blood`, like `anti_cheat_name` and `anti_cheat_date_old`. Add all four to the 7 catalogs, and give `anti_cheat_link` the words "Source" and `anti_cheat_date_old` "This may be out of date".
-- [ ] Show the date itself: its first 10 letters. Show it, the names and the link on the game's page (`help_page`), not as more labels in the list of games. The list keeps the one label it had.
-- [ ] `pub fn is_old(date: str, today: str) -> bool` in `compat.blood`: both start with `YYYY-MM-DD`. It is old if `date` is before the same day one year earlier; the text order is the date order. An empty or damaged date is not old. `today` comes from `history.now()` in the job `badges`.
-- [ ] For `.Works`, add the sentence: "It works only if the game's developer turned on Linux support." Add its key in all 14 places.
-
-**Tests:** in `compat_tests.blood`: two anti-cheats; no `dateChanged`; no `reference`; an `http` link; an unknown status; `is_old` with 364 and 366 days. In `ui_tests.blood`: the button sends `.Open` with the link, and a game without a link has no button.
-
 ### Task 26: Signatures of downloads (no code: a note and an end)
 
 Checked on 2027-01-01 (newest releases of the sources in `src/core/releases.blood`): no `.sig`, `.asc` or `.minisig` file was found. Only Rosemary has attestations (`*.intoto.jsonl`). Most sources have SHA-256 or SHA-512 sums, which the app checks. Sources that build in GitHub Actions were not checked.
@@ -1030,8 +1003,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **2. Anti-cheat**
 
-- There: whether it works on Linux
-- Task 25: Easy Anti-Cheat; BattlEye; others; extra setup; link; date; old information; support is not the same as turned on
+- There: whether it works on Linux; Easy Anti-Cheat; BattlEye; others; extra setup; link; date; old information; support is not the same as turned on
 
 **2. Backup and sharing**
 

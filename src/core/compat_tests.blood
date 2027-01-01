@@ -5,6 +5,22 @@ const LIST: str = "[{\"name\":\"A\",\"status\":\"Running\",\"storeIds\":{\"steam
 fn bad_tier(text: str) -> bool { try { let _ = tier(text)?; false } catch { _ => true } }
 fn bad_list(text: str) -> bool { try { let _ = anti_cheat(text)?; false } catch { _ => true } }
 
+fn detail_of(text: str, app_id: u64) -> Option<AntiCheatDetail> fails { proton.core.archive.Failure } {
+    let list = anti_cheat_detail(text)?
+    for (id, _, detail) in list { if id == app_id { return detail.clone() } }
+    .None
+}
+
+fn has_detail(text: str, app_id: u64, name: str, link: str, date: str) -> bool fails { proton.core.archive.Failure } {
+    let list = anti_cheat_detail(text)?
+    for (id, _, detail) in list {
+        if id != app_id { continue }
+        if detail is .Some(d) { return d.name == name && d.link == link && d.date == date }
+        return false
+    }
+    false
+}
+
 test "reads both sources" {
     let list = anti_cheat(LIST)?
     assert list.len() == 2
@@ -14,6 +30,28 @@ test "reads both sources" {
     assert tier("{\"tier\":\"pending\"}")? is .None
     assert bad_tier("<html>")
     assert bad_list("<html>") && bad_list("{}")
+}
+
+test "anti-cheat detail keeps names, an https link and the date" {
+    let text = "[{\"name\":\"Example\",\"status\":\"Supported\",\"reference\":\"https://example.com/news\",\"anticheats\":[\"Easy Anti-Cheat\",\"BattlEye\"],\"dateChanged\":\"2024-01-19T04:40:56.000Z\",\"storeIds\":{\"steam\":\"570\"}},{\"name\":\"NoDate\",\"status\":\"Running\",\"reference\":\"https://example.com/news\",\"anticheats\":[\"BattlEye\"],\"storeIds\":{\"steam\":\"571\"}},{\"name\":\"NoRef\",\"status\":\"Running\",\"dateChanged\":\"2024-01-19T04:40:56.000Z\",\"anticheats\":[\"BattlEye\"],\"storeIds\":{\"steam\":\"572\"}},{\"name\":\"Http\",\"status\":\"Running\",\"reference\":\"http://example.com/news\",\"anticheats\":[\"BattlEye\"],\"storeIds\":{\"steam\":\"573\"}},{\"name\":\"NoNames\",\"status\":\"Running\",\"reference\":\"https://example.com/news\",\"dateChanged\":\"2024-01-19T04:40:56.000Z\",\"storeIds\":{\"steam\":\"574\"}},{\"name\":\"Odd\",\"status\":\"New word\",\"storeIds\":{\"steam\":\"575\"}}]"
+    let all = anti_cheat_detail(text)?
+    assert all.len() == 5
+    assert has_detail(text, 570, "Easy Anti-Cheat, BattlEye", "https://example.com/news", "2024-01-19T04:40:56.000Z")?
+    assert has_detail(text, 571, "BattlEye", "https://example.com/news", "")?
+    assert has_detail(text, 572, "BattlEye", "", "2024-01-19T04:40:56.000Z")?
+    assert has_detail(text, 573, "BattlEye", "", "")?
+    assert has_detail(text, 574, "", "https://example.com/news", "2024-01-19T04:40:56.000Z")?
+    assert detail_of(text, 575)? is .None
+}
+
+test "an anti-cheat date is old after one year" {
+    assert !is_old("2024-01-21", "2025-01-19")
+    assert is_old("2024-01-18", "2025-01-19")
+    assert !is_old("2024-01-20", "2025-01-19")
+    assert is_old("2024-01-18T04:40:56.000Z", "2025-01-19 10:00")
+    assert !is_old("", "2025-01-19")
+    assert !is_old("not-a-date", "2025-01-19")
+    assert !is_old("2024-01-18", "")
 }
 
 test "only missing and old ratings are asked for" {

@@ -50,6 +50,11 @@ pub enum Msg {
     DeleteBackup { path: str }
     RemoveLeftover { path: str }
     FindUnused
+    FindShaderCaches
+    RemoveShaderCache { path: str }
+    ChooseShaderCache { path: str }
+    ChooseAllShaderCaches
+    RemoveChosenShaderCaches
     /// Makes the text for a bug report, to show it or to copy it at once.
     MakeReport { copy: bool }
     GetSteam

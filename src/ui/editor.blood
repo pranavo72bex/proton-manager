@@ -520,6 +520,43 @@ fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.co
             pill(mut v, "reset-prefix", proton.i18n.t(s.lang, word), .Danger, there && e.can_replace, .ResetPrefix { game_index: idx })
         }, false, proton.i18n.t(s.lang, "what_prefix"))
     }
+    if s.settings.badges && launcher.kind == .Steam && game.program is .None {
+        let ac_status: Option<proton.core.compat.AntiCheat> = .None
+        let ac_detail: Option<proton.core.compat.AntiCheatDetail> = .None
+        for (app_id, status, detail) in s.anti_cheat_detail {
+            if app_id == game.app_id { ac_status = .Some(status.clone()); ac_detail = detail.clone() }
+        }
+        if ac_status is .Some(_) || ac_detail is .Some(_) {
+            v.col("anti-cheat-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
+                mut v => {
+                    if ac_status is .Some(status) {
+                        let (word, color) = match status {
+                            .Works => ("anti_cheat_works", success_color())
+                            .Blocked => ("anti_cheat_blocked", warning_color())
+                            .Planned => ("anti_cheat_planned", muted_color())
+                        }
+                        card_heading(mut v, "anti-cheat-title", proton.i18n.t(s.lang, word))
+                        if status == .Works { v.text("anti-cheat-note", proton.i18n.t(s.lang, "anti_cheat_works_note"), plain_text_style(mut v, muted_color())) }
+                    }
+                    if ac_detail is .Some(d) {
+                        if !d.name.is_empty() {
+                            setting_row(mut v, "anti-cheat-name", proton.i18n.t(s.lang, "anti_cheat_name"), "", { mut v => tag_label(mut v, "anti-cheat-names", d.name.clone(), warning_color()) })
+                        }
+                        if !d.link.is_empty() {
+                            pill(mut v, "anti-cheat-source", proton.i18n.t(s.lang, "anti_cheat_link"), .Plain, true, .Open(d.link.clone()))
+                        }
+                        if !d.date.is_empty() {
+                            let day = if d.date.len() >= 10 { d.date[0..10].clone() } else { d.date.clone() }
+                            setting_row(mut v, "anti-cheat-date", proton.i18n.t(s.lang, "anti_cheat_date"), "", { mut v =>
+                                tag_label(mut v, "anti-cheat-day", day.clone(), muted_color())
+                                if d.old { tag_label(mut v, "anti-cheat-old", proton.i18n.t(s.lang, "anti_cheat_date_old"), warning_color()) }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
     let backups: Vec<proton.core.cleanup.Backup> = []
     for one in s.backups { if proton.core.cleanup.is_of(one, game) { backups.push(one.clone()) } }
     if backups.is_empty() { return }

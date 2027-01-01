@@ -443,6 +443,81 @@ test "the DLL overrides of a game have their buttons, except the one of OptiScal
     assert texts.contains(proton.i18n.t(s.lang, "dll_name_bad"))
 }
 
+/// The buttons of a page, each pressed once, with the message it sent.
+fn pressed_buttons(s: proton.state.State, w: f32, h: f32) -> Vec<(str, proton.msg.Msg)> {
+    let scene: ui.Scene<proton.msg.Msg> = ui.Scene.new(w, h)
+    let ears = Ears {}
+    let text = ui.OutlineText {}
+    let hand = Hand { s: s.clone() }
+    let _ = ui.Scene.step_outline_with(mut scene, hand, mut ears, text, draw_hand)
+    let reached: Set<ui.Id> = Set.new()
+    let out: Vec<(str, proton.msg.Msg)> = []
+    for _ in 0u64..40 {
+        let round: Set<ui.Id> = Set.new()
+        while true {
+            send(mut scene, mut hand, .Key { key: .Tab })
+            let _ = ui.Scene.step_outline_with(mut scene, hand, mut ears, text, draw_hand)
+            let at = scene.focused()
+            if round.contains(at) { break }
+            round.insert(at)
+            if reached.contains(at) { continue }
+            reached.insert(at)
+            let name = ""
+            for (id, role, words) in ears.spoken {
+                if id == at && role == .Button {
+                    name = words.clone()
+                    if name.is_empty() { for (of, action) in ears.actions { if of == at { name = action.clone() } } }
+                    break
+                }
+            }
+            if name.is_empty() { continue }
+            let before = hand.got.len()
+            send(mut scene, mut hand, .Key { key: ui.KeyIn.Enter })
+            if hand.got.len() > before {
+                for nth in before..hand.got.len() { out.push((name.clone(), hand.got[nth].clone())) }
+            }
+        }
+        let left = false
+        for (id, role, _) in ears.spoken { if role == .Button && !reached.contains(id) { left = true } }
+        if !left { break }
+        send(mut scene, mut hand, .Wheel { x: 636.0, y: 340.0, dy: 72.0 })
+        let _ = ui.Scene.step_outline_with(mut scene, hand, mut ears, text, draw_hand)
+    }
+    out
+}
+
+test "the anti-cheat link opens the source, and a game without a link has none" {
+    let base = sample_state()
+    base.settings.advanced = true
+    base.settings.badges = true
+    base.anti_cheat_detail = [(400u64, .Works, .Some(proton.core.compat.AntiCheatDetail { name: "Easy Anti-Cheat", link: "https://example.com/news", date: "2024-01-19T04:40:56.000Z", old: true }))]
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        proton.state.apply(mut base, .OpenEditor(0))
+        proton.state.apply(mut base, .Editor(.Page(.Help)))
+    }
+    let opened: Vec<str> = []
+    let source = false
+    for (name, msg) in pressed_buttons(base, 1060.0, 680.0) {
+        if name == proton.i18n.t(base.lang, "anti_cheat_link") { source = true }
+        if msg is .Open(url) { opened.push(url.clone()) }
+    }
+    assert source && opened.contains("https://example.com/news")
+    let plain = sample_state()
+    plain.settings.advanced = true
+    plain.settings.badges = true
+    plain.anti_cheat_detail = [(400u64, .Works, .Some(proton.core.compat.AntiCheatDetail { name: "Easy Anti-Cheat", link: "", date: "", old: false }))]
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        proton.state.apply(mut plain, .OpenEditor(0))
+        proton.state.apply(mut plain, .Editor(.Page(.Help)))
+    }
+    let absent = false
+    for (name, msg) in pressed_buttons(plain, 1060.0, 680.0) {
+        if name == proton.i18n.t(plain.lang, "anti_cheat_link") { absent = true }
+        if msg is .Open(url) { if url.contains("example.com") { absent = true } }
+    }
+    assert !absent
+}
+
 test "a page with 355 versions is drawn again without more memory" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample_state()

@@ -393,7 +393,7 @@ fn net_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<p
     }
 }
 
-fn lists_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, env: std.sys.EnvMap) needs { http.Client, std.sys.Fs, std.sys.Clock } {
+fn lists_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, env: std.sys.EnvMap) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     loop {
         let job = jobs.recv() ?? break
         match job {
