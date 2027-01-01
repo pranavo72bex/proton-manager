@@ -85,7 +85,7 @@ class Loop(unittest.TestCase):
         Path("gaps.md").write_text(GAPS)
         Path(".gitignore").write_text("/target\n")
         for command in (
-            "init -q -b feat/gaps", "config user.name t", "config user.email t@example.com",
+            f"init -q -b {loop.BRANCH}", "config user.name t", "config user.email t@example.com",
             "config commit.gpgsign false", "add -A", "commit -q -m start",
         ):
             subprocess.run(["git", *command.split()], check=True)

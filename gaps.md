@@ -53,10 +53,10 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | Model | writes the code and the tests, and ticks the steps |
 | Script | checks that every step is ticked and no test was removed, then runs `blood check`, `blood test`, `blood lint`, the build and `offline.py` (and the Decky checks if its files changed) |
 | Script | if something is missing or fails: a fresh model gets the message, up to 8 rounds for one task |
-| Script | if all is well: removes the task, sets the row to `done` and commits on `feat/gaps` |
+| Script | if all is well: removes the task, sets the row to `done`, commits on `chore/blood-0.0.28` and pushes it to its pull request |
 | Script | else: puts the work in a stash named `task N`, sets the row to `blocked`, and goes on with the next row |
 
-- It never pushes, merges or changes `main`: the owner does that.
+- It pushes only `chore/blood-0.0.28`. It never merges or changes `main`: the owner does that.
 - Stop it with Ctrl+C. The next start goes on with the row that is `doing`.
 - It waits and tries again when the agent cannot run, such as at a usage limit.
 - It does not start while there are changes that belong to no task.

@@ -6,7 +6,8 @@
   ./loop.py PROGRAM [ARGS...]   any other agent that reads its prompt from standard input
 
 A model that stops early does no harm here: this script, not the model, chooses the task, runs
-the gate, commits, and starts a fresh model until the task is finished or blocked.
+the gate, commits, pushes to the pull request of BRANCH, and starts a fresh model until the task
+is finished or blocked.
 Stop it with Ctrl+C. The next start goes on with the row that is `doing`. Logs: target/loop/.
 """
 
@@ -23,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 GAPS = Path("gaps.md")
 LOGS = Path("target/loop")
-BRANCH = "feat/gaps"
+BRANCH = "chore/blood-0.0.28"
 OWN_FILES = ["loop.py", "loop_test.py"]
 ROUNDS = 8  # fresh models for one task before it is blocked
 ROUND_LIMIT = 2 * 60 * 60
@@ -232,6 +233,9 @@ def prompt_for(text, task, problem):
 def commit(message):
     sh(["git", "add", "-A"])
     sh(["git", "commit", "-m", message])
+    pushed = subprocess.run(["git", "push", "-q", "origin", BRANCH], text=True, capture_output=True, stdin=subprocess.DEVNULL)
+    if pushed.returncode:  # the next push takes this commit along
+        say(f"  not pushed: {pushed.stderr.strip()[:200]}")
 
 
 def block(task, reason):
@@ -314,6 +318,8 @@ def agent_command(words):
 def main(words):
     if words in (["-h"], ["--help"]):
         sys.exit(__doc__)
+    for closed in (signal.SIGHUP, signal.SIGTERM):  # a closed terminal must stop the model too
+        signal.signal(closed, lambda *_: sys.exit("Stopped."))
     os.chdir(ROOT)
     os.environ["PATH"] = f"{Path.home()}/.blood/bin:{os.environ['PATH']}"
     agent = agent_command(words)
