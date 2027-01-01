@@ -109,6 +109,14 @@ fn draw_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
                 }
             })
         }
+        if !s.space.is_empty() {
+            part(mut v, "space", proton.i18n.t(s.lang, "free_space"), "", { mut v =>
+                for (path, free) in s.space {
+                    let note = if free is .Some(bytes) { proton.state.size_text(bytes) } else { "" }
+                    hint_row(mut v, path, path, note, { mut _v => () })
+                }
+            })
+        }
         part(mut v, "report", proton.i18n.t(s.lang, "report"), proton.i18n.t(s.lang, "report_hint"), { mut v =>
             hint_row(mut v, "report-row", proton.i18n.t(s.lang, "report_label"), "", { mut v =>
                 pill(mut v, "show", proton.i18n.t(s.lang, "show_report"), .Plain, !s.tidying, .MakeReport { copy: false })

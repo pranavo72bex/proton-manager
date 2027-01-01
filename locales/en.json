@@ -188,6 +188,7 @@
   "fix_prefix": "Back up and reset the prefix",
   "fix_problem": "Fix a problem",
   "folder_is_known": "This folder is already listed under",
+  "free_space": "Free space",
   "fps_limit": "FPS limit",
   "frame_generation": "Frame generation",
   "frame_timing": "Frame time graph",

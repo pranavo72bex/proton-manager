@@ -188,6 +188,7 @@
   "fix_prefix": "バックアップしてプレフィックスをリセット",
   "fix_problem": "問題を解決",
   "folder_is_known": "このフォルダーはすでに一覧にあります",
+  "free_space": "空き容量",
   "fps_limit": "FPS 上限",
   "frame_generation": "フレーム生成",
   "frame_timing": "フレーム時間のグラフ",

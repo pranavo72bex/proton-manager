@@ -98,7 +98,7 @@ The loop ends only when no row is `open` with all its **Needs** `done`. Then run
 | 7 | Size of a game's prefix | - | done | |
 | 13 | F1 for help | - | done | |
 | 29 | How often to look for updates | - | done | |
-| 15 | Free disk space | - | open | |
+| 15 | Free disk space | - | done | |
 | 14 | Uninstall all versions | - | open | |
 | 21 | Edit DLL overrides | - | open | |
 | 25 | More about anti-cheat | - | open | |
@@ -372,17 +372,6 @@ fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_m
 - [ ] Remove each one with the existing `changes.uninstall`. If one fails, go on and name it at the end.
 
 **Tests:** a used and a locked version stay; a failure does not stop the others.
-
-### Task 15: Free disk space (easy)
-
-**Goal:** the System page shows the free space, and an install that cannot fit stops before the download.
-
-- [ ] Look for a function for free space in `blood guide std`. If there is none, run `df -B1 --output=avail,target <folder>` through `std.sys.Process` and read line 2.
-- [ ] Show the free space for each Steam library and for the cache folder.
-- [ ] Before a download, compare with three times the size of the archive (the archive and its unpacked files). If there is less, show both numbers and do not start.
-- [ ] If the free space is unknown, install as now.
-
-**Tests:** normal output, damaged output, and a folder with a space in its name.
 
 ### Task 16: More facts about the computer (medium)
 
@@ -720,8 +709,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **3. Hardware**
 
-- There: graphics card; gaming tools; processor; graphics driver; kernel; desktop; Wayland or X11; memory
-- Task 15: free disk space
+- There: graphics card; gaming tools; processor; graphics driver; kernel; desktop; Wayland or X11; memory; free disk space for each Steam library and the cache folder
 - Task 16: instruction set; Vulkan version; Mesa version; NVIDIA version; storage type
 
 **3. Diagnostics**

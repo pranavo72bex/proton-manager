@@ -387,6 +387,7 @@ pub fn uninstall(mut s: State, row: ToolRow) needs { proton.core.look.Disk } {
 pub fn refresh(mut s: State, fresh: bool) {
     say(mut s, "")
     s.outbox.push(.Load)
+    if s.view == .System { s.outbox.push(.FreeSpace { launchers: s.launchers.clone() }) }
     if !s.settings.catalog.is_empty() { ask_catalog(mut s, false) }
     ask_lists(mut s, fresh)
 }

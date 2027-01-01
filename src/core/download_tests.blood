@@ -23,6 +23,17 @@ test "a checksum is read from a list of files or alone" {
     assert checksum("$a  other\nshort x\n", "one.tar.gz") == .None
 }
 
+test "free space is read from the second line of df" {
+    assert parse_free_space("Avail Mounted on\n1234567890 /home/u/Steam\n") == .Some(1234567890)
+    // A folder with a space in its name.
+    assert parse_free_space("Avail Mounted on\n42 /home/u/My Games/Steam Library\n") == .Some(42)
+    // Damaged output gives nothing.
+    assert parse_free_space("") == .None
+    assert parse_free_space("Avail Mounted on\n") == .None
+    assert parse_free_space("Avail Mounted on\nnot a number /home/u\n") == .None
+    assert parse_free_space("one line only") == .None
+}
+
 const URL: str = "https://example.org/x.tar.gz"
 
 fn reply(status: u16, fields: [(str, str)], body: str) -> http.StubRoute fails { http.InvalidHeader } {

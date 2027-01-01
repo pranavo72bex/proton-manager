@@ -188,6 +188,7 @@
   "fix_prefix": "Sauvegarder et réinitialiser le préfixe",
   "fix_problem": "Résoudre un problème",
   "folder_is_known": "Ce dossier figure déjà sous",
+  "free_space": "Espace libre",
   "fps_limit": "Limite d’IPS",
   "frame_generation": "Génération d’images",
   "frame_timing": "Graphique des temps d’image",

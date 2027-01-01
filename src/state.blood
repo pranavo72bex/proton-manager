@@ -134,6 +134,8 @@ pub struct State {
     pub prefixes: Set<str> = Set.new()
     pub folders: Vec<proton.jobs.FolderState> = []
     pub sizes: Vec<(str, u64)> = []
+    /// The free bytes of the Steam libraries and of the cache folder.
+    pub space: Vec<(str, Option<u64>)> = []
     /// Prefixes to measure again once the running cleanup job is done.
     pub remeasure: Vec<str> = []
     pub default_tool: Option<str> = .None
@@ -452,6 +454,7 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
                 s.sizes.push((path.clone(), size))
             }
         }
+        .Space { found } => { s.space = found.clone() }
         .Unpacked { launcher, folders, problem } => {
             s.tidying = false
             if !folders.is_empty() {
@@ -692,6 +695,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             s.view = view_from_index(i)
             s.picker = .None
             s.list = .None
+            if s.view == .System { s.outbox.push(.FreeSpace { launchers: s.launchers.clone() }) }
         }
         .Query(q) => { s.query = q }
         .ClosePicker => { s.picker = .None }

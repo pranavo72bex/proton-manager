@@ -76,20 +76,31 @@ pub fn request(url: str, net: Net) -> http.ClientRequest fails { proton.core.arc
     }
 }
 
+/// The free bytes in the second line of `df --output=avail,target`; the first line is its heading.
+pub fn parse_free_space(text: str) -> Option<u64> {
+    let lines = text.lines()
+    if lines.len() < 2 { return .None }
+    let second = lines[1].trim()
+    let words = second.split_whitespace()
+    if words.is_empty() { return .None }
+    try { std.num.parse_u64(words[0])? }
+}
+
+/// The free bytes on the disk of `dir`, or `.None` when the system does not tell.
+pub fn free_space(dir: str) -> Option<u64> needs { std.sys.Process } {
+    let df = std.sys.command("df")
+    df.args = ["-B1", "--output=avail,target", "--", dir.clone()]
+    let answer: Option<std.sys.Output> = try { std.sys.Process.run(df)? }
+    let out = answer ?? return .None
+    parse_free_space(out.stdout)
+}
+
 /// Fails when the disk of `dir` tells that it has less than `needed` bytes free.
 pub fn has_space(dir: str, needed: u64) needs { std.sys.Process } fails { proton.core.archive.Failure } {
-    let df = std.sys.command("df")
-    df.args = ["--output=avail", "-B1", "--", dir.clone()]
-    let answer: Option<std.sys.Output> = try { std.sys.Process.run(df)? }
     // Some file systems do not tell; writing then shows whether there is room.
-    let out = answer ?? return
-    let last = ""
-    for line in out.stdout.lines() { last = line.trim().clone() }
-    let free: Option<u64> = try { std.num.parse_u64(last)? }
-    if free is .Some(free) {
-        if free < needed {
-            fail proton.core.archive.Failure { why: "not enough space in $dir: ${free / 1000000 + 1} MB free, about ${needed / 1000000 + 1} MB needed" }
-        }
+    let free = free_space(dir) ?? return
+    if free < needed {
+        fail proton.core.archive.Failure { why: "not enough space in $dir: ${free / 1000000 + 1} MB free, about ${needed / 1000000 + 1} MB needed" }
     }
 }
 

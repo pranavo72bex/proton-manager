@@ -188,6 +188,7 @@
   "fix_prefix": "Guardar copia y restablecer el prefijo",
   "fix_problem": "Solucionar un problema",
   "folder_is_known": "Esta carpeta ya aparece en",
+  "free_space": "Espacio libre",
   "fps_limit": "Límite de FPS",
   "frame_generation": "Generación de fotogramas",
   "frame_timing": "Gráfico de tiempo de fotogramas",

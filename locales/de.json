@@ -188,6 +188,7 @@
   "fix_prefix": "Prefix sichern und zurücksetzen",
   "fix_problem": "Problem beheben",
   "folder_is_known": "Dieser Ordner steht bereits unter",
+  "free_space": "Freier Speicher",
   "fps_limit": "FPS-Limit",
   "frame_generation": "Frame-Generierung",
   "frame_timing": "Frametime-Diagramm",

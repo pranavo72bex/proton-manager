@@ -26,6 +26,8 @@ pub enum Job {
     /// Sends a request to a launcher and then says `text`.
     Tell { run: proton.core.runner.Run, text: str }
     Sizes { folders: Vec<str> }
+    /// The free space of the Steam libraries and of the cache folder.
+    FreeSpace { launchers: Vec<proton.core.models.Launcher> }
     Unpack { launcher: proton.core.models.Launcher, files: Vec<str> }
     Notify { text: str }
     Install { id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry }
@@ -119,6 +121,8 @@ pub enum Report {
     Listed { feed: proton.core.releases.Provider, entries: Vec<proton.core.feeds.Entry>, problem: str, why: str }
     CatalogRead { sources: Vec<proton.core.releases.Provider>, asked: bool }
     Sizes { found: Vec<(str, u64)> }
+    /// The free bytes of each folder, or `.None` when the system does not tell.
+    Space { found: Vec<(str, Option<u64>)> }
     Unpacked { launcher: proton.core.models.Launcher, folders: Vec<str>, problem: str }
     /// An empty `why` means that it worked.
     Finished { id: str, why: str, unverified: bool, folder: str = "" }
@@ -514,6 +518,18 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             let found: Vec<(str, u64)> = []
             for path in folders { found.push((path.clone(), proton.core.install.size_of(path))) }
             out.push(.Sizes { found: found })
+            return out
+        }
+        .FreeSpace { launchers } => {
+            let folders: Vec<str> = []
+            for launcher in launchers {
+                if launcher.kind != .Steam { continue }
+                for path in proton.core.scan.steam_libraries(launcher.root) { if !folders.contains(path) { folders.push(path.clone()) } }
+            }
+            if !folders.contains(dirs.cache) { folders.push(dirs.cache.clone()) }
+            let found: Vec<(str, Option<u64>)> = []
+            for path in folders { found.push((path.clone(), proton.core.download.free_space(path))) }
+            out.push(.Space { found: found })
             return out
         }
         .Unpack { launcher, files } => {
