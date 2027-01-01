@@ -99,6 +99,7 @@ fn about_part(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pai
         hint_row(mut v, "first", proton.i18n.t(s.lang, "first_steps"), "", { mut v =>
             pill(mut v, "welcome", proton.i18n.t(s.lang, "welcome_again"), .Plain, true, .OpenList(.Welcome))
             pill(mut v, "guide", proton.i18n.t(s.lang, "guide"), .Plain, true, .Open(GUIDE))
+            pill(mut v, "help", proton.i18n.t(s.lang, "help"), .Plain, true, .OpenHelp)
         })
         hint_row(mut v, "credits", proton.i18n.t(s.lang, "credits_label"), "", { mut v => v.text("names", "EDM · pranavo72bex · GPL-3.0-or-later icons", small_text_style(mut v, muted_color())) })
     })

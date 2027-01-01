@@ -1,5 +1,8 @@
 namespace proton.msg
 
+/// Where the README of this app is.
+pub const README: str = "https://github.com/pranavo72bex/proton-manager#readme"
+
 /// Every user action and background result delivered to the state reducer.
 pub enum Msg {
     PickPlace(u64)
@@ -39,6 +42,8 @@ pub enum Msg {
     Play(u64)
     /// Opens a folder, a file or a web page.
     Open(str)
+    /// Opens the README of this app in the browser.
+    OpenHelp
     Copy { text: str, done: str }
     Undo
     RestoreBackup { game_index: u64, path: str }

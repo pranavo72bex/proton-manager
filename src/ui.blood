@@ -75,6 +75,7 @@ fn draw_bar(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Paint
 /// The keys that also work in a dialog. Blood ignores the keys declared behind one, so each dialog declares them again.
 fn window_keys(mut v: ui.View<proton.msg.Msg>) {
     v.key(.Escape, ui.Mods {}, .Escape)
+    v.key(.F { n: 1 }, ui.Mods {}, .OpenHelp)
     // Tab only reaches what is on the screen, so the rest must come into view without a mouse.
     v.key(.PageDown, ui.Mods {}, .ScrollPage { down: true })
     v.key(.PageUp, ui.Mods {}, .ScrollPage { down: false })

@@ -332,6 +332,15 @@ test "opening the editor without a prefix asks for no size" {
     }
 }
 
+test "the help message opens the README" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        apply(mut s, .OpenHelp)
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .Open { what } && what == proton.msg.README
+    }
+}
+
 test "closing the dialog forgets the first click" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()

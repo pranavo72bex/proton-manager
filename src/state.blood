@@ -747,6 +747,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
         .Select(idx) => { toggle_selected(mut s, idx) }
         .Play(idx) => { play(mut s, idx) }
         .Open(what) => { s.outbox.push(.Open { what: what }) }
+        .OpenHelp => { s.outbox.push(.Open { what: proton.msg.README.clone() }) }
         .Copy { text, done } => {
             s.copied = text
             if !done.is_empty() { say(mut s, done) }

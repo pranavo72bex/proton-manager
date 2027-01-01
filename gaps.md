@@ -96,7 +96,7 @@ The loop ends only when no row is `open` with all its **Needs** `done`. Then run
 | Task | What | Needs | Status | Note |
 |---|---|---|---|---|
 | 7 | Size of a game's prefix | - | done | |
-| 13 | F1 for help | - | open | |
+| 13 | F1 for help | - | done | |
 | 29 | How often to look for updates | - | open | |
 | 15 | Free disk space | - | open | |
 | 14 | Uninstall all versions | - | open | |
@@ -361,16 +361,6 @@ fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_m
 - [ ] **Part A:** a function that turns the parsed file back into bytes, with no button. Test: read then write gives exactly the same bytes, for every example in the tests. If the parser drops anything, keep it first. Stop here if this test cannot pass.
 - [ ] **Part B:** a function that adds one entry. Do nothing if an entry with the same program is there. Test: the other entries keep their bytes.
 - [ ] **Part C:** the button. Never write while Steam runs. Keep a backup of `shortcuts.vdf`. For the AppImage, use the path in the variable `APPIMAGE`, not the temporary folder.
-
-### Task 13: Press F1 for help (easy)
-
-**Read first:** the `v.key(...)` lines in `src/ui.blood`; how `src/ui/tools.blood` opens the release notes page
-
-- [ ] Find the name of the F1 key in the `ui` package. If it has none, use Ctrl+H.
-- [ ] Add a message that opens the README of this project in the browser, in the same way as the release notes.
-- [ ] Add a "Help" button in the "About" part of the settings, for the mouse and the controller.
-
-**Test:** the key gives the message, and the message puts one "open" job in the outbox.
 
 ### Task 14: Uninstall all versions of one tool (easy)
 
@@ -868,10 +858,9 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **13. Maintenance**
 
-- There: native, Flatpak and Snap Steam; separate libraries; notifications; progress; cancel; partial downloads; cached lists; clean the cache; mirror; check size and digest; installation guide in `README.md`
+- There: native, Flatpak and Snap Steam; separate libraries; notifications; progress; cancel; partial downloads; cached lists; clean the cache; mirror; check size and digest; installation guide in `README.md`; F1 opens the README
 - Task 8: show duplicate names; games they affect
 - Task 27: repair the names; continue an interrupted repair; shared folders
-- Task 13: F1
 - Task 40 (confirm): troubleshooting guide
 
 **14. Distribution**

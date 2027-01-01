@@ -547,7 +547,7 @@ fn key_word(msg: proton.msg.Msg) -> str {
     match msg {
         .FocusSearch => "search", .Refresh => "refresh", .ChooseFile => "files", .PasteFiles(_) => "paste", .Set(.Sidebar(true)) => "sidebar",
         .PickView(at) => if at == proton.state.view_index(.Settings) { "settings" } else { "" }
-        .Escape => "escape", .ScrollPage { down } => if down { "down" } else { "up" }, _ => "",
+        .OpenHelp => "help", .Escape => "escape", .ScrollPage { down } => if down { "down" } else { "up" }, _ => "",
     }
 }
 
@@ -565,6 +565,7 @@ test "every key of the window sends its message" {
         (.Char { ch: 'v' }, ctrl, "paste"),
         (.Char { ch: 'b' }, ctrl, "sidebar"),
         (.Char { ch: ',' }, ctrl, "settings"),
+        (.F { n: 1 }, ui.Mods {}, "help"),
         (.Escape, ui.Mods {}, "escape"),
         (.PageDown, ui.Mods {}, "down"),
         (.PageUp, ui.Mods {}, "up"),
