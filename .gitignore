@@ -9,3 +9,4 @@
 *.o
 *.obj
 /proton_manager
+__pycache__/

@@ -375,6 +375,7 @@ translate the values.
   src/**/*_tests.blood   tests, beside the code they test
   src/bench.blood        speed tests, for `blood bench`
   offline.py             the whole program against stand-in launchers and a local server
+  loop.py                lets a model do the tasks of gaps.md one by one; tested by loop_test.py
 integrations/decky/      Decky plugin
 packaging/               packages, build machine setup and measurements
 ```
