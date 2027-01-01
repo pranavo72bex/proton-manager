@@ -309,6 +309,29 @@ test "a prefix reset needs two clicks and runs once" {
     }
 }
 
+test "opening the editor asks for the size of the prefix once" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.prefixes.insert("/p")
+        apply(mut s, .OpenEditor(0))
+        let asked = 0
+        for job in s.outbox { if job is .Sizes { folders } { asked += folders.len() } }
+        assert asked == 1
+        apply(mut s, .OpenEditor(0))
+        asked = 0
+        for job in s.outbox { if job is .Sizes { folders } { asked += folders.len() } }
+        assert asked == 1
+    }
+}
+
+test "opening the editor without a prefix asks for no size" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        apply(mut s, .OpenEditor(0))
+        for job in s.outbox { assert !(job is .Sizes { .. }) }
+    }
+}
+
 test "closing the dialog forgets the first click" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()

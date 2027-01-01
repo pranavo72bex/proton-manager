@@ -95,7 +95,7 @@ The loop ends only when no row is `open` with all its **Needs** `done`. Then run
 
 | Task | What | Needs | Status | Note |
 |---|---|---|---|---|
-| 7 | Size of a game's prefix | - | open | |
+| 7 | Size of a game's prefix | - | done | |
 | 13 | F1 for help | - | open | |
 | 29 | How often to look for updates | - | open | |
 | 15 | Free disk space | - | open | |
@@ -277,18 +277,6 @@ The commands, from the Protontricks README:
 - [ ] Show the button beside the `log_dll` cause too.
 
 **Tests:** the arguments for the normal program and the Flatpak; a component that is not in the list is refused; no button for Lutris or without a prefix.
-
-### Task 7: Size of a game's prefix (easy)
-
-**Goal:** the prefix card in the game editor shows how much space the prefix takes.
-
-**Read first:** `prefix-card` in `src/ui/editor.blood`; the job `Sizes` in `src/jobs.blood`; `s.sizes` in `src/state.blood`; `size_text` in `src/state_tools.blood`
-
-- [ ] When the editor of one game opens and the prefix exists, put `.Sizes { folders: [prefix] }` in the outbox. The result is already stored in `s.sizes`.
-- [ ] Show `size_text(...)` in the card once the size is known. Show nothing before that.
-- [ ] Measure again after a reset or a restore.
-
-**Test:** in `state_tests.blood`, opening the editor asks for the size once; without a prefix it does not ask.
 
 ### Task 8: Warn about two tools with the same name (medium)
 
@@ -701,8 +689,8 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **1. Prefix manager**
 
-- There: backup; restore; open the folder; delete unused prefixes
-- Tasks 7, 18: size
+- There: backup; restore; open the folder; delete unused prefixes; size of a game's prefix
+- Task 18: size of all prefixes
 - Task 18: browse; 32 or 64-bit; which game uses it; warning when in use
 - Task 19: clone
 - Task 6: installed Windows components

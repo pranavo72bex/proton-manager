@@ -192,6 +192,14 @@ pub fn tool_choices(s: State, launcher_id: str) -> Vec<str> {
     names
 }
 
+/// Asks for the size of a prefix, unless it is already known or asked for.
+fn ask_size(mut s: State, prefix: str) {
+    if prefix.is_empty() { return }
+    for (path, _) in s.sizes { if path == prefix { return } }
+    for job in s.outbox { if job is .Sizes { folders } { for path in folders { if path == prefix { return } } } }
+    s.outbox.push(.Sizes { folders: [prefix.clone()] })
+}
+
 pub fn open_editor(mut s: State, idx: u64) needs { proton.core.look.Disk } {
     if idx >= s.games.len() { return }
     let game = s.games[idx].clone()
@@ -209,6 +217,7 @@ pub fn open_editor(mut s: State, idx: u64) needs { proton.core.look.Disk } {
     s.editor = .Some(e)
     s.outbox.push(.FindPrograms { launcher_id: game.launcher_id.clone(), app_id: game.app_id, folder: game.folder.clone(), program: game.program.clone() })
     s.outbox.push(.ReadFrames { launcher_id: game.launcher_id.clone(), app_id: game.app_id })
+    if s.prefixes.contains(game.prefix) { ask_size(mut s, game.prefix) }
     if !s.settings.advanced { open_page(mut s, .Help) }
 }
 

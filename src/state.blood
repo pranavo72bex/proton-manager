@@ -136,6 +136,8 @@ pub struct State {
     pub prefixes: Set<str> = Set.new()
     pub folders: Vec<proton.jobs.FolderState> = []
     pub sizes: Vec<(str, u64)> = []
+    /// Prefixes to measure again once the running cleanup job is done.
+    pub remeasure: Vec<str> = []
     pub default_tool: Option<str> = .None
     /// What is downloaded; while `running`, the first one is in work.
     pub queue: Vec<Download> = []
@@ -473,9 +475,15 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
         }
         .Tidied { text, why } => {
             s.tidying = false
+            let again = s.remeasure.clone()
+            s.remeasure = []
             if why.is_empty() {
                 keep_unused(mut s)
                 say(mut s, text)
+                for path in again {
+                    s.sizes.retain(|one| one.0 != path)
+                    s.outbox.push(.Sizes { folders: [path.clone()] })
+                }
             } else {
                 fail_with(mut s, "cleanup_failed", why)
             }
@@ -757,12 +765,14 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             if idx >= s.games.len() || s.tidying { return }
             let game = s.games[idx].clone()
             if !confirmed(mut s, game.prefix) { return }
+            if !game.prefix.is_empty() && !s.remeasure.contains(game.prefix) { s.remeasure.push(game.prefix.clone()) }
             start_tidy(mut s, .Reset { app_id: game.app_id, launcher_id: game.launcher_id.clone() })
         }
         .RestoreBackup { game_index: idx, path } => {
             if idx >= s.games.len() || s.tidying { return }
             let game = s.games[idx].clone()
             if !confirmed(mut s, path) { return }
+            if !game.prefix.is_empty() && !s.remeasure.contains(game.prefix) { s.remeasure.push(game.prefix.clone()) }
             start_tidy(mut s, .Restore { app_id: game.app_id, launcher_id: game.launcher_id.clone(), backup: path.clone() })
         }
         .DeleteBackup { path } => {
