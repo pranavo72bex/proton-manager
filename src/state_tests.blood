@@ -218,6 +218,43 @@ test "a failed remove keeps the state and shows the reason" {
     }
 }
 
+test "remove all versions leaves locked and used ones" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.installed_rows = [
+            ToolRow { source: "proton-ge", name: "One", path: "/t/a", installed: true },
+            ToolRow { source: "proton-ge", name: "Two", path: "/t/b", installed: true },
+            ToolRow { source: "proton-ge", name: "Three", path: "/t/c", installed: true },
+        ]
+        s.settings.kept = ["/t/c"]
+        s.games[0].runner = .Some("a")
+        s.outbox = []
+        apply(mut s, .RemoveAll("proton-ge"))
+        // First click: no job, and the words say how many and which games.
+        assert s.outbox.is_empty()
+        assert s.banner.contains("1") && s.banner.contains("Dota 2")
+        apply(mut s, .RemoveAll("proton-ge"))
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .RemoveAll { .. }
+        match s.outbox[0] {
+            .RemoveAll { paths, .. } => assert paths.len() == 1 && paths[0].0 == "/t/b"
+            _ => assert false
+        }
+    }
+}
+
+test "a failed remove of all versions names the failure and keeps the rest" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.removing = "remove-all:proton-ge"
+        apply(mut s, .Report(.RemovedAll { removed: 2, failed: [("Three", "disk full")] }))
+        assert s.removing.is_empty()
+        assert s.error.contains("Three") && s.error.contains("disk full")
+        apply(mut s, .Report(.RemovedAll { removed: 2, failed: [] }))
+        assert s.error.is_empty() && s.banner.contains("2")
+    }
+}
+
 test "loading again keeps the choice of the default tool open" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()

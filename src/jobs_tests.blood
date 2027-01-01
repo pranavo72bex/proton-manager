@@ -109,6 +109,28 @@ test "a tool is not called unused when another launcher cannot be read" {
     }
 }
 
+test "removing all versions goes on after a failure" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
+        let root = "/home/u/.local/share/Steam"
+        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/One")?
+        std.sys.Fs.make_dir_all("$root/compatibilitytools.d/Two")?
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        let launcher = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: root.clone(), packaging: .System }
+        let paths: Vec<(str, str)> = [("$root/compatibilitytools.d/One", "One"), ("/not/a/tool", "Bad"), ("$root/compatibilitytools.d/Two", "Two")]
+        let out = files(.RemoveAll { launcher: launcher, paths: paths }, dirs)
+        assert out.len() == 1
+        match out[0] {
+            .RemovedAll { removed, failed } => {
+                assert removed == 2
+                assert failed.len() == 1 && failed[0].0 == "Bad"
+            }
+            _ => assert false
+        }
+        assert !std.sys.Fs.exists("$root/compatibilitytools.d/One")?
+        assert !std.sys.Fs.exists("$root/compatibilitytools.d/Two")?
+    }
+}
+
 test "the copy job copies old settings and reports an error" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }

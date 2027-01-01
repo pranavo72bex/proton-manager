@@ -324,6 +324,8 @@
   "recommended_version": "Versión recomendada",
   "refresh": "Actualizar",
   "reinstall": "Reinstalar",
+  "remove_all": "Quitar todas las versiones",
+  "versions_removed": "Versiones quitadas",
   "release_notes": "Notas de la versión",
   "remove_folder": "Quitar de la lista (los archivos se conservan)",
   "rename": "Renombrar",

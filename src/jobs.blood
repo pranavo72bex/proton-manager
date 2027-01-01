@@ -32,6 +32,8 @@ pub enum Job {
     Notify { text: str }
     Install { id: str, launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry }
     Remove { launcher: proton.core.models.Launcher, path: str, name: str }
+    /// Removes several versions of one tool, one after the other.
+    RemoveAll { launcher: proton.core.models.Launcher, paths: Vec<(str, str)> }
     Edit { edits: Vec<proton.core.changes.Edit> }
     BackUp { app_id: u64, launcher_id: str }
     Reset { app_id: u64, launcher_id: str }
@@ -139,6 +141,8 @@ pub enum Report {
     Edited { text: str, why: str, busy: bool = false }
     /// The remove job succeeded. `text` is a success message, `why` is empty on success.
     Removed { text: str, why: str }
+    /// The versions that were removed, and the ones that failed with their names and reasons.
+    RemovedAll { removed: u64, failed: Vec<(str, str)> }
     /// What the help page shows, except the log.
     HelpRead { launcher_id: str, app_id: u64, working: Option<proton.core.help.Setup>, snapshots: Vec<proton.core.history.Snapshot>, can_replace: bool }
     LogRead { launcher_id: str, app_id: u64, log: Option<proton.core.help.Log> }
@@ -461,6 +465,15 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
                 proton.i18n.t(words, "settings_copied")
             }
             out.push(.Copied { text: text, why: why })
+            return out
+        }
+        .RemoveAll { launcher, paths } => {
+            let removed: u64 = 0
+            let failed: Vec<(str, str)> = []
+            for (path, name) in paths {
+                try { proton.core.changes.uninstall(launcher, path, dirs)?; removed += 1 } catch { e => failed.push((name.clone(), e.why.clone())) }
+            }
+            out.push(.RemovedAll { removed: removed, failed: failed })
             return out
         }
         .Remove { launcher, path, name } => {

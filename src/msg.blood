@@ -65,6 +65,8 @@ pub enum Msg {
     InstallNew { entry: proton.core.feeds.Entry, replace: str }
     InstallValve { id: u64, name: str }
     Uninstall(proton.state.ToolRow)
+    /// Removes the unlocked, unused versions of one tool, named by its source id.
+    RemoveAll(str)
     CancelAt(u64)
     CancelAll
     UpdateAll

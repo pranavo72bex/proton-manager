@@ -302,6 +302,7 @@ fn question_of(msg: proton.msg.Msg) -> str {
         .DeleteBackup { path } => "backup $path"
         .RemoveLeftover { path } => "leftover $path"
         .Uninstall(row) => "version ${row.path}"
+        .RemoveAll(source) => "remove-all $source"
         _ => ""
     }
 }
@@ -540,6 +541,21 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
                 say(mut s, text)
                 keep_unused(mut s)
             } else { fail_with(mut s, "uninstall_failed", why) }
+        }
+        .RemovedAll { removed, failed } => {
+            s.removing = ""
+            if failed.is_empty() {
+                let text = "${proton.i18n.t(s.lang, "versions_removed")}: $removed"
+                s.notes.push(text.clone())
+                say(mut s, text)
+                keep_unused(mut s)
+            } else {
+                let names: Vec<str> = []
+                for (name, why) in failed { names.push("$name: $why") }
+                let reason = std.text.join(names, "; ")
+                if removed > 0 { reason = "${proton.i18n.t(s.lang, "versions_removed")}: $removed; $reason" }
+                fail_with(mut s, "uninstall_failed", reason)
+            }
         }
         _ => receive_editor(mut s, report)
     }
@@ -837,6 +853,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
         .InstallNew { entry, replace } => { install(mut s, entry, replace) }
         .InstallValve { id, name } => { install_valve(mut s, id, name) }
         .Uninstall(row) => { uninstall(mut s, row) }
+        .RemoveAll(source) => { remove_all(mut s, source) }
         .CancelAt(idx) => {
             cancel(mut s, idx)
             if s.queue.is_empty() && s.list == .Downloads { s.list = .None }

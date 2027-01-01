@@ -324,6 +324,8 @@
   "recommended_version": "おすすめのバージョン",
   "refresh": "更新",
   "reinstall": "再インストール",
+  "remove_all": "すべてのバージョンを削除",
+  "versions_removed": "削除したバージョン",
   "release_notes": "リリースノート",
   "remove_folder": "一覧から外す（ファイルは残ります）",
   "rename": "名前を変更",

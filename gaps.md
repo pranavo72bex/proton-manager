@@ -99,7 +99,7 @@ The loop ends only when no row is `open` with all its **Needs** `done`. Then run
 | 13 | F1 for help | - | done | |
 | 29 | How often to look for updates | - | done | |
 | 15 | Free disk space | - | done | |
-| 14 | Uninstall all versions | - | open | |
+| 14 | Uninstall all versions | - | done | |
 | 21 | Edit DLL overrides | - | open | |
 | 25 | More about anti-cheat | - | open | |
 | 5 | Shader caches | - | open | |
@@ -361,17 +361,6 @@ fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_m
 - [ ] **Part A:** a function that turns the parsed file back into bytes, with no button. Test: read then write gives exactly the same bytes, for every example in the tests. If the parser drops anything, keep it first. Stop here if this test cannot pass.
 - [ ] **Part B:** a function that adds one entry. Do nothing if an entry with the same program is there. Test: the other entries keep their bytes.
 - [ ] **Part C:** the button. Never write while Steam runs. Keep a backup of `shortcuts.vdf`. For the AppImage, use the path in the variable `APPIMAGE`, not the temporary folder.
-
-### Task 14: Uninstall all versions of one tool (easy)
-
-**Read first:** `uninstall` in `src/state_tools.blood` and in `src/core/changes.blood`; `tool_row` in `src/ui/tools.blood`
-
-- [ ] Add a "Remove all versions" button for a tool with more than one installed version.
-- [ ] Before it asks, show the number of versions, and the games that use one of them.
-- [ ] Leave out locked versions and versions that a game uses, and say so.
-- [ ] Remove each one with the existing `changes.uninstall`. If one fails, go on and name it at the end.
-
-**Tests:** a used and a locked version stay; a failure does not stop the others.
 
 ### Task 16: More facts about the computer (medium)
 
@@ -767,8 +756,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **1. Tools**
 
-- There: install; update; uninstall one; categories; installed list; versions; a certain version; newest stable; previews and nightly builds; both side by side; update one or all; look for new versions; missing GE-Proton versions; links; niche and legacy filter
-- Task 14: uninstall all versions
+- There: install; update; uninstall one; uninstall all versions of a tool (leaving locked and used ones); categories; installed list; versions; a certain version; newest stable; previews and nightly builds; both side by side; update one or all; look for new versions; missing GE-Proton versions; links; niche and legacy filter
 - Task 17: filter by processor
 - There, all 24: Proton-GE, Proton-CachyOS, DW-Proton, Proton-Wineland, Proton-EM, Luxtorpeda, Proton-Tkg, Proton-RTSP, TinkerGame, Rosemary, Proton-Anime, Proton-HEVC, Boxtron, Roberta, Wine-Vanilla, Wine-Staging, Wine-Proton, Wine-Staging-Tkg, DXVK, DXVK Sarek, DXVK GPL+Async, VKD3D-Proton, VKD3D-Lutris, SteamTinkerLaunch
 
