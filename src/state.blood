@@ -1,8 +1,5 @@
 namespace proton.state
 
-/// One hour of ticks.
-const AUTO_UPDATE_TICKS: u64 = 36000
-
 /// Which place the sidebar shows.
 @derive(Eq)
 pub enum Place {
@@ -62,6 +59,7 @@ pub enum Setting {
     Niche(bool)
     Legacy(bool)
     AutoUpdate(bool)
+    UpdateEvery(str)
     CheckUpdates(bool)
     Badges(bool)
     CloseAfterStart(bool)
@@ -607,6 +605,7 @@ fn set(mut s: State, one: Setting) needs { proton.core.look.Disk } {
             s.settings.auto_update = on
             if on && s.loading == 0 { update_all(mut s) }
         }
+        .UpdateEvery(every) => s.settings.update_every = proton.core.settings.every_choice(every)
         .CheckUpdates(on) => s.settings.check_updates_on_start = on
         .Badges(on) => {
             s.settings.badges = on
@@ -930,7 +929,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             if s.running && s.progress.received > 0 && !s.progress.retrying { s.progress.ticks += 1 }
             s.pending_ticks += 1
             s.update_ticks += 1
-            if s.update_ticks >= AUTO_UPDATE_TICKS {
+            if s.update_ticks >= proton.core.settings.update_every_ticks(s.settings.update_every) {
                 s.update_ticks = 0
                 if s.settings.auto_update && s.loading == 0 { ask_lists(mut s, false) }
             }

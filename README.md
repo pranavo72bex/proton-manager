@@ -153,7 +153,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Missing versions** | When a game asks for a GE-Proton version that is not installed, a button installs exactly that one. |
 | **TinkerGame and SteamTinkerLaunch** | Installed, updated and removed for native Steam, except on SteamOS. Settings from SteamTinkerLaunch can be copied to TinkerGame. |
 | **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. The lock beside an installed version leaves it out of updates. |
-| **Automatic updates** | Off until you turn them on in Settings. While the app is open, it looks for new releases at the start and every hour, and updates the installed tools of the chosen launcher. |
+| **Automatic updates** | Off until you turn them on in Settings. While the app is open, it looks for new releases at the start and every hour, every 6 hours or every day, and updates the installed tools of the chosen launcher. |
 | **New version of the app** | At the start, the app asks GitHub for its newest release and shows a link when there is one. Turn off **Check for updates when the app starts** to stop this. |
 | **Niche and legacy tools** | Hidden in Settings until you turn on **Show niche tools** or **Show legacy tools**, as in ProtonPlus. |
 | **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |

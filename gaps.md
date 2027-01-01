@@ -97,7 +97,7 @@ The loop ends only when no row is `open` with all its **Needs** `done`. Then run
 |---|---|---|---|---|
 | 7 | Size of a game's prefix | - | done | |
 | 13 | F1 for help | - | done | |
-| 29 | How often to look for updates | - | open | |
+| 29 | How often to look for updates | - | done | |
 | 15 | Free disk space | - | open | |
 | 14 | Uninstall all versions | - | open | |
 | 21 | Edit DLL overrides | - | open | |
@@ -536,14 +536,6 @@ Add these to `computer()`, and show the same lines in a "Computer" part of the S
 
 **Tests:** pause then continue keeps the order; cancel after pause removes the part; the queue does not start while it is paused.
 
-### Task 29: How often to look for updates (easy)
-
-**Read first:** `AUTO_UPDATE_TICKS` in `src/state.blood`; `src/core/settings.blood`; `draw_settings` in `src/ui/settings.blood`
-
-- [ ] Add a setting with "Every hour" (as now), "Every 6 hours" and "Every day". An unknown value in the file counts as every hour.
-
-**Tests:** each value gives the right time; an old settings file loads.
-
 ### Task 30: Controller settings (medium)
 
 **Read first:** `src/core/gamepad.blood`
@@ -849,8 +841,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **12. Preferences**
 
-- There: all five themes; language; controller navigation; update check at the start; HTTP and SOCKS proxy; speed limit; GitHub mirror; niche and legacy tools; clear lists and archives; system check page
-- Task 29: how often
+- There: all five themes; language; controller navigation; update check at the start and how often; HTTP and SOCKS proxy; speed limit; GitHub mirror; niche and legacy tools; clear lists and archives; system check page
 - Task 30: confirm button; vibration
 - Task 31: background updates
 - Not planned: GitHub and GitLab token
