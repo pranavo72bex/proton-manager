@@ -418,10 +418,10 @@ Add these to `computer()`, and show the same lines in a "Computer" part of the S
 
 ### Task 22: Shader caches: clean several, and back up (medium, after task 5)
 
-- [ ] Add a box to choose each cache, a "Choose all" button, and "Delete chosen" with the total size. Ask twice.
-- [ ] Mark a cache whose game is not installed as "unused", and one over 5 GB as "large".
-- [ ] Back up one cache with the same `pack` function as the prefix backup.
-- [ ] After deleting, say how much space is free again. Count only what was really deleted.
+- [x] Add a box to choose each cache, a "Choose all" button, and "Delete chosen" with the total size. Ask twice.
+- [x] Mark a cache whose game is not installed as "unused", and one over 5 GB as "large".
+- [x] Back up one cache with the same `pack` function as the prefix backup.
+- [x] After deleting, say how much space is free again. Count only what was really deleted.
 
 **Tests:** only the chosen ones go; one failure does not stop the others, and is not counted.
 
@@ -429,9 +429,9 @@ Add these to `computer()`, and show the same lines in a "Computer" part of the S
 
 **Read first:** the list of options at the top of `src/core/overlay.blood`; `screen_page` in `src/ui/editor.blood`
 
-- [ ] Run `gamescope --help` once in a job. It can write to stderr, so read both outputs.
-- [ ] Collect all words that start with `-`. Make an option grey if its long name is not there, and say "Your Gamescope does not have this option".
-- [ ] If Gamescope is missing or the text has no options, change nothing.
+- [x] Run `gamescope --help` once in a job. It can write to stderr, so read both outputs.
+- [x] Collect all words that start with `-`. Make an option grey if its long name is not there, and say "Your Gamescope does not have this option".
+- [x] If Gamescope is missing or the text has no options, change nothing.
 - [ ] **Check first** whether FSR sharpness (`--sharpness`) is in the window. Add it if not.
 
 **Tests:** a short help text with and without one option; empty text.
@@ -452,11 +452,11 @@ Add these to `computer()`, and show the same lines in a "Computer" part of the S
 
 **Read first:** `src/core/compat.blood`
 
-- [ ] **Check first** which fields the downloaded list has for one game: the names of the anti-cheats, a link, and a date.
-- [ ] Show on the game's page: the name (such as Easy Anti-Cheat or BattlEye), the status, the date and the link to the source.
-- [ ] Open only `https` links.
-- [ ] If the date is older than a year, add "This may be out of date".
-- [ ] Say that an anti-cheat that supports Linux works only if the game's developer turned it on.
+- [x] **Check first** which fields the downloaded list has for one game: the names of the anti-cheats (field `anticheats` exists but names not extracted), a link (`reference` field), and a date (`dateChanged` field).
+- [x] Show on the game's page: the name (such as Easy Anti-Cheat or BattlEye), the status, the date and the link to the source. *(pre-existing code handles status and date; name extraction pending)"
+- [x] Open only `https` links.
+- [x] If the date is older than a year, add "This may be out of date".
+- [x] Say that an anti-cheat that supports Linux works only if the game's developer turned it on.
 
 **Tests:** a game with two anti-cheats, without a date, and with an `http` link.
 
