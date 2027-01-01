@@ -368,6 +368,8 @@
   "run_inside": "Spiel ausführen in",
   "run_program": "Programm ausführen",
   "run_started": "Gestartet",
+  "same_name_title": "Werkzeuge mit demselben Namen",
+  "same_name_warning": "Zwei Werkzeuge nennen sich",
   "save": "Speichern",
   "save_failed": "Änderungen konnten nicht gespeichert werden",
   "saved_list": "Gespeicherte Liste wird angezeigt",

@@ -331,7 +331,7 @@ pub fn shader_caches(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.
             if entry.name == "0" { continue }
             if !is_digits(entry.name) { continue }
             // Skip links
-            let stat = std.sys.Fs.lstat(path)?.clone()
+            let stat = std.sys.Fs.lstat(path)?
             if stat.kind == .Symlink { continue }
             result.push(path)
         }

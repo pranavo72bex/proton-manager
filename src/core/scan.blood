@@ -230,6 +230,39 @@ pub fn tool_dirs(launcher: proton.core.models.Launcher) -> Vec<(str, proton.core
     out
 }
 
+/// Two or more tools in one compatibility tools folder that give themselves the same name.
+pub struct SameName { pub name: str, pub folders: Vec<str> }
+
+/// Tools in Steam's `compatibilitytools.d` that give themselves the same name.
+pub fn same_names(launcher: proton.core.models.Launcher) -> Vec<SameName> needs { std.sys.Fs } {
+    let groups: Vec<(str, Vec<str>)> = []
+    if launcher.kind != .Steam { return [] }
+    let dirs: Vec<str> = []
+    for item in tool_dirs(launcher) { if !dirs.contains(item.0) { dirs.push(item.0.clone()) } }
+    let seen: Vec<str> = []
+    for dir in dirs {
+        for entry in list_opt(dir) {
+            let path = proton.core.paths.join(dir, entry.name)
+            if !proton.core.paths.dir_exists(path) { continue }
+            if !(std.sys.Fs.exists(proton.core.paths.join(path, "compatibilitytool.vdf")) ?? false) { continue }
+            let canon = proton.core.paths.canonicalize(path)
+            if seen.contains(canon.clone()) { continue }
+            seen.push(canon)
+            let name = try { read_name(path)? } catch { _ => continue }
+            let found = for i in 0..groups.len() {
+                if groups[i].0 == name { groups[i].1.push(path.clone()); break true }
+            } else { false }
+            if !found { groups.push((name.clone(), [path])) }
+        }
+    }
+    let out: Vec<SameName> = []
+    for (name, folders) in groups {
+        if folders.len() >= 2 { out.push(SameName { name: name.clone(), folders: folders.clone() }) }
+    }
+    out.sort_by { a, b => if a.name == b.name { .Equal } else if a.name < b.name { .Less } else { .Greater } }
+    out
+}
+
 fn looks_whole(path: str) -> bool needs { std.sys.Fs } {
     for name in ["proton", "toolmanifest.vdf", "compatibilitytool.vdf", "bin/wine", "bin/wine64", "files/bin/wine", "files/bin/wine64", "usr/bin/wine", "x64", "x32", "x86"] {
         if std.sys.Fs.exists(proton.core.paths.join(path, name)) ?? false { return true }

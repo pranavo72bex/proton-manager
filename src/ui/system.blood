@@ -146,6 +146,17 @@ fn draw_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
         part(mut v, "checks", proton.i18n.t(s.lang, "system_check"), proton.i18n.t(s.lang, "system_check_hint"), { mut v =>
             for nth in 0..s.system.checks.len() { check_row(s, nth, s.system.checks[nth], mut v) }
         })
+        if !s.same_names.is_empty() {
+            part(mut v, "same-names", proton.i18n.t(s.lang, "same_name_title"), "", { mut v =>
+                for one in s.same_names {
+                    let games: Vec<str> = []
+                    for game in s.games { if game.runner == .Some(one.name.clone()) { games.push(game.name.clone()) } }
+                    let note = std.text.join(one.folders, ", ")
+                    if !games.is_empty() { note = "$note · ${proton.i18n.t(s.lang, "used_by")} ${std.text.join(games, ", ")}" }
+                    hint_row(mut v, one.name, "${proton.i18n.t(s.lang, "same_name_warning")} ${one.name}", note, { mut _v => () })
+                }
+            })
+        }
         if proton.state.target(s) is .Some(_) { part(mut v, "cleanup", proton.i18n.t(s.lang, "cleanup"), proton.i18n.t(s.lang, "cleanup_hint"), { mut v => cleanup_card(s, mut v) }) }
         if !s.backups.is_empty() {
             part(mut v, "backups", proton.i18n.t(s.lang, "backups"), proton.i18n.t(s.lang, "backups_hint"), { mut v =>

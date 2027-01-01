@@ -782,7 +782,7 @@ test "a change of the shader cache choice forgets the first delete click" {
         assert s.outbox[0] is .RemoveShaderCaches { paths, .. } && paths.len() == 2
         // A new search drops choices that are not in the list.
         s.tidying = false
-        s.chosen_shader_caches = [a.clone(), "/gone".clone()]
+        s.chosen_shader_caches = [a.clone(), "/gone"]
         apply(mut s, .Report(.ShaderCaches { items: [(a.clone(), 100)], why: "" }))
         assert s.chosen_shader_caches == [a]
         // Changing the choice also drops a first click.

@@ -127,6 +127,52 @@ test "the Epic launcher is found in prefixes and in the data folder" {
     }
 }
 
+fn tool_vdf(name: str) -> str {
+    "\"compatibilitytools\"\n{\n\t\"compat_tools\"\n\t{\n\t\t\"$name\"\n\t\t{\n\t\t\t\"display_name\"\t\t\"$name\"\n\t\t}\n\t}\n}\n"
+}
+
+fn steam_launcher(root: str) -> proton.core.models.Launcher {
+    proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: root.clone(), packaging: .Native }
+}
+
+test "two tools with one name in Steam are reported" {
+    provide { std.sys.MemFs } {
+        let dir = "/steam/compatibilitytools.d"
+        for name in ["GE-A", "GE-B", "GE-D"] { std.sys.Fs.make_dir_all("$dir/$name")? }
+        std.sys.Fs.make_dir_all("$dir/NoFile")?
+        std.sys.Fs.write("$dir/GE-A/compatibilitytool.vdf", std.bytes.of_str(tool_vdf("GE-Proton9-20")))?
+        std.sys.Fs.write("$dir/GE-B/compatibilitytool.vdf", std.bytes.of_str(tool_vdf("GE-Proton9-20")))?
+        std.sys.Fs.write("$dir/GE-D/compatibilitytool.vdf", std.bytes.of_str(tool_vdf("Other-Tool")))?
+        let found = same_names(steam_launcher("/steam"))
+        assert found.len() == 1
+        assert found[0].name == "GE-Proton9-20"
+        assert found[0].folders.len() == 2
+        assert found[0].folders.contains("$dir/GE-A")
+        assert found[0].folders.contains("$dir/GE-B")
+    }
+}
+
+test "a link to a tool is not a second tool with the same name" {
+    provide { std.sys.MemFs } {
+        let dir = "/steam/compatibilitytools.d"
+        std.sys.Fs.make_dir_all("$dir/GE-A")?
+        std.sys.Fs.write("$dir/GE-A/compatibilitytool.vdf", std.bytes.of_str(tool_vdf("GE-Proton9-20")))?
+        std.sys.Fs.symlink("$dir/GE-A", "$dir/GE-B")?
+        assert same_names(steam_launcher("/steam")).is_empty()
+    }
+}
+
+test "same names are only for Steam" {
+    provide { std.sys.MemFs } {
+        let dir = "/l/runners/wine"
+        for name in ["A", "B"] { std.sys.Fs.make_dir_all("$dir/$name")? }
+        std.sys.Fs.write("$dir/A/compatibilitytool.vdf", std.bytes.of_str(tool_vdf("Same")))?
+        std.sys.Fs.write("$dir/B/compatibilitytool.vdf", std.bytes.of_str(tool_vdf("Same")))?
+        let launcher = proton.core.models.Launcher { id: "lutris", name: "Lutris", kind: .Lutris, root: "/l", packaging: .System }
+        assert same_names(launcher).is_empty()
+    }
+}
+
 test "lutris folders follow its config" {
     assert lutris_folder("/l", "", "runner_dir", "runners") == .Some("/l/runners")
     let config = "[other]\nrunner_dir = /no\n[lutris]\nrunner_dir = /games/runners\nruntime_dir = ~/x\n"

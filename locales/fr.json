@@ -368,6 +368,8 @@
   "run_inside": "Lancer le jeu dans",
   "run_program": "Lancer un programme",
   "run_started": "Lancé",
+  "same_name_title": "Outils avec le même nom",
+  "same_name_warning": "Deux outils s'appellent",
   "save": "Enregistrer",
   "save_failed": "Impossible d’enregistrer les modifications",
   "saved_list": "Affichage de la liste enregistrée",

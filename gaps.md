@@ -111,7 +111,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 25 | More about anti-cheat | - | done | |
 | 5 | Shader caches | - | done | |
 | 22 | Shader caches: clean several | 5 | done | |
-| 8 | Warn about tools with the same name | - | open | |
+| 8 | Warn about tools with the same name | - | done | |
 | 20A | Prefix problems: find them | - | open | |
 | 20B | Prefix problems: repair the link | 20A | open | |
 | 18 | List of all prefixes | - | open | |
@@ -284,23 +284,6 @@ Protontricks is not installed on this computer. Test with text and made-up paths
 - [ ] Put the map in a function in `protontricks.blood`, and test one name for each word, upper case with `.dll`, and an unknown name.
 
 **Tests:** see each part. No button may show for Lutris or without a prefix.
-
-### Task 8: Warn about two tools with the same name (medium)
-
-**Goal:** when two folders in `compatibilitytools.d` give themselves the same name, the app says so, because the name no longer tells which one a game uses.
-
-**Read first:** `read_name`, `tool_name` and `tool_dirs` in `src/core/scan.blood`; `users` in `src/core/changes.blood`; `check_row` and `draw_system` in `src/ui/system.blood`
-
-`changes.tool_folders` returns the folders that *hold* tools, not the tools. List each of them to get the tools.
-
-- [ ] In `scan.blood`, add `pub struct SameName { pub name: str, pub folders: Vec<str> }` and `pub fn same_names(launcher) -> Vec<SameName>`. For each folder below `tool_dirs(launcher)`, get the name with `read_name`. Skip a folder where that fails. Return names with two or more folders, sorted by name.
-- [ ] Count a folder and a link to it as one: keep a folder only if its `paths.canonicalize` is not in the list yet.
-- [ ] Only for Steam: return an empty list for another launcher.
-- [ ] Call it in the job that makes the `World`, where `installed_tools` is called, and put the result in a new `World` field. Copy it to the state in `take(...)`.
-- [ ] On the System page, show one `hint_row` for each: "Two tools call themselves NAME", the folders, and the games with `game.runner == .Some(name)`.
-- [ ] Only show it. Do not rename or edit a tool: the user can remove one with **Uninstall**.
-
-**Tests:** `GE-A` and `GE-B` that both say `"GE-Proton9-20"` in `compatibilitytool.vdf` give one entry with two folders; `GE-B` as a link to `GE-A` gives none; a folder without `compatibilitytool.vdf` is skipped and does not stop the others.
 
 ### Task 9: Save and load the setup of all Steam games (medium, in parts)
 
@@ -975,10 +958,9 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **4. Downloads and tools**
 
-- There: continue a download; SHA-256; mirror; queue; speed limit; unused tools; tools that games use; several versions; release notes; temporary files are removed; a failed replacement puts the old folder back
+- There: continue a download; SHA-256; mirror; queue; speed limit; unused tools; tools that games use; several versions; release notes; temporary files are removed; a failed replacement puts the old folder back; duplicates
 - Task 28: parallel; pause; schedule
 - Task 26: signatures
-- Task 8: duplicates
 - Task 40 (confirm): removing a tool that a game uses is stopped
 
 **5. Handheld**
@@ -1086,8 +1068,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **13. Maintenance**
 
-- There: native, Flatpak and Snap Steam; separate libraries; notifications; progress; cancel; partial downloads; cached lists; clean the cache; mirror; check size and digest; installation guide in `README.md`; F1 opens the README
-- Task 8: show duplicate names; games they affect
+- There: native, Flatpak and Snap Steam; separate libraries; notifications; progress; cancel; partial downloads; cached lists; clean the cache; mirror; check size and digest; installation guide in `README.md`; F1 opens the README; show duplicate names; games they affect
 - Task 27: repair the names; continue an interrupted repair; shared folders
 - Task 40 (confirm): troubleshooting guide
 

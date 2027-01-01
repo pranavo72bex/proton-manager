@@ -368,6 +368,8 @@
   "run_inside": "ゲームを実行する環境",
   "run_program": "プログラムを実行",
   "run_started": "開始しました",
+  "same_name_title": "同じ名前のツール",
+  "same_name_warning": "2 つのツールが同じ名前を名乗っています:",
   "save": "保存",
   "save_failed": "変更を保存できませんでした",
   "saved_list": "保存済みの一覧を表示しています",

@@ -134,6 +134,8 @@ pub struct State {
     pub there: Set<str> = Set.new()
     pub prefixes: Set<str> = Set.new()
     pub folders: Vec<proton.jobs.FolderState> = []
+    /// Steam tools with the same name in different folders.
+    pub same_names: Vec<proton.core.scan.SameName> = []
     pub sizes: Vec<(str, u64)> = []
     /// The free bytes of the Steam libraries and of the cache folder.
     pub space: Vec<(str, Option<u64>)> = []
@@ -375,6 +377,7 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { proton.core.loo
     s.diagnostics = world.diagnostics.clone()
     s.tools = world.tools.clone()
     s.folders = world.folders.clone()
+    s.same_names = world.same_names.clone()
     s.valve = world.valve.clone()
     s.there = world.there.clone()
     s.prefixes = world.prefixes.clone()

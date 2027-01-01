@@ -368,6 +368,8 @@
   "run_inside": "Run the game inside",
   "run_program": "Run a program",
   "run_started": "Started",
+  "same_name_title": "Tools with the same name",
+  "same_name_warning": "Two tools call themselves",
   "save": "Save",
   "save_failed": "Could not save the changes",
   "saved_list": "Showing the saved list",

@@ -101,6 +101,8 @@ pub struct World {
     pub there: Set<str> = Set.new()
     /// The prefixes of games that hold a drive C.
     pub prefixes: Set<str> = Set.new()
+    /// Steam tools with the same name in different folders.
+    pub same_names: Vec<proton.core.scan.SameName> = []
 }
 
 /// What is known of an installed folder.
@@ -189,6 +191,7 @@ pub fn load(dirs: proton.core.paths.Dirs, extra: Vec<proton.core.models.Launcher
         for game in proton.core.scan.games(launcher, dirs.home, mut unread) { world.games.push(game.clone()) }
         for problem in unread { world.diagnostics.push(proton.core.models.Diagnostic { launcher_id: launcher.id.clone(), path: launcher.root.clone(), problem: problem.clone() }) }
         for tool in proton.core.scan.installed_tools(launcher) { world.tools.push(tool.clone()) }
+        for one in proton.core.scan.same_names(launcher) { world.same_names.push(one.clone()) }
     }
     for game in world.games {
         for path in [game.folder.clone(), game.prefix.clone()] { if proton.core.paths.dir_exists(path) { world.there.insert(path.clone()) } }
