@@ -117,6 +117,7 @@ pub struct State {
     pub game_updates: Vec<Option<proton.core.install.Update>> = []
     pub ratings: Vec<proton.core.compat.Rating> = []
     pub anti_cheat: Vec<(u64, proton.core.compat.AntiCheat)> = []
+    pub anti_cheat_detail: Vec<(u64, proton.core.compat.AntiCheat, Option<proton.core.compat.AntiCheatDetail>)> = []
     /// True while badges are read, and after that failed, until the user turns them on again.
     pub badges_asked: bool = false
     /// The reports of other players for the game that was looked at last.

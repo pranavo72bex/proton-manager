@@ -133,6 +133,10 @@ pub enum EditorMsg {
     GetCommunity
     Program(str)
     Dll(str)
+    /// The name in the field for a new DLL override.
+    DllName(str)
+    /// Adds or changes a DLL override; no order removes it, an empty one turns the DLL off.
+    Override { name: str, order: Option<str> }
     ChangeScaler { remove: bool }
     /// Saves a profile of lsfg-vk; `choose` also makes the game use it.
     StoreFrames { profile: proton.core.lsfg.Profile, choose: bool }

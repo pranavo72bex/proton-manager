@@ -473,6 +473,8 @@ pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { proton
         .Field { nth, text } => { proton.editor.write_field(mut e, nth, text) }
         .Setting { section, key, value } => { proton.editor.put_setting(mut e, section, key, value) }
         .Text { nth, text } => { if nth < e.texts.len() { e.texts[nth] = text } }
+        .DllName(text) => { e.dll_name = text }
+        .Override { name, order } => { proton.editor.put_override(mut e, launcher.kind == .Lutris, name, order) }
         .ProfileName(text) => { e.profile_name = text }
         .RenameProfile(name) => { e.renaming = .Some(name.clone()); e.profile_name = name }
         .SaveProfile => { name_profile(mut s, e, launcher); return }

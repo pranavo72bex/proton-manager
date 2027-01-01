@@ -59,6 +59,9 @@ pub struct Editor {
     /// What OptiScaler left in the program's folder, and the library it would stand in for.
     pub receipt: Option<proton.core.optiscaler.Receipt> = .None
     pub dll: str = "dxgi"
+    /// The libraries that OptiScaler stands in for, in each program's folder that was looked at.
+    pub scaler_dlls: Vec<str> = []
+    pub dll_name: str = ""
     /// The profiles of lsfg-vk, and whether the launcher has its layer.
     pub profiles: Vec<proton.core.lsfg.Profile> = []
     pub has_layer: bool = true
@@ -127,6 +130,54 @@ pub fn put_setting(mut e: Editor, section: str, key: str, value: std.json.Value)
 fn with_setting(settings: std.json.Value, section: str, key: str, value: std.json.Value) -> std.json.Value {
     let inner = proton.core.yaml.put(proton.core.yaml.field(settings, section), key, value)
     proton.core.yaml.put(settings, section, inner)
+}
+
+/// The DLL overrides as names and orders. Lutris keeps them in its settings, other launchers in the options.
+pub fn overrides(e: Editor, lutris: bool) -> Vec<(str, str)> {
+    if !lutris { return proton.core.options.dll_overrides(e.draft) }
+    let out: Vec<(str, str)> = []
+    if proton.core.yaml.field(proton.core.yaml.field(e.settings, "wine"), "overrides") is .Object { keys, values } {
+        for nth in 0..keys.len() { out.push((keys[nth].clone(), proton.core.options.dll_order(proton.core.yaml.scalar(values[nth])))) }
+    }
+    out
+}
+
+/// True for an entry that OptiScaler added.
+pub fn from_scaler(e: Editor, one: (str, str)) -> bool {
+    one.1 == "n,b" && e.scaler_dlls.any(|dll| proton.core.options.same_dll(dll, one.0))
+}
+
+/// Adds, changes or removes an override. Leaves those of OptiScaler, and all of them until its files were looked for.
+pub fn put_override(mut e: Editor, lutris: bool, name: str, order: Option<str>) {
+    if e.programs is .None { return }
+    let key = name.clone()
+    let known = false
+    for one in overrides(e, lutris) {
+        if !proton.core.options.same_dll(one.0, name) { continue }
+        if from_scaler(e, one) { return }
+        key = one.0.clone()
+        known = true
+    }
+    if !lutris {
+        let text = proton.core.options.set_dll(e.draft, key, order) ?? return
+        set_draft(mut e, text)
+    } else {
+        if !known && !proton.core.options.dll_name_ok(name) { return }
+        let value: std.json.Value = match order {
+            .Some(text) => .Str { value: if text.is_empty() { "disabled" } else { text.clone() } }
+            .None => .Null
+        }
+        let old = proton.core.yaml.field(proton.core.yaml.field(e.settings, "wine"), "overrides")
+        let new = proton.core.yaml.put(old, key, value)
+        put_setting(mut e, "wine", "overrides", if new is .Object { keys, .. } && keys.len() == 0 { .Null } else { new })
+    }
+    if e.dll_name == name { e.dll_name = "" }
+}
+
+/// Remembers the library that OptiScaler stands in for.
+pub fn note_scaler(mut e: Editor, dll: str, on: bool) {
+    e.scaler_dlls.retain(|one| one != dll)
+    if on { e.scaler_dlls.push(dll.clone()) }
 }
 
 /// False for a game made for Linux, as far as that can be seen.

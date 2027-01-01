@@ -321,6 +321,73 @@ pub fn override_dll(options: str, dll: str, on: bool) -> str {
     set_variable(options, "WINEDLLOVERRIDES", if entries.is_empty() { .None } else { .Some(std.text.join(entries, ";")) })
 }
 
+/// True when a name can stand in an entry. Anything else could end the entry or the variable.
+pub fn dll_name_ok(name: str) -> bool {
+    for c in name.chars() {
+        if !is_word_char(c) && !"-.".contains(std.text.from_scalar(c)) { return false }
+    }
+    !name.is_empty()
+}
+
+/// Wine ignores the case of a name, and ".dll" at its end.
+pub fn same_dll(a: str, b: str) -> bool { dll_key(a) == dll_key(b) }
+
+fn dll_key(name: str) -> str {
+    let key = name.trim().lower()
+    if key.ends_with(".dll") { key[..key.len() - 4].clone() } else { key.clone() }
+}
+
+/// An order as "n,b", "b,n", "n" or "b"; empty when the DLL is off. Wine reads only the first letter of a word.
+pub fn dll_order(text: str) -> str {
+    let out = ""
+    for word in text.lower().replace(",", " ").split_whitespace() {
+        let letter = if word.starts_with("n") { "n" } else if word.starts_with("b") { "b" } else { "" }
+        if letter.is_empty() || out.contains(letter) { continue }
+        out = if out.is_empty() { letter.clone() } else { "$out,$letter" }
+    }
+    out
+}
+
+fn dll_entries(options: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for part in (variable(options, "WINEDLLOVERRIDES") ?? "").split(";") {
+        let entry = part.trim()
+        if entry.is_empty() { continue }
+        // Without "=" Wine skips the entry; the empty name keeps it out of the list.
+        let at = try { entry.find("=")? } catch { _ => 0 }
+        out.push((entry[..at].trim().clone(), entry.clone()))
+    }
+    out
+}
+
+/// The name and the order of each entry. The last entry for a DLL wins.
+pub fn dll_overrides(options: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for one in dll_entries(options) {
+        if one.0.is_empty() { continue }
+        out.retain(|old| !same_dll(old.0, one.0))
+        let at = try { one.1.find("=")? } catch { _ => continue }
+        out.push((one.0.clone(), dll_order(one.1[at + 1..])))
+    }
+    out
+}
+
+/// Adds or changes the entry of a DLL, or removes it without an order. Nothing when a new name cannot be used.
+pub fn set_dll(options: str, name: str, order: Option<str>) -> Option<str> {
+    let all = dll_entries(options)
+    let last: Option<u64> = .None
+    for nth in 0..all.len() { if !all[nth].0.is_empty() && same_dll(all[nth].0, name) { last = .Some(nth) } }
+    if last is .None && !dll_name_ok(name) { return .None }
+    let out: Vec<str> = []
+    for nth in 0..all.len() {
+        if last == Option<u64>.Some(nth) {
+            if order is .Some(text) { out.push("${all[nth].0}=${text}") }
+        } else if all[nth].0.is_empty() || !same_dll(all[nth].0, name) { out.push(all[nth].1.clone()) }
+    }
+    if last is .None { if order is .Some(text) { out.push("${name}=${text}") } }
+    .Some(set_variable(options, "WINEDLLOVERRIDES", if out.is_empty() { .None } else { .Some(std.text.join(out, ";")) }))
+}
+
 /// The value the game gets for a variable.
 pub fn variable(options: str, key: str) -> Option<str> {
     let found: Option<str> = .None

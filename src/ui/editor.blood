@@ -185,7 +185,46 @@ fn input_style(mut v: ui.View<proton.msg.Msg>, empty: bool = false, focus: ui.Id
     v.style(ui.Style.plain().with_bg(field_color()).with_color(if empty { muted_color() } else { text_color() }).with_border(1.0, separator()).with_pressed_border(accent_color()).with_radius(8.0).with_font(font(14.0, SANS)).with_focus_for(focus).with_pad_xy(10.0, 0.0))
 }
 
-fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+/// The DLL overrides, one row for each, and a field for a new one.
+fn dll_card(s: proton.state.State, e: proton.editor.Editor, lutris: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let all = proton.editor.overrides(e, lutris)
+    let ready = e.programs is .Some(_)
+    hint(mut v, "dll-title", proton.i18n.t(s.lang, "dll_overrides"))
+    hint(mut v, "dll-hint", proton.i18n.t(s.lang, "dll_hint"))
+    v.col("dll-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
+        mut v => {
+            for nth in 0..all.len() {
+                let one = all[nth].clone()
+                let off = proton.i18n.t(s.lang, "setting_off")
+                if proton.editor.from_scaler(e, one) {
+                    setting_row(mut v, "dll-${nth}", one.0, "OptiScaler", { mut v => hint(mut v, "order", one.1) })
+                    continue
+                }
+                let row: Vec<Chip> = []
+                for order in ["n,b", "b,n", "n", "b", ""] {
+                    row.push(Chip { key: "dll-${nth}-${order}", word: if order.is_empty() { off.clone() } else { order.clone() }, look: look(one.1 == order), ready: ready, msg: on_editor(.Override { name: one.0.clone(), order: .Some(order.clone()) }) })
+                }
+                row.push(Chip { key: "dll-${nth}-remove", word: proton.i18n.t(s.lang, "delete"), look: .Danger, ready: ready, msg: on_editor(.Override { name: one.0.clone(), order: .None }) })
+                setting_row(mut v, "dll-${nth}", one.0, "", { mut v => chips(mut v, "orders", row, 400.0, true) })
+            }
+            let good = proton.core.options.dll_name_ok(e.dll_name)
+            let new = good && !all.any(|one| proton.core.options.same_dll(one.0, e.dll_name))
+            v.row("dll-new", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+                mut v => {
+                    v.field("dll-name", "d3d9", e.dll_name.clone(), ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: input_style(mut v, e.dll_name.is_empty()) }, { move text => on_editor(.DllName(text)) })
+                    pill(mut v, "dll-add", proton.i18n.t(s.lang, "dll_add"), .Main, ready && new, on_editor(.Override { name: e.dll_name.clone(), order: .Some("n,b") }))
+                }
+            }
+            if !good && !e.dll_name.is_empty() {
+                v.col("dll-bad", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+                    mut v => v.text("word", proton.i18n.t(s.lang, "dll_name_bad"), small_text_style(mut v, warning_color()))
+                }
+            }
+        }
+    }
+}
+
+fn options_page(s: proton.state.State, e: proton.editor.Editor, lutris: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if e.search.trim().is_empty() {
         v.row("recommended-row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) {
             mut v => {
@@ -213,6 +252,11 @@ fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<p
         empty = false
         hint(mut v, "group-${nth}", proton.i18n.t(s.lang, group.title))
         chips(mut v, "chips-${nth}", row, PAGE_WIDTH - BAR_SPACE)
+    }
+    // Several games can have different entries, and OptiScaler's are known for one game only.
+    if !lutris && !e.bulk && proton.editor.found(e.search, "DLL", "WINEDLLOVERRIDES", "dll_overrides", s.lang) {
+        empty = false
+        dll_card(s, e, false, mut v)
     }
     if empty { hint(mut v, "no-options", proton.i18n.t(s.lang, "no_options")) }
     if !e.unknown.is_empty() { hint(mut v, "options-hidden", proton.i18n.t(s.lang, "options_hidden")) }
@@ -332,6 +376,7 @@ fn wine_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<prot
             }
         }
     }
+    dll_card(s, e, true, mut v)
 }
 
 fn profiles_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
@@ -587,7 +632,7 @@ fn draw_editor_panel(s: proton.state.State, e: proton.editor.Editor, launcher: p
             v.col("page", ui.Box { w: .Fill, h: .Hug, gap: gap, pad: ui.Insets { left: 0.0, top: 0.0, right: BAR_SPACE, bottom: 8.0 } }) {
                 mut v => {
                     match e.page {
-                        .Options => options_page(s, e, mut v)
+                        .Options => options_page(s, e, launcher.kind == .Lutris, mut v)
                         .Screen => screen_page(s, e, mut v)
                         .Wine => wine_page(s, e, mut v)
                         .Profiles => profiles_page(s, e, launcher, games[0], mut v)

@@ -143,7 +143,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Development builds** | Proton-Tkg, DXVK Nightly and VKD3D-Proton Nightly, built by GitHub Actions and downloaded through [nightly.link](https://nightly.link). |
 | **Rosemary** | Hidden under **Show niche tools**. Runs macOS games on Linux. |
 | **Preview builds** | A **Preview** toggle in the toolbar shows prereleases, such as Proton-CachyOS previews. |
-| **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, and a preview of the final command. |
+| **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, a list of DLL overrides to add, change and remove, and a preview of the final command. |
 | **Screen** | Gamescope or ScopeBuddy with resolution, upscaling, FPS limit, VRR and HDR, and MangoHud with preset, graph and FPS limit, for one Steam game or several. |
 | **Profiles** | Saves a game's Proton version and launch options under a name, to use for other games. Imports and exports them as JSON. |
 | **Community** | Shows which versions and launch options worked for other players of a Steam game, from the public ProtonDB reports. The reports are downloaded only when you ask, and counted on your computer. A button copies your setup for a report of your own. If the usual source stops, set another one in Settings. |

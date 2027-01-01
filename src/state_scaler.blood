@@ -22,8 +22,8 @@ fn change_scaler(mut s: State, remove: bool) {
 }
 
 /// What Lutris holds for a DLL that the game's folder replaces.
-fn lutris_override(game: proton.core.models.Game, dll: str, on: bool) -> std.json.Value {
-    let old = proton.core.yaml.field(proton.core.yaml.field(game.settings, "wine"), "overrides")
+fn lutris_override(settings: std.json.Value, dll: str, on: bool) -> std.json.Value {
+    let old = proton.core.yaml.field(proton.core.yaml.field(settings, "wine"), "overrides")
     let new = proton.core.yaml.put(old, dll, if on { std.json.Value.Str { value: "n,b" } } else { std.json.Value.Null })
     if new is .Object { keys, .. } && keys.len() == 0 { .Null } else { new }
 }
@@ -33,15 +33,21 @@ fn override_dll(mut s: State, launcher_id: str, app_id: u64, dll: str, on: bool)
     for game in s.games.clone() {
         if game.launcher_id != launcher_id || game.app_id != app_id { continue }
         let changes: Vec<proton.core.changes.Change> = []
+        if editor_of(s, launcher_id, app_id) is .Some(e) {
+            let shown_now = e.clone()
+            proton.editor.note_scaler(mut shown_now, dll, on)
+            if launcher.kind == .Lutris {
+                // Else the next save of the panel would take the override back.
+                proton.editor.put_setting(mut shown_now, "wine", "overrides", lutris_override(e.settings, dll, on))
+            } else {
+                proton.editor.set_draft(mut shown_now, proton.core.options.override_dll(e.draft, dll, on))
+            }
+            s.editor = .Some(shown_now)
+        }
         if launcher.kind == .Lutris {
             // Lutris sets the variable from this, whatever the environment says.
-            changes.push(.Setting { app_id: app_id, section: "wine", key: "overrides", value: lutris_override(game, dll, on) })
+            changes.push(.Setting { app_id: app_id, section: "wine", key: "overrides", value: lutris_override(game.settings, dll, on) })
         } else {
-            if editor_of(s, launcher_id, app_id) is .Some(e) {
-                let shown_now = e.clone()
-                proton.editor.set_draft(mut shown_now, proton.core.options.override_dll(e.draft, dll, on))
-                s.editor = .Some(shown_now)
-            }
             let options = proton.core.options.override_dll(game.launch_options.clone() ?? "", dll, on)
             changes.push(.LaunchOptions { app_id: app_id, value: if options.is_empty() { .None } else { .Some(options) } })
         }
@@ -58,6 +64,7 @@ fn receive_scaler(mut s: State, report: proton.jobs.Report) needs { proton.core.
             e.programs = .Some(programs.clone())
             e.program = program.clone()
             e.receipt = receipt.clone()
+            if receipt is .Some(old) { proton.editor.note_scaler(mut e, old.dll, true) }
             e.dll = dll.clone()
             s.editor = .Some(e)
         }
@@ -65,6 +72,7 @@ fn receive_scaler(mut s: State, report: proton.jobs.Report) needs { proton.core.
             let e = (s.editor.clone()) ?? return
             if e.program != Option<str>.Some(program.clone()) { return }
             e.receipt = receipt.clone()
+            if receipt is .Some(old) { proton.editor.note_scaler(mut e, old.dll, true) }
             e.dll = dll.clone()
             s.editor = .Some(e)
         }

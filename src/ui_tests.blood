@@ -419,6 +419,30 @@ test "every page speaks in every language, theme and size, and no word is missin
     assert wrong == ""
 }
 
+test "the DLL overrides of a game have their buttons, except the one of OptiScaler" {
+    let s = sample_state()
+    s.settings.advanced = true
+    s.games[0].launch_options = .Some("WINEDLLOVERRIDES=\"d3d9=b;dxgi=n,b\" %command%")
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        proton.state.apply(mut s, .OpenEditor(0))
+        proton.state.apply(mut s, .Editor(.Search("dll")))
+    }
+    let e = s.editor.clone().get()?
+    e.programs = .Some([])
+    e.scaler_dlls = ["dxgi"]
+    e.dll_name = "a b"
+    s.editor = .Some(e)
+    let removes: u64 = 0
+    let texts = ""
+    for (role, words) in heard(s, 1060.0, 1400.0) {
+        if role == .Button && words == "Delete" { removes += 1 }
+        texts = "$texts$words|"
+    }
+    assert removes == 1
+    assert texts.contains("d3d9|") && texts.contains("dxgi|") && texts.contains("OptiScaler|")
+    assert texts.contains(proton.i18n.t(s.lang, "dll_name_bad"))
+}
+
 test "a page with 355 versions is drawn again without more memory" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample_state()

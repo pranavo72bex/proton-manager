@@ -409,10 +409,10 @@ Add these to `computer()`, and show the same lines in a "Computer" part of the S
 
 **Read first:** the functions around `WINEDLLOVERRIDES` in `src/core/options.blood`
 
-- [ ] **Check first** what the editor offers now. The code already reads and writes the entries.
-- [ ] Add a list with one row per entry: name, order (`n,b`, `b,n`, `n`, `b` or off), and a remove button.
-- [ ] A name may have letters, digits, `_`, `-` and `.` only. Refuse `;`, `=`, quotes and spaces.
-- [ ] Do not touch entries that OptiScaler added.
+- [x] **Check first** what the editor offers now. The code already reads and writes the entries. Before this, only the OptiScaler page and the text of the command could change them.
+- [x] Add a list with one row per entry: name, order (`n,b`, `b,n`, `n`, `b` or off), and a remove button.
+- [x] A name may have letters, digits, `_`, `-` and `.` only. Refuse `;`, `=`, quotes and spaces.
+- [x] Do not touch entries that OptiScaler added.
 
 **Tests:** add, change and remove keep the other entries; a bad name is refused.
 
@@ -647,9 +647,8 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **2. Dependencies and DLLs**
 
-- There: missing DLL found in the log
+- There: missing DLL found in the log; DLL overrides
 - Task 6: DLLs; Visual C++; DirectX; .NET; Media Foundation; list per game; remove; Protontricks; show the prefix first
-- Task 21: DLL overrides
 
 **2. Shader caches**
 

@@ -90,6 +90,30 @@ test "DLL overrides keep the user's own" {
     assert override_dll(override_dll("-novid", "dxgi", true), "dxgi", false) == "%command% -novid"
 }
 
+test "a DLL override is added, changed and removed beside the others" {
+    let start = "WINEDLLOVERRIDES=\"winhttp=n,b;odd;a,b=native;d3d9=b;D3D9.dll=builtin,native;mscoree=\" mangohud %command% -x"
+    let all = dll_overrides(start)
+    assert all.len() == 4
+    assert all[1] == ("a,b", "n") && all[2] == ("D3D9.dll", "b,n") && all[3] == ("mscoree", "")
+    let added = set_dll(start, "dxgi", .Some("n,b")).get()?
+    assert variable(added, "WINEDLLOVERRIDES") == .Some("winhttp=n,b;odd;a,b=native;d3d9=b;D3D9.dll=builtin,native;mscoree=;dxgi=n,b")
+    assert added.ends_with("mangohud %command% -x")
+    let changed = set_dll(start, "d3d9", .Some("n")).get()?
+    assert variable(changed, "WINEDLLOVERRIDES") == .Some("winhttp=n,b;odd;a,b=native;D3D9.dll=n;mscoree=")
+    let gone = set_dll(start, "d3d9", .None).get()?
+    assert variable(gone, "WINEDLLOVERRIDES") == .Some("winhttp=n,b;odd;a,b=native;mscoree=")
+    assert variable(set_dll(start, "a,b", .Some("")).get()?, "WINEDLLOVERRIDES") == .Some("winhttp=n,b;odd;a,b=;d3d9=b;D3D9.dll=builtin,native;mscoree=")
+    assert set_dll(set_dll("-novid", "dxgi", .Some("b")).get()?, "dxgi", .None) == .Some("%command% -novid")
+}
+
+test "a bad DLL name is refused" {
+    for name in ["", "a;b", "a=b", "a b", " a", "a\"", "a'", "a,b", "a/b", "$$a", "é"] {
+        assert !dll_name_ok(name)
+        assert set_dll("%command%", name, .Some("n")) is .None
+    }
+    for name in ["d3d9", "my_lib-1.2.dll"] { assert dll_name_ok(name) }
+}
+
 test "an option switched on and off leaves random text as it was" (seed: u64, mut random: std.Tape) {
     let all: Vec<str> = []
     for group in catalog() { for one in group.options { all.push(one.option.clone()) } }
