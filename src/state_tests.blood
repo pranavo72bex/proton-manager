@@ -751,6 +751,17 @@ test "a second click counts only on the same button" {
     }
 }
 
+test "the first click on a shader cache deletes nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        let path = "/home/u/.local/share/Steam/steamapps/shadercache/570"
+        s.shader_caches = [(path.clone(), 100)]
+        apply(mut s, .RemoveShaderCache { path: path.clone() })
+        assert s.outbox.is_empty()
+        assert s.confirming == path
+    }
+}
+
 test "a finished cleanup keeps the rows that are still on disk" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()

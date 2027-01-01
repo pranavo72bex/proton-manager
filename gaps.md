@@ -35,7 +35,7 @@ END
 git grep -nE 'i18n\.t\([a-z.]+, "[a-z]+-' -- src
 ```
 
-Until tasks 5 and 22 are done, the first one names their keys. Names of view parts, such as the second argument of `pill`, are not translation keys.
+Names of view parts, such as the second argument of `pill`, are not translation keys.
 
 **Adding a button that does slow work.** Copy `FindUnused`. Search for that word in each file, in this order:
 
@@ -109,7 +109,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 14 | Uninstall all versions | - | done | |
 | 21 | Edit DLL overrides | - | done | |
 | 25 | More about anti-cheat | - | done | |
-| 5 | Shader caches | - | open | |
+| 5 | Shader caches | - | done | |
 | 22 | Shader caches: clean several | 5 | open | |
 | 8 | Warn about tools with the same name | - | open | |
 | 20A | Prefix problems: find them | - | open | |
@@ -241,27 +241,6 @@ Tasks 5 to 40 cover two checklists: ideas for this app, and the features of Prot
 - **Check first** in a task means that nobody has confirmed the fact yet. Do that step before you write code. If the feature is already there, remove the task and write no code.
 - A task in parts (A, B, C) is done one part at a time. Each part must pass the finish gate alone.
 - **Owner first** means: ask the owner the question in the task, and do not start without the answer.
-
-### Task 5: Shader caches (medium)
-
-**Goal:** the System page lists the shader cache of each Steam game with its size, and can delete one.
-
-**Read first:** `shader_caches` to the end of `src/core/cleanup.blood`, and `leftovers` and `remove_leftover` there; `cleanup_card` in `src/ui/system.blood`; "Adding a button that does slow work" above.
-
-The caches are in `steamapps/shadercache/<App ID>` in each Steam library. An earlier round wrote functions in `cleanup.blood` that nothing uses and nothing tests. Do not write them again: correct them.
-
-- [ ] `shader_caches(root)`: make it `pub`. Write the test first: with `570`, `0`, `abc`, a file `123` and a link `440` in `shadercache`, it returns only `570`.
-- [ ] `remove_shader_cache(root, path, launcher)`: make it `pub`. It must compare `path` with the list as text: `shader_caches(root)?.contains(path)`. Then remove `is_shader_cache`, which follows links.
-- [ ] Remove `any_game_running` and `shader_cache_size`. Leave `delete_chosen_shader_caches` and `backup_one_shader_cache` for task 22.
-- [ ] `src/jobs.blood`: add `Job.FindShaderCaches { launcher }` and `Report.ShaderCaches { items: Vec<(str, u64)>, why: str }` (path and size). Get sizes with `install.size_of`. Sort by size, the largest first.
-- [ ] `src/jobs.blood`: add `Job.RemoveShaderCache { launcher, path }`. Put it in the group that runs `tidy(...)`, beside `.RemoveLeftover`, so that it answers with `.Tidied`.
-- [ ] `src/msg.blood`: add `FindShaderCaches` and `RemoveShaderCache { path: str }`.
-- [ ] `src/state.blood`: add the field `shader_caches: Vec<(str, u64)>`. Copy the handlers of `.FindUnused` and `.RemoveLeftover`, and add `.RemoveShaderCache { path } => "shader $path"` to `question_of`. After `.Tidied`, drop paths that are gone, as `keep_unused` does.
-- [ ] `src/ui/system.blood`: add a `hint_row` with the button "Find shader caches" under `cleanup_card`, then one row for each cache with its size and "Delete". The name is the game with this App ID in `s.games`, else "App ID 570". Show it only for Steam.
-- [ ] The second click shows: "The game builds these files again. It can stutter at first."
-- [ ] Text: the keys `choose`, `choose_all`, `delete_chosen`, `delete_selected`, `large_cache`, `no_shader_caches`, `shader_cache`, `shader_cache_total`, `shutter_warning` and `unchoose` are only in `en_catalog` and `de_catalog`. Rename `shutter_warning` to `stutter_warning`. Add those that tasks 5 and 22 use in all 14 places, and remove the others.
-
-**Tests:** in `cleanup_tests.blood`: a path outside `shadercache` is refused; a path such as `.../shadercache/../compatdata/570` is refused; `compatdata` stays as it was. In `jobs_tests.blood`: nothing is deleted while Steam runs. In `state_tests.blood`: the first click deletes nothing.
 
 ### Task 6: Install Windows components with Protontricks (medium)
 
@@ -982,7 +961,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **2. Shader caches**
 
-- Task 5: browse by game; sizes; clean one; warning about stutter
+- There: browse by game; sizes; clean one; warning about stutter
 - Task 22: unused caches; clean all; backup; large caches; space saved
 
 **2. Gamescope**

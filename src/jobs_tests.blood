@@ -146,6 +146,23 @@ test "the copy job copies old settings and reports an error" {
     }
 }
 
+test "nothing is deleted while Steam runs" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
+        let root = "/home/u/.local/share/Steam"
+        let path = "$root/steamapps/shadercache/570"
+        std.sys.Fs.make_dir_all(path)?
+        std.sys.Fs.write("$path/a.bin", std.bytes.of_str("abc"))?
+        std.sys.Fs.make_dir_all("/proc/1234")?
+        std.sys.Fs.write("/proc/1234/comm", std.bytes.of_str("steam\n"))?
+        let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }
+        let launcher = proton.core.models.Launcher { id: "steam", name: "Steam", kind: .Steam, root: root.clone(), packaging: .System }
+        let out = files(.RemoveShaderCache { launcher: launcher, path: path.clone() }, dirs)
+        assert out.len() >= 1
+        assert out[0] is .Tidied { why, .. } && !why.is_empty()
+        assert std.sys.Fs.exists(path)?
+    }
+}
+
 test "the old settings search reports the folders" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let dirs = proton.core.paths.Dirs { home: "/home/u", config: "/home/u/.config/proton-manager", cache: "/home/u/.cache/proton-manager" }

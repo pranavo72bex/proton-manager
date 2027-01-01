@@ -657,15 +657,23 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
         }
         .FindShaderCaches { launcher } => {
             let items: Vec<(str, u64)> = []
-            // Read shader caches for Steam launchers
+            let why = ""
             if launcher.kind == .Steam {
-                let caches = proton.core.cleanup.shader_caches(launcher.root) ?? []
-                for cache in caches {
-                    let size = proton.core.install.size_of(cache)
-                    items.push((cache.clone(), size))
+                let caches: Vec<str> = []
+                try { caches = proton.core.cleanup.shader_caches(launcher.root)? } catch {
+                    proton.core.archive.Failure { why: w } => { why = w.clone() }
+                    std.sys.IoError { kind: _, path: _ } => { why = "io error" }
+                }
+                if why.is_empty() {
+                    for cache in caches {
+                        let size = proton.core.install.size_of(cache)
+                        items.push((cache.clone(), size))
+                    }
                 }
             }
-            out.push(.ShaderCaches { items: items, why: "" })
+            // The largest cache first.
+            items.sort_by({ a, b => if a.1 == b.1 { .Equal } else if a.1 > b.1 { .Less } else { .Greater } })
+            out.push(.ShaderCaches { items: items, why: why })
             return out
         }
         // Jobs handled above and network jobs run on other tasks.
