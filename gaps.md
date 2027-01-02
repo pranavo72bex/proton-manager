@@ -113,7 +113,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 22 | Shader caches: clean several | 5 | done | |
 | 8 | Warn about tools with the same name | - | done | |
 | 20A | Prefix problems: find them | - | done | |
-| 20B | Prefix problems: repair the link | 20A | open | |
+| 20B | Prefix problems: repair the link | 20A | doing | |
 | 18 | List of all prefixes | - | open | |
 | 19 | Copy a prefix | - | open | |
 | 16A | Facts about the computer: read them | - | open | |
