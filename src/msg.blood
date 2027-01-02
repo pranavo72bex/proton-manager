@@ -1,5 +1,8 @@
 namespace proton.msg
 
+/// Where the README of this app is.
+pub const README: str = "https://github.com/pranavo72bex/proton-manager#readme"
+
 /// Every user action and background result delivered to the state reducer.
 pub enum Msg {
     PickPlace(u64)
@@ -39,12 +42,23 @@ pub enum Msg {
     Play(u64)
     /// Opens a folder, a file or a web page.
     Open(str)
+    /// Opens the README of this app in the browser.
+    OpenHelp
     Copy { text: str, done: str }
     Undo
     RestoreBackup { game_index: u64, path: str }
     DeleteBackup { path: str }
     RemoveLeftover { path: str }
     FindUnused
+    ListPrefixes
+    ShowPrefixSizes
+    CopyPrefix { from_app_id: u64, from_launcher_id: str, target_app_id: u64, target_launcher_id: str }
+    FindShaderCaches
+    RemoveShaderCache { path: str }
+    BackUpShaderCache { path: str }
+    ChooseShaderCache { path: str }
+    ChooseAllShaderCaches
+    RemoveChosenShaderCaches
     /// Makes the text for a bug report, to show it or to copy it at once.
     MakeReport { copy: bool }
     GetSteam
@@ -60,6 +74,8 @@ pub enum Msg {
     InstallNew { entry: proton.core.feeds.Entry, replace: str }
     InstallValve { id: u64, name: str }
     Uninstall(proton.state.ToolRow)
+    /// Removes the unlocked, unused versions of one tool, named by its source id.
+    RemoveAll(str)
     CancelAt(u64)
     CancelAll
     UpdateAll
@@ -120,12 +136,17 @@ pub enum EditorMsg {
     GoBack
     RunProgram
     FixPrefix
+    FixLink
     OpenSystem
     /// Copies the facts for a report on ProtonDB and opens its form.
     ProtonReport
     GetCommunity
     Program(str)
     Dll(str)
+    /// The name in the field for a new DLL override.
+    DllName(str)
+    /// Adds or changes a DLL override; no order removes it, an empty one turns the DLL off.
+    Override { name: str, order: Option<str> }
     ChangeScaler { remove: bool }
     /// Saves a profile of lsfg-vk; `choose` also makes the game use it.
     StoreFrames { profile: proton.core.lsfg.Profile, choose: bool }

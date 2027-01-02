@@ -68,6 +68,11 @@ fn tool_buttons(s: proton.state.State, row: proton.state.ToolRow, waiting: Optio
         }
         let sure = !row.path.is_empty() && s.confirming == row.path
         pill(mut v, "uninstall", proton.i18n.t(s.lang, if sure { "confirm_uninstall" } else { "uninstall" }), .Danger, s.removing.is_empty(), .Uninstall(row.clone()))
+        let count: u64 = 0
+        for other in s.installed_rows { if other.source == row.source && other.installed && !other.path.is_empty() { count += 1 } }
+        if count > 1 && row.steam_id == 0 && !row.path.is_empty() {
+            pill(mut v, "remove-all", proton.i18n.t(s.lang, "remove_all"), .Danger, s.removing.is_empty() && !s.tidying, .RemoveAll(row.source.clone()))
+        }
         return
     }
     if row.entry is .Some(entry) { pill(mut v, "install", proton.i18n.t(s.lang, "install"), .Main, true, .InstallNew { entry: entry.clone(), replace: "" }) }

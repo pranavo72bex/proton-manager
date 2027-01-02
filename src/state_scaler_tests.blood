@@ -2,10 +2,10 @@ namespace proton.state
 
 test "a lutris override is added and removed" {
     let game = proton.core.models.Game { app_id: 1, name: "G", launcher_id: "lutris", runner: .None, folder: "", prefix: "", launch_options: .None, settings: std.json.Value.parse("{\"wine\":{\"overrides\":{\"d3d9\":\"b\"}}}")? }
-    let on = lutris_override(game, "dxgi", true)
+    let on = lutris_override(game.settings, "dxgi", true)
     assert proton.core.yaml.scalar(proton.core.yaml.field(on, "dxgi")) == "n,b"
     assert proton.core.yaml.scalar(proton.core.yaml.field(on, "d3d9")) == "b"
-    assert lutris_override(game, "d3d9", false) is .Null
+    assert lutris_override(game.settings, "d3d9", false) is .Null
 }
 
 test "optiscaler is changed once at a time, in the folder of the chosen program" {
@@ -20,7 +20,7 @@ test "optiscaler is changed once at a time, in the folder of the chosen program"
         assert s.outbox[0] is .LatestScaler
         s.outbox = []
         let programs: Vec<str> = ["/g/bin/b.exe"]
-        apply(mut s, .Report(.ProgramsFound { launcher_id: e.launcher_id.clone(), app_id: e.app_id, programs: programs, program: .Some("/g/bin/b.exe"), receipt: .None, dll: "winmm" }))
+        apply(mut s, .Report(.ProgramsFound { launcher_id: e.launcher_id.clone(), app_id: e.app_id, programs: programs, scaler_dlls: [], program: .Some("/g/bin/b.exe"), receipt: .None, dll: "winmm" }))
         // Nothing is installed before the newest release is known.
         apply(mut s, .Editor(.ChangeScaler { remove: false }))
         assert s.scaling is .None && s.outbox.is_empty()
@@ -38,6 +38,39 @@ test "optiscaler is changed once at a time, in the folder of the chosen program"
         assert s.editor.clone().get()?.dll == "winmm"
         apply(mut s, .Report(.ScalerChanged { launcher_id: e.launcher_id.clone(), app_id: e.app_id, dll: "winmm", on: false, why: "the game runs" }))
         assert s.error.contains("the game runs")
+    }
+}
+
+test "DLL overrides are edited in the panel, but not the one of OptiScaler" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        for lutris in [false, true] {
+            let s = sample()
+            s.settings.advanced = true
+            apply(mut s, .OpenEditor(0))
+            let first = s.editor.clone().get()?
+            for nth in 0..s.launchers.len() { if lutris && s.launchers[nth].id == first.launcher_id { s.launchers[nth].kind = .Lutris } }
+            // Until the programs are read, nobody knows which entry is OptiScaler's.
+            apply(mut s, .Editor(.Override { name: "d3d9", order: .Some("b") }))
+            assert proton.editor.overrides(s.editor.clone().get()?, lutris).is_empty()
+            let none: Vec<str> = []
+            apply(mut s, .Report(.ProgramsFound { launcher_id: first.launcher_id.clone(), app_id: first.app_id, programs: none, scaler_dlls: [], program: .None, receipt: .None, dll: "dxgi" }))
+            apply(mut s, .Editor(.DllName("d3d9")))
+            apply(mut s, .Editor(.Override { name: "d3d9", order: .Some("b") }))
+            assert s.editor.clone().get()?.dll_name.is_empty()
+            apply(mut s, .Report(.ScalerChanged { launcher_id: first.launcher_id.clone(), app_id: first.app_id, dll: "dxgi", on: true, why: "" }))
+            let set: Vec<(str, str)> = [("d3d9", "b"), ("dxgi", "n,b")]
+            assert proton.editor.overrides(s.editor.clone().get()?, lutris) == set
+            apply(mut s, .Editor(.Override { name: "DXGI.dll", order: .Some("b") }))
+            apply(mut s, .Editor(.Override { name: "dxgi", order: .None }))
+            apply(mut s, .Editor(.Override { name: "a;b", order: .Some("n") }))
+            assert proton.editor.overrides(s.editor.clone().get()?, lutris) == set
+            apply(mut s, .Editor(.Override { name: "D3D9", order: .Some("") }))
+            let off: Vec<(str, str)> = [("d3d9", ""), ("dxgi", "n,b")]
+            assert proton.editor.overrides(s.editor.clone().get()?, lutris) == off
+            apply(mut s, .Editor(.Override { name: "d3d9", order: .None }))
+            let left: Vec<(str, str)> = [("dxgi", "n,b")]
+            assert proton.editor.overrides(s.editor.clone().get()?, lutris) == left
+        }
     }
 }
 

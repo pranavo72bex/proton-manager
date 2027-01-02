@@ -218,6 +218,60 @@ test "a failed remove keeps the state and shows the reason" {
     }
 }
 
+test "remove all versions leaves locked and used ones" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.installed_rows = [
+            ToolRow { source: "proton-ge", name: "One", path: "/t/a", installed: true },
+            ToolRow { source: "proton-ge", name: "Two", path: "/t/b", installed: true },
+            ToolRow { source: "proton-ge", name: "Three", path: "/t/c", installed: true },
+        ]
+        s.settings.kept = ["/t/c"]
+        s.games[0].runner = .Some("a")
+        s.outbox = []
+        apply(mut s, .RemoveAll("proton-ge"))
+        // First click: no job, and the words say how many and which games.
+        assert s.outbox.is_empty()
+        assert s.banner.contains("1") && s.banner.contains("Dota 2")
+        apply(mut s, .RemoveAll("proton-ge"))
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .RemoveAll { .. }
+        match s.outbox[0] {
+            .RemoveAll { paths, .. } => assert paths.len() == 1 && paths[0].0 == "/t/b"
+            _ => assert false
+        }
+    }
+}
+
+test "bulk removal rejects assigning a version before the job finishes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.installed_rows = [
+            ToolRow { source: "proton-ge", name: "One", path: "/t/One", installed: true },
+            ToolRow { source: "proton-ge", name: "Two", path: "/t/Two", installed: true },
+        ]
+        remove_all(mut s, "proton-ge")
+        remove_all(mut s, "proton-ge")
+        assert s.outbox.len() == 1 && s.outbox[0] is .RemoveAll { .. }
+        let launcher = s.launchers[0].clone()
+        change_all(mut s, [proton.core.changes.Edit { launcher: launcher, change: .Tool { app_id: 400, tool: .Some("Two") } }], "")
+        assert s.pending.is_empty()
+        assert s.error.contains("this version is being removed")
+    }
+}
+
+test "a failed remove of all versions names the failure and keeps the rest" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.removing = "remove-all:proton-ge"
+        apply(mut s, .Report(.RemovedAll { removed: 2, failed: [("Three", "disk full")] }))
+        assert s.removing.is_empty()
+        assert s.error.contains("Three") && s.error.contains("disk full")
+        apply(mut s, .Report(.RemovedAll { removed: 2, failed: [] }))
+        assert s.error.is_empty() && s.banner.contains("2")
+    }
+}
+
 test "loading again keeps the choice of the default tool open" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
@@ -306,6 +360,38 @@ test "a prefix reset needs two clicks and runs once" {
         apply(mut s, .Report(.Tidied { text: "", why: "disk full" }))
         assert !s.tidying
         assert s.error.contains("disk full")
+    }
+}
+
+test "opening the editor asks for the size of the prefix once" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.prefixes.insert("/p")
+        apply(mut s, .OpenEditor(0))
+        let asked = 0
+        for job in s.outbox { if job is .Sizes { folders } { asked += folders.len() } }
+        assert asked == 1
+        apply(mut s, .OpenEditor(0))
+        asked = 0
+        for job in s.outbox { if job is .Sizes { folders } { asked += folders.len() } }
+        assert asked == 1
+    }
+}
+
+test "opening the editor without a prefix asks for no size" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        apply(mut s, .OpenEditor(0))
+        for job in s.outbox { assert !(job is .Sizes { .. }) }
+    }
+}
+
+test "the help message opens the README" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        apply(mut s, .OpenHelp)
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .Open { what } && what == proton.msg.README
     }
 }
 
@@ -679,6 +765,47 @@ test "a second click counts only on the same button" {
         apply(mut s, .Report(.Tidied { text: "", why: "disk full" }))
         apply(mut s, .RemoveLeftover { path: "/l" })
         assert !s.tidying
+    }
+}
+
+test "the first click on a shader cache deletes nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        let path = "/home/u/.local/share/Steam/steamapps/shadercache/570"
+        s.shader_caches = [(path.clone(), 100)]
+        apply(mut s, .RemoveShaderCache { path: path.clone() })
+        assert s.outbox.is_empty()
+        assert s.confirming == path
+    }
+}
+
+test "a change of the shader cache choice forgets the first delete click" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        let a = "/home/u/.local/share/Steam/steamapps/shadercache/570"
+        let b = "/home/u/.local/share/Steam/steamapps/shadercache/440"
+        s.shader_caches = [(a.clone(), 100), (b.clone(), 200)]
+        apply(mut s, .ChooseShaderCache { path: a.clone() })
+        apply(mut s, .RemoveChosenShaderCaches)
+        assert s.outbox.is_empty()
+        assert s.confirming == "remove chosen shader caches"
+        apply(mut s, .ChooseShaderCache { path: b.clone() })
+        assert s.confirming == ""
+        apply(mut s, .RemoveChosenShaderCaches)
+        assert s.outbox.is_empty()
+        apply(mut s, .RemoveChosenShaderCaches)
+        assert s.tidying
+        assert s.outbox.len() == 1
+        assert s.outbox[0] is .RemoveShaderCaches { paths, .. } && paths.len() == 2
+        // A new search drops choices that are not in the list.
+        s.tidying = false
+        s.chosen_shader_caches = [a.clone(), "/gone"]
+        let launcher_id = s.launchers[0].id.clone()
+        apply(mut s, .Report(.ShaderCaches { launcher_id: launcher_id, items: [(a.clone(), 100)], why: "" }))
+        assert s.chosen_shader_caches == [a]
+        // Changing the choice also drops a first click.
+        apply(mut s, .ChooseAllShaderCaches)
+        assert s.confirming == ""
     }
 }
 

@@ -197,7 +197,7 @@ pub fn set_flag(options: str, flag: str, value: Option<str>) -> str {
 }
 
 /// The window (`Output`) or the picture of the game (`Nested`).
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Part {
     Output
     Nested
@@ -319,7 +319,7 @@ pub fn programs(options: str) -> Vec<str> {
 }
 
 /// The number fields of the page for Gamescope and MangoHud, in their order.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Field {
     Nested
     Output

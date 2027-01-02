@@ -1,13 +1,13 @@
 namespace proton.core.system
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Gpu {
     Nvidia
     Amd
     Intel
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Fit {
     Works
     NotInstalled

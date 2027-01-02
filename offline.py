@@ -309,6 +309,21 @@ class Offline(unittest.TestCase):
         self.assertTrue(folder.is_dir(), "clearing the cache must keep installed versions")
         self.bad("uninstall", "x", "--json")
 
+    def test_commands_for_health_print_text_and_json(self):
+        self.computer()
+        self.write(".local/share/Steam/config/config.vdf", CONFIG)
+        checks = self.json("check")
+        self.assertIsInstance(checks, list)
+        self.assertNotEqual(checks, [])
+        for check in checks:
+            self.assertEqual(set(check), {"name", "ok", "found", "problem", "fix"})
+            self.assertIsInstance(check["ok"], bool)
+        self.good("check")
+        report = self.good("report")
+        self.assertTrue(report.startswith("Proton Manager"))
+        self.bad("report", "--json")
+        self.assertEqual(self.good("version"), self.good("--version"))
+
     def test_a_tool_of_the_users_catalog_is_listed_and_needs_https(self):
         self.computer()
         mine = {"id": "mine", "title": "Mine", "category": "Proton", "releases": "https://example.com/mine.json"}

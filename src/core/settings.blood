@@ -9,6 +9,7 @@ struct Known {
     pub show_legacy: bool = false
     pub check_updates_on_start: bool = true
     pub auto_update: bool = false
+    pub update_every: str = "hour"
     pub sidebar_collapsed: bool = false
     pub proxy: str = ""
     pub github_mirror: str = ""
@@ -35,6 +36,7 @@ pub struct Settings {
     pub show_legacy: bool = false
     pub check_updates_on_start: bool = true
     pub auto_update: bool = false
+    pub update_every: str = "hour"
     pub sidebar_collapsed: bool = false
     pub proxy: str = ""
     pub github_mirror: str = ""
@@ -60,7 +62,7 @@ fn encode_known_fields(x: Known) -> str {
 
 fn is_known(key: str) -> bool {
     for name in ["theme", "language", "show_previews", "show_niche", "show_legacy",
-        "check_updates_on_start", "auto_update", "sidebar_collapsed",
+        "check_updates_on_start", "auto_update", "update_every", "sidebar_collapsed",
         "proxy", "github_mirror", "download_limit_kb", "launcher", "custom_folders",
         "catalog", "reports", "advanced", "welcomed", "page", "badges",
         "close_after_start", "kept", "window"] {
@@ -78,6 +80,7 @@ fn known_of(s: Settings) -> Known {
         show_legacy: s.show_legacy
         check_updates_on_start: s.check_updates_on_start
         auto_update: s.auto_update
+        update_every: s.update_every.clone()
         sidebar_collapsed: s.sidebar_collapsed
         proxy: s.proxy.clone()
         github_mirror: s.github_mirror.clone()
@@ -147,6 +150,7 @@ impl std.Json for Settings {
             show_legacy: known.show_legacy
             check_updates_on_start: known.check_updates_on_start
             auto_update: known.auto_update
+            update_every: every_choice(known.update_every)
             sidebar_collapsed: known.sidebar_collapsed
             proxy: known.proxy
             github_mirror: known.github_mirror
@@ -176,6 +180,7 @@ pub fn default_settings() -> Settings {
         show_legacy: false
         check_updates_on_start: true
         auto_update: false
+        update_every: "hour"
         sidebar_collapsed: false
         proxy: ""
         github_mirror: ""
@@ -193,6 +198,19 @@ pub fn default_settings() -> Settings {
         window: .None
         unknown: []
     }
+}
+
+/// The time between two automatic update checks, in ticks of 100 ms. An unknown choice counts as every hour.
+pub fn update_every_ticks(every: str) -> u64 {
+    if every == "6hours" { return 216000 }
+    if every == "day" { return 864000 }
+    36000
+}
+
+/// Keeps a known choice and changes any other value to every hour.
+pub fn every_choice(every: str) -> str {
+    if every == "6hours" || every == "day" { return every.clone() }
+    "hour"
 }
 
 /// Read settings. A missing file gives the defaults. A file that cannot be used is copied to

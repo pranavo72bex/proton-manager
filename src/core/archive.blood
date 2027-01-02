@@ -1,7 +1,7 @@
 namespace proton.core.archive
 
 /// Why an operation stopped, as a text for the user.
-@derive(Eq, Show)
+@derive(Eq)
 pub struct Failure { pub why: str }
 
 pub fn io_failure(e: std.sys.IoError) -> Failure {

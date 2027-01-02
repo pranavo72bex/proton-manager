@@ -88,6 +88,8 @@ pub fn install(launcher: proton.core.models.Launcher, entry: proton.core.feeds.E
 }
 
 fn locked(launcher: proton.core.models.Launcher, entry: proton.core.feeds.Entry, dir: str, part: str, sha256: Option<str>, net: proton.core.download.Net, progress: proton.core.download.Progress) -> str needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { proton.core.archive.Failure } {
+    // Before the download: the archive, the part on disk and its unpacked files need about three times the archive size.
+    if entry.size > 0 { proton.core.download.has_space(proton.core.store.nearest(dir), entry.size * 3)? }
     proton.core.download.fetch(part, entry.url, sha256, net, progress)?
     // Only a download that is not complete can go on later.
     let folder = try { unpack(launcher, entry, dir, part, progress)? } catch { e => { proton.core.download.forget(part); fail e } }

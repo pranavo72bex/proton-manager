@@ -13,29 +13,83 @@ pub enum AntiCheat {
     Planned
 }
 
+/// Anti-cheat detail from the AreWeAntiCheatYet list.
+pub struct AntiCheatDetail {
+    pub name: str
+    pub link: str
+    pub date: str
+    pub old: bool
+}
+
 /// The rating of a game and when it was asked for; nothing when it has no reports.
 pub struct Rating { pub app_id: u64, pub tier: Option<str>, pub time: u64 }
 
 fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
 
 pub fn anti_cheat(text: str) -> Vec<(u64, AntiCheat)> fails { proton.core.archive.Failure } {
+    let out: Vec<(u64, AntiCheat)> = []
+    for (app_id, status, _) in anti_cheat_detail(text)? { out.push((app_id, status)) }
+    out
+}
+
+/// Parse the anti-cheat detail from JSON text.
+pub fn anti_cheat_detail(text: str) -> Vec<(u64, AntiCheat, Option<AntiCheatDetail>)> fails { proton.core.archive.Failure } {
     let list = try { std.json.Value.parse(text)? } catch { _ => fail failure("the anti-cheat list is not valid") }
     let .List { items } = list else { fail failure("the anti-cheat list is not valid") }
-    let out: Vec<(u64, AntiCheat)> = []
+    let out: Vec<(u64, AntiCheat, Option<AntiCheatDetail>)> = []
     for game in items.view_of() {
         let stores = game.get("storeIds") ?? continue
         let id = stores.get("steam") ?? continue
         let number: Option<u64> = if id.as_str() is .Some(word) { try { .Some(std.num.parse_u64(word)?) } catch { _ => .None } } else { id.as_u64() }
         let app_id = number ?? continue
         let status = game.get("status") ?? continue
-        match status.as_str() ?? "" {
-            "Supported" | "Running" => out.push((app_id, .Works))
-            "Broken" | "Denied" => out.push((app_id, .Blocked))
-            "Planned" => out.push((app_id, .Planned))
-            _ => ()
+        let anti_cheat = match status.as_str() ?? "" {
+            "Supported" | "Running" => AntiCheat.Works
+            "Broken" | "Denied" => AntiCheat.Blocked
+            "Planned" => AntiCheat.Planned
+            _ => continue
         }
+        let reference = (game.get("reference") ?? .Null).as_str() ?? ""
+        let date_changed = (game.get("dateChanged") ?? .Null).as_str() ?? ""
+        let anticheats = game.get("anticheats") ?? .Null
+        let ac_names: Vec<str> = if anticheats is .List { items } {
+            let list: Vec<str> = []
+            for item in items.view_of() {
+                let name = item.as_str() ?? ""
+                if !name.is_empty() { list.push(name.clone()) }
+            }
+            list
+        } else {
+            []
+        }
+        let link = if reference.starts_with("https://") { reference.clone() } else { "" }
+        let detail = AntiCheatDetail { name: std.text.join(ac_names, ", "), link: link.clone(), date: date_changed.clone(), old: false }
+        out.push((app_id, anti_cheat, .Some(detail)))
     }
     out
+}
+
+/// True when the date is more than one year before today. Both start with YYYY-MM-DD.
+pub fn is_old(date: str, today: str) -> bool {
+    let day = date_part(date) ?? return false
+    let now = date_part(today) ?? return false
+    let year = try { std.num.parse_u64(now[0..4])? } catch { _ => return false }
+    if year == 0 { return false }
+    day < "${year - 1}${now[4..10]}"
+}
+
+fn date_part(text: str) -> Option<str> {
+    if text.len() < 10 { return .None }
+    let day = text[0..10]
+    for i in 0..10u64 {
+        let b = std.text.byte(day, i)
+        if i == 4 || i == 7 {
+            if b != 45 { return .None }
+        } else if b < 48 || b > 57 {
+            return .None
+        }
+    }
+    .Some(day.clone())
 }
 
 /// The whole list, so nobody learns which games are installed.
@@ -51,6 +105,23 @@ pub fn read_anti_cheat(cache: str, net: proton.core.download.Net) -> Vec<(u64, A
     }
     let text = proton.core.feeds.small_file(ANTI_CHEAT, net)?
     let list = anti_cheat(text)?
+    write(cache, path, text)?
+    list
+}
+
+/// Read the anti-cheat list with names, links, and dates from the cache or the web.
+pub fn read_anti_cheat_detail(cache: str, net: proton.core.download.Net) -> Vec<(u64, AntiCheat, Option<AntiCheatDetail>)> needs { http.Client, std.sys.Fs, std.sys.Clock } fails { proton.core.archive.Failure, std.NotFound } {
+    let path = "$cache/anti-cheat.json"
+    let stat: Option<std.sys.Stat> = try { .Some(proton.core.paths.stat(path)?) } catch { _ => .None }
+    if stat is .Some(stat) {
+        let age = std.sys.Clock.wall().ns - stat.modified.ns
+        if age >= 0 && age < KEEP.to_i64() * 1000000000 {
+            let kept: Option<Vec<(u64, AntiCheat, Option<AntiCheatDetail>)>> = try { .Some(anti_cheat_detail(std.sys.Fs.read_text(path)?)?) } catch { _ => .None }
+            if kept is .Some(list) { return list.clone() }
+        }
+    }
+    let text = proton.core.feeds.small_file(ANTI_CHEAT, net)?
+    let list = anti_cheat_detail(text)?
     write(cache, path, text)?
     list
 }

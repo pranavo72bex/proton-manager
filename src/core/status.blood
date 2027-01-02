@@ -1,7 +1,7 @@
 namespace proton.core.status
 
 /// A problem found for a game: something missing or a conflict.
-@derive(Eq, Show)
+@derive(Eq)
 pub struct Problem {
     /// True when something is missing; otherwise two things do not go together.
     pub missing: bool,

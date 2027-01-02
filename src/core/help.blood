@@ -141,12 +141,50 @@ pub fn tool_problems(launcher: proton.core.models.Launcher) -> Vec<str> needs { 
 }
 
 /// What a bug report needs, without private details.
-pub fn report(home: str, launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>) -> str needs { std.sys.Fs, std.sys.Env } {
-    report_of(home, launchers, checks, proton.core.log.recent(50), here())
+pub fn report(home: str, launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    report_of(home, launchers, checks, computer(), proton.core.log.recent(50), here())
 }
 
-fn report_of(home: str, launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>, recent: Vec<str>, private: Private) -> str needs { std.sys.Fs } {
+/// The facts about this computer that a bug report shows, one per line. A fact that cannot be read is left out.
+pub fn computer() -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out: Vec<str> = []
+    let kernel = (std.sys.Fs.read_text("/proc/sys/kernel/osrelease") ?? "").trim().clone()
+    if !kernel.is_empty() { out.push("Kernel: $kernel") }
+    for line in (std.sys.Fs.read_text("/proc/cpuinfo") ?? "").lines() {
+        if line.starts_with("model name") {
+            let parts = line.split(":")
+            if parts.len() >= 2 {
+                let model = parts[1].trim().clone()
+                if !model.is_empty() { out.push("Processor: $model") }
+            }
+            break
+        }
+    }
+    for line in (std.sys.Fs.read_text("/proc/meminfo") ?? "").lines() {
+        if line.starts_with("MemTotal:") {
+            let parts = line.split_whitespace()
+            if parts.len() >= 2 {
+                let kb = try { std.num.parse_u64(parts[1].clone())? } catch { _ => 0 }
+                if kb > 0 {
+                    let whole = kb / 1048576
+                    let tenth = ((kb % 1048576) * 10) / 1048576
+                    out.push("Memory: ${whole}.${tenth} GB")
+                }
+            }
+            break
+        }
+    }
+    for card in proton.core.system.graphics() { out.push("Graphics: ${card.clone()}") }
+    let desktop = std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? ""
+    if !desktop.is_empty() { out.push("Desktop: $desktop") }
+    let session = std.sys.Env.var("XDG_SESSION_TYPE") ?? ""
+    if !session.is_empty() { out.push("Display server: $session") }
+    out
+}
+
+fn report_of(home: str, launchers: Vec<proton.core.models.Launcher>, checks: Vec<proton.core.system.Check>, facts: Vec<str>, recent: Vec<str>, private: Private) -> str needs { std.sys.Fs } {
     let lines: Vec<str> = ["Proton Manager ${proton.cli.VERSION} on ${distribution()}"]
+    for fact in facts { lines.push(fact.clone()) }
     for launcher in launchers {
         lines.push("\n${launcher.name} [${launcher.id}] ${launcher.root}")
         for dir in proton.core.changes.tool_folders(launcher) { lines.push("  tools: $dir") }

@@ -185,7 +185,46 @@ fn input_style(mut v: ui.View<proton.msg.Msg>, empty: bool = false, focus: ui.Id
     v.style(ui.Style.plain().with_bg(field_color()).with_color(if empty { muted_color() } else { text_color() }).with_border(1.0, separator()).with_pressed_border(accent_color()).with_radius(8.0).with_font(font(14.0, SANS)).with_focus_for(focus).with_pad_xy(10.0, 0.0))
 }
 
-fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+/// The DLL overrides, one row for each, and a field for a new one.
+fn dll_card(s: proton.state.State, e: proton.editor.Editor, lutris: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
+    let all = proton.editor.overrides(e, lutris)
+    let ready = e.programs is .Some(_)
+    hint(mut v, "dll-title", proton.i18n.t(s.lang, "dll_overrides"))
+    hint(mut v, "dll-hint", proton.i18n.t(s.lang, "dll_hint"))
+    v.col("dll-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
+        mut v => {
+            for nth in 0..all.len() {
+                let one = all[nth].clone()
+                let off = proton.i18n.t(s.lang, "setting_off")
+                if proton.editor.from_scaler(e, one) {
+                    setting_row(mut v, "dll-${nth}", one.0, "OptiScaler", { mut v => hint(mut v, "order", one.1) })
+                    continue
+                }
+                let row: Vec<Chip> = []
+                for order in ["n,b", "b,n", "n", "b", ""] {
+                    row.push(Chip { key: "dll-${nth}-${order}", word: if order.is_empty() { off.clone() } else { order.clone() }, look: look(one.1 == order), ready: ready, msg: on_editor(.Override { name: one.0.clone(), order: .Some(order.clone()) }) })
+                }
+                row.push(Chip { key: "dll-${nth}-remove", word: proton.i18n.t(s.lang, "delete"), look: .Danger, ready: ready, msg: on_editor(.Override { name: one.0.clone(), order: .None }) })
+                setting_row(mut v, "dll-${nth}", one.0, "", { mut v => chips(mut v, "orders", row, 400.0, true) })
+            }
+            let good = proton.core.options.dll_name_ok(e.dll_name)
+            let new = good && !all.any(|one| proton.core.options.same_dll(one.0, e.dll_name))
+            v.row("dll-new", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+                mut v => {
+                    v.field("dll-name", "d3d9", e.dll_name.clone(), ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: input_style(mut v, e.dll_name.is_empty()) }, { move text => on_editor(.DllName(text)) })
+                    pill(mut v, "dll-add", proton.i18n.t(s.lang, "dll_add"), .Main, ready && new, on_editor(.Override { name: e.dll_name.clone(), order: .Some("n,b") }))
+                }
+            }
+            if !good && !e.dll_name.is_empty() {
+                v.col("dll-bad", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style.plain().with_pad_xy(16.0, 8.0)) }) {
+                    mut v => v.text("word", proton.i18n.t(s.lang, "dll_name_bad"), small_text_style(mut v, warning_color()))
+                }
+            }
+        }
+    }
+}
+
+fn options_page(s: proton.state.State, e: proton.editor.Editor, lutris: bool, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
     if e.search.trim().is_empty() {
         v.row("recommended-row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) {
             mut v => {
@@ -213,6 +252,11 @@ fn options_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<p
         empty = false
         hint(mut v, "group-${nth}", proton.i18n.t(s.lang, group.title))
         chips(mut v, "chips-${nth}", row, PAGE_WIDTH - BAR_SPACE)
+    }
+    // Several games can have different entries, and OptiScaler's are known for one game only.
+    if !lutris && !e.bulk && proton.editor.found(e.search, "DLL", "WINEDLLOVERRIDES", "dll_overrides", s.lang) {
+        empty = false
+        dll_card(s, e, false, mut v)
     }
     if empty { hint(mut v, "no-options", proton.i18n.t(s.lang, "no_options")) }
     if !e.unknown.is_empty() { hint(mut v, "options-hidden", proton.i18n.t(s.lang, "options_hidden")) }
@@ -332,6 +376,7 @@ fn wine_page(s: proton.state.State, e: proton.editor.Editor, mut v: ui.View<prot
             }
         }
     }
+    dll_card(s, e, true, mut v)
 }
 
 fn profiles_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.core.models.Launcher, game: proton.core.models.Game, mut v: ui.View<proton.msg.Msg>) needs { Paint } {
@@ -412,6 +457,15 @@ fn draw_log(s: proton.state.State, e: proton.editor.Editor, game: proton.core.mo
     }
 }
 
+fn prefix_problem_word(problem: proton.core.cleanup.PrefixProblem) -> str {
+    match problem {
+        .NoDrive => "prefix_no_drive"
+        .NoRegistry => "prefix_no_registry"
+        .BadLink => "prefix_bad_link"
+        .NoRights => "prefix_no_rights"
+    }
+}
+
 fn card_heading(mut v: ui.View<proton.msg.Msg>, key: str, word: str) needs { Paint } {
     v.text(key, word, v.style(ui.Style.plain().with_color(text_color()).with_font(body_text()).with_pad_xy(16.0, 12.0)))
 }
@@ -466,12 +520,73 @@ fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.co
     }
     let there = s.prefixes.contains(game.prefix) && !s.tidying
     let put_back = e.can_replace && !s.tidying
+    let prefix_note = proton.i18n.t(s.lang, "saves_warning")
+    for (path, size) in s.sizes { if path == game.prefix { prefix_note = "${prefix_note} · ${proton.state.size_text(size)}" } }
+    let prefix_problems = e.prefix_problems.clone()
     v.col("prefix-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
-        mut v => setting_row(mut v, "prefix", proton.i18n.t(s.lang, "prefix_label"), proton.i18n.t(s.lang, "saves_warning"), { mut v =>
-            pill(mut v, "back-up", if s.tidying { "…" } else { proton.i18n.t(s.lang, "back_up") }, .Plain, there, .BackupPrefix { game_index: idx })
-            let word = if !game.prefix.is_empty() && s.confirming == game.prefix { "delete_saves" } else { "reset" }
-            pill(mut v, "reset-prefix", proton.i18n.t(s.lang, word), .Danger, there && e.can_replace, .ResetPrefix { game_index: idx })
-        }, false, proton.i18n.t(s.lang, "what_prefix"))
+        mut v => {
+            setting_row(mut v, "prefix", proton.i18n.t(s.lang, "prefix_label"), prefix_note, { mut v =>
+                pill(mut v, "back-up", if s.tidying { "…" } else { proton.i18n.t(s.lang, "back_up") }, .Plain, there, .BackupPrefix { game_index: idx })
+                let word = if !game.prefix.is_empty() && s.confirming == game.prefix { "delete_saves" } else { "reset" }
+                pill(mut v, "reset-prefix", proton.i18n.t(s.lang, word), .Danger, there && e.can_replace, .ResetPrefix { game_index: idx })
+            }, false, proton.i18n.t(s.lang, "what_prefix"))
+            for nth in 0..prefix_problems.len() {
+                let problem = prefix_problems[nth]
+                let text = proton.i18n.t(s.lang, prefix_problem_word(problem))
+                v.col("prefix-problem-${nth}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+                    mut v => {
+                        v.text_box("prefix-problem-text", text, .Fill, .Hug, plain_text_style(mut v, warning_color()))
+                        if problem == .BadLink {
+                            let ready = there && e.can_replace && !s.tidying
+                            pill(mut v, "repair-link", proton.i18n.t(s.lang, "repair_link"), .Main, ready, on_editor(.FixLink))
+                        }
+                        if problem == .NoRegistry && !prefix_problems.contains(.NoDrive) {
+                            pill(mut v, "fix-prefix", proton.i18n.t(s.lang, "fix_prefix"), .Main, there && e.can_replace, on_editor(.FixPrefix))
+                        }
+                        if problem == .NoRights {
+                            v.text("prefix-no-rights-note", proton.i18n.t(s.lang, "prefix_no_rights_note"), small_text_style(mut v, muted_color()))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if s.settings.badges && launcher.kind == .Steam && game.program is .None {
+        let ac_status: Option<proton.core.compat.AntiCheat> = .None
+        let ac_detail: Option<proton.core.compat.AntiCheatDetail> = .None
+        for (app_id, status, detail) in s.anti_cheat_detail {
+            if app_id == game.app_id { ac_status = .Some(status.clone()); ac_detail = detail.clone() }
+        }
+        if ac_status is .Some(_) || ac_detail is .Some(_) {
+            v.col("anti-cheat-card", ui.Box { w: .Fill, h: .Hug, style: card_style(mut v) }) {
+                mut v => {
+                    if ac_status is .Some(status) {
+                        let (word, color) = match status {
+                            .Works => ("anti_cheat_works", success_color())
+                            .Blocked => ("anti_cheat_blocked", warning_color())
+                            .Planned => ("anti_cheat_planned", muted_color())
+                        }
+                        card_heading(mut v, "anti-cheat-title", proton.i18n.t(s.lang, word))
+                        if status == .Works { v.text("anti-cheat-note", proton.i18n.t(s.lang, "anti_cheat_works_note"), plain_text_style(mut v, muted_color())) }
+                    }
+                    if ac_detail is .Some(d) {
+                        if !d.name.is_empty() {
+                            setting_row(mut v, "anti-cheat-name", proton.i18n.t(s.lang, "anti_cheat_name"), "", { mut v => tag_label(mut v, "anti-cheat-names", d.name.clone(), warning_color()) })
+                        }
+                        if !d.link.is_empty() {
+                            pill(mut v, "anti-cheat-source", proton.i18n.t(s.lang, "anti_cheat_link"), .Plain, true, .Open(d.link.clone()))
+                        }
+                        if !d.date.is_empty() {
+                            let day = if d.date.len() >= 10 { d.date[0..10].clone() } else { d.date.clone() }
+                            setting_row(mut v, "anti-cheat-date", proton.i18n.t(s.lang, "anti_cheat_date"), "", { mut v =>
+                                tag_label(mut v, "anti-cheat-day", day.clone(), muted_color())
+                                if d.old { tag_label(mut v, "anti-cheat-old", proton.i18n.t(s.lang, "anti_cheat_date_old"), warning_color()) }
+                            })
+                        }
+                    }
+                }
+            }
+        }
     }
     let backups: Vec<proton.core.cleanup.Backup> = []
     for one in s.backups { if proton.core.cleanup.is_of(one, game) { backups.push(one.clone()) } }
@@ -585,7 +700,7 @@ fn draw_editor_panel(s: proton.state.State, e: proton.editor.Editor, launcher: p
             v.col("page", ui.Box { w: .Fill, h: .Hug, gap: gap, pad: ui.Insets { left: 0.0, top: 0.0, right: BAR_SPACE, bottom: 8.0 } }) {
                 mut v => {
                     match e.page {
-                        .Options => options_page(s, e, mut v)
+                        .Options => options_page(s, e, launcher.kind == .Lutris, mut v)
                         .Screen => screen_page(s, e, mut v)
                         .Wine => wine_page(s, e, mut v)
                         .Profiles => profiles_page(s, e, launcher, games[0], mut v)

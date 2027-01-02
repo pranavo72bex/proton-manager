@@ -3,7 +3,7 @@ namespace proton.core.cleanup
 const PACK_STEP: u64 = 4194304
 
 /// One saved prefix.
-@derive(Eq, Show)
+@derive(Eq)
 pub struct Backup {
     pub path: str
     /// The game, as far as a file name can hold it.
@@ -17,6 +17,40 @@ fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failur
 /// A Wine prefix, as Wine or as Proton lays it out.
 pub fn is_prefix(dir: str) -> bool needs { std.sys.Fs } {
     !dir.is_empty() && (proton.core.paths.dir_exists(proton.core.paths.join(dir, "drive_c")) || proton.core.paths.dir_exists(proton.core.paths.join(dir, "pfx/drive_c")))
+}
+
+/// A problem that stops a Wine prefix from working.
+@derive(Copy, Eq)
+pub enum PrefixProblem { NoDrive, NoRegistry, BadLink, NoRights }
+
+/// The folder that holds `drive_c`, `dosdevices` and `system.reg`: `pfx` inside a Steam prefix, else the prefix itself.
+fn prefix_root(prefix: str) -> str needs { std.sys.Fs } {
+    let inner = proton.core.paths.join(prefix, "pfx")
+    if proton.core.paths.dir_exists(inner) { inner } else { prefix.clone() }
+}
+
+/// What is wrong with a prefix, in the order of the enum. A prefix that is not there has no problems.
+pub fn problems(prefix: str) -> Vec<PrefixProblem> needs { std.sys.Fs } {
+    let out: Vec<PrefixProblem> = []
+    if prefix.is_empty() || !proton.core.paths.dir_exists(prefix) { return out }
+    let root = prefix_root(prefix)
+    let drive = proton.core.paths.join(root, "drive_c")
+    let has_drive = proton.core.paths.dir_exists(drive)
+    if !has_drive { out.push(.NoDrive) }
+    let reg = proton.core.paths.join(root, "system.reg")
+    let reg_ok = try {
+        let stat = proton.core.paths.stat(reg)?
+        stat.kind == .File && stat.len > 0
+    } catch { _ => false }
+    if !reg_ok { out.push(.NoRegistry) }
+    if has_drive {
+        let link = proton.core.paths.join(root, "dosdevices/c:")
+        let is_link = try { std.sys.Fs.lstat(link)?.kind == .Symlink } catch { _ => false }
+        if !is_link || proton.core.paths.canonicalize(link) != proton.core.paths.canonicalize(drive) { out.push(.BadLink) }
+    }
+    let writable = try { proton.core.store.takes_files(root)?; true } catch { _ => false }
+    if !writable { out.push(.NoRights) }
+    out
 }
 
 /// False when more than this game would be lost: its own files, another game, or the shared prefix of Wine.
@@ -47,6 +81,10 @@ fn is_digits(text: str) -> bool {
     let nine: u32 = '9'
     for c in text.chars() { if c < zero || c > nine { return false } }
     !text.is_empty()
+}
+
+fn idle(prefix: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
+    if proton.core.processes.in_use(prefix) { fail failure("the game is running") }
 }
 
 fn read(dir: str, file: str) -> Option<Backup> needs { std.sys.Fs } {
@@ -102,7 +140,7 @@ fn flush(file: std.sys.AtomicFile, mut plain: Vec<u8>, mut scratch: std.compress
     if plain.is_empty() { return }
     packed.clear()
     std.compress.gzip.compress_level_with_scratch_into(plain, 1, mut scratch, mut packed)
-    std.sys.AtomicFile.write_all(file, packed)?
+    std.sys.AtomicFile.write_all(file, packed)?;
     plain.clear()
 }
 
@@ -151,58 +189,20 @@ fn write_pack(file: std.sys.AtomicFile, prefix: str) needs { std.sys.Fs } fails 
     flush(file, mut plain, mut scratch, mut packed)?
 }
 
-fn idle(prefix: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
-    if proton.core.processes.in_use(prefix) { fail failure("the game is running") }
-}
-
-/// Packs a prefix and gives the path of the new file.
-pub fn back_up(name: str, prefix: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
-    let date = std.sys.command("date")
-    date.args = ["+%Y-%m-%d-%H%M%S"]
-    let time = (std.sys.Process.run(date) ?? fail failure("the time is unknown")).stdout.trim().clone()
-    if time.is_empty() { fail failure("the time is unknown") }
-    pack(prefix, dir, "${file_name(name)}-$time.tar.gz")?
-}
-
-pub fn pack(prefix: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
-    if !is_prefix(prefix) { fail failure("not a prefix") }
-    idle(prefix)?
-    let path = proton.core.paths.join(dir, name)
-    try {
-        std.sys.Fs.make_dir_all(dir)?
-        // Half is a guess: Windows libraries shrink well, but the files of a game may not.
-        proton.core.download.has_space(dir, proton.core.install.size_of(prefix) / 2)?
-        if std.sys.Fs.exists(path)? { fail failure("already exists: $path") }
-        let file = std.sys.AtomicFile.create(path, 384)?
-        try {
-            write_pack(file, prefix)?
-            // The game can have started and changed files while they were packed.
-            idle(prefix)?
-        } catch {
-            e => {
-                std.sys.AtomicFile.abort(move file)
-                fail e
-            }
-        }
-        std.sys.AtomicFile.commit_durable(move file, .Stable)?
-    } catch {
-        proton.core.archive.Failure { why } => fail failure(why)
-        std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
-        _ => fail failure("the prefix cannot be packed")
-    }
-    path
-}
-
 /// Puts a backup in the place of a prefix; the prefix stays as it is when that fails.
 pub fn restore(backup: str, prefix: str) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    restore_named(backup, prefix, proton.core.paths.basename(prefix))?
+}
+
+fn restore_named(backup: str, prefix: str, source_name: str) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
     idle(prefix)?
-    try { put_back(backup, prefix)? } catch {
+    try { put_back(backup, prefix, source_name)? } catch {
         proton.core.archive.Failure { why } => fail failure(why)
         std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
     }
 }
 
-fn put_back(backup: str, prefix: str) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+fn put_back(backup: str, prefix: str, source_name: str) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
     let name = proton.core.paths.basename(prefix)
     // The prefix can be a link to another drive.
     let target = proton.core.paths.canonicalize(prefix)
@@ -214,8 +214,8 @@ fn put_back(backup: str, prefix: str) needs { std.sys.Fs, std.sys.Process } fail
     // `old` is the only copy of the replaced prefix, so it is never removed while it is not back in place.
     defer { if !(std.sys.Fs.exists(old) ?? true) || (std.sys.Fs.exists(target) ?? false) { std.sys.Fs.remove_tree(staging) ?? () } }
     proton.core.archive.unpack(backup, backup, "$staging/new", { _, _ => true })?
-    let fresh = "$staging/new/$name"
-    if !is_prefix(fresh) { fail failure("this backup does not hold the folder $name") }
+    let fresh = "$staging/new/$source_name"
+    if !is_prefix(fresh) { fail failure("this backup does not hold the folder $source_name") }
     // The game can have started while the backup was unpacked.
     idle(prefix)?
     let replaces = (try std.sys.Fs.lstat(target)) is .Ok(_)
@@ -300,4 +300,204 @@ pub fn leftovers(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.core
 pub fn remove_leftover(root: str, prefix: str) needs { std.sys.Fs } fails { proton.core.archive.Failure } {
     if !leftovers(root)?.contains(prefix) { fail failure("a game uses this prefix again") }
     reset(prefix)?
+}
+
+/// Repairs a broken `dosdevices/c:` link. Fails if the prefix is busy, has no drive_c, or if `c:` is a folder or file.
+pub fn fix_link(prefix: str) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    idle(prefix)?
+    let root = prefix_root(prefix)
+    let drive = proton.core.paths.join(root, "drive_c")
+    if !proton.core.paths.dir_exists(drive) { fail failure("no drive_c") }
+    let dosdevices = proton.core.paths.join(root, "dosdevices")
+    if link_stat(dosdevices)? is .Some(info) {
+        if info.kind != .Dir { fail failure("dosdevices is not a directory") }
+    } else {
+        std.sys.Fs.make_dir_all(dosdevices)?
+    }
+    let link = proton.core.paths.join(dosdevices, "c:")
+    let stat = link_stat(link)?
+    if stat is .Some(info) {
+        match info.kind {
+            .Symlink => {
+                if proton.core.paths.canonicalize(link) == proton.core.paths.canonicalize(drive) { return }
+                std.sys.Fs.remove(link)?
+            }
+            .Dir => fail failure("dosdevices/c: is a folder")
+            .File => fail failure("dosdevices/c: is a file")
+            .Other => fail failure("dosdevices/c: is not a symbolic link")
+        }
+    }
+    std.sys.Fs.symlink("../drive_c", link)?
+}
+
+fn link_stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { Option<std.sys.Stat>.Some(std.sys.Fs.lstat(path)?) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None
+        e => fail e
+    }
+}
+
+/// The name of a new backup file.
+fn packed_name(name: str) -> str needs { std.sys.Process } fails { proton.core.archive.Failure } {
+    let date = std.sys.command("date")
+    date.args = ["+%Y-%m-%d-%H%M%S"]
+    let time = (std.sys.Process.run(date) ?? fail failure("the time is unknown")).stdout.trim().clone()
+    if time.is_empty() { fail failure("the time is unknown") }
+    "${file_name(name)}-$time.tar.gz"
+}
+
+/// Packs any folder and gives the path of the new file.
+fn pack_folder(folder: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    idle(folder)?
+    let path = proton.core.paths.join(dir, name)
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        // Half is a guess: Windows libraries shrink well, but the files of a game may not.
+        proton.core.download.has_space(dir, proton.core.install.size_of(folder) / 2)?
+        if std.sys.Fs.exists(path)? { fail failure("already exists: $path") }
+        let file = std.sys.AtomicFile.create(path, 384)?
+        try {
+            write_pack(file, folder)?
+            // The game can have started and changed files while they were packed.
+            idle(folder)?
+        } catch {
+            e => {
+                std.sys.AtomicFile.abort(move file)
+                fail e
+            }
+        }
+        std.sys.AtomicFile.commit_durable(move file, .Stable)?
+    } catch {
+        proton.core.archive.Failure { why } => fail failure(why)
+        std.sys.IoError { kind, path } => fail proton.core.archive.io_failure(std.sys.IoError { kind: kind, path: path })
+        _ => fail failure("the prefix cannot be packed")
+    }
+    path
+}
+
+/// Packs a prefix and gives the path of the new file.
+pub fn back_up(name: str, prefix: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    let file = packed_name(name)?
+    pack(prefix, dir, file)?
+}
+
+pub fn pack(prefix: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    if !is_prefix(prefix) { fail failure("not a prefix") }
+    pack_folder(prefix, dir, name)?
+}
+
+/// The shader cache folders in a Steam library.
+pub fn shader_caches(root: str) -> Vec<str> needs { std.sys.Fs } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let result: Vec<str> = []
+    let libraries: Vec<str> = []
+    for library in proton.core.scan.steam_libraries(root) {
+        let real = proton.core.paths.canonicalize(library)
+        if !libraries.contains(real) { libraries.push(real) }
+    }
+    for library in libraries {
+        let cache_dir = proton.core.paths.join(library, "steamapps/shadercache")
+        let entries = try { std.sys.Fs.list(cache_dir)? } catch {
+            std.sys.IoError { kind: .NotFound, .. } => continue
+            e => fail e
+        }
+        for entry in entries {
+            let path = proton.core.paths.join(cache_dir, entry.name)
+            // Only directories with names that are only digits and not "0"
+            if entry.kind != .Dir { continue }
+            if entry.name == "0" { continue }
+            if !is_digits(entry.name) { continue }
+            // Skip links
+            let stat = std.sys.Fs.lstat(path)?
+            if stat.kind == .Symlink { continue }
+            result.push(path)
+        }
+    }
+    result.sort()
+    result
+}
+
+/// Back up one shader cache. Fails unless `shader_caches(root)` contains exactly `path`, then returns the path of the new backup.
+pub fn backup_one_shader_cache(name: str, root: str, path: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let caches = shader_caches(root)?
+    if !caches.contains(path) { fail failure("path is not a shader cache") }
+    let packed = try { back_up(name, path, dir)? } catch {
+        proton.core.archive.Failure { why } => {
+            // A shader cache has no drive_c, so back_up refuses it. Pack the folder itself.
+            if is_prefix(path) { fail failure(why) }
+            pack_folder(path, dir, packed_name(name)?)?
+        }
+    }
+    packed
+}
+
+/// Remove a specific shader cache folder. Fails if the game is running or if the path is not a known shader cache.
+pub fn remove_shader_cache(root: str, path: str, launcher: proton.core.models.Launcher) -> bool needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let caches = shader_caches(root)?
+    if !caches.contains(path) { fail failure("not a shader cache") }
+    if proton.core.processes.game_running() { fail failure("a game is running") }
+    if proton.core.processes.running(launcher) { fail failure("launcher is running") }
+    // Try to remove the directory
+    std.sys.Fs.remove_tree(path)?;
+    true
+}
+
+/// Delete chosen shader caches and return total size freed.
+pub fn delete_chosen_shader_caches(root: str, paths: Vec<str>, launcher: proton.core.models.Launcher) -> (u64, Vec<(str, str)>) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    let freed: u64 = 0
+    let failed: Vec<(str, str)> = []
+    let caches = shader_caches(root)?
+    for path in paths {
+        if !caches.contains(path) {
+            failed.push((path.clone(), "not a shader cache")); continue
+        }
+        let size = proton.core.install.size_of(path)
+        try { remove_shader_cache(root, path, launcher)? }
+        catch {
+            proton.core.archive.Failure { why } => { failed.push((path.clone(), why.clone())); continue }
+            std.sys.IoError { kind, path: p } => { failed.push((path.clone(), "io error")); continue }
+        }
+        freed = freed + size
+    }
+    (freed, failed)
+}
+
+/// Copies one game's prefix to another. Returns the path of B's backup, or "" if B had no prefix.
+pub fn copy(from: proton.core.models.Game, to: proton.core.models.Game, games: Vec<proton.core.models.Game>, home: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    // Refuse before anything is written.
+    if !is_prefix(from.prefix) { fail failure("from has no prefix") }
+    let from_canonical = proton.core.paths.canonicalize(from.prefix)
+    let to_canonical = proton.core.paths.canonicalize(to.prefix)
+    if from_canonical == to_canonical { fail failure("the two prefixes are the same") }
+    if proton.core.paths.is_under(from_canonical, to_canonical) { fail failure("one prefix is inside the other") }
+    if proton.core.paths.is_under(to_canonical, from_canonical) { fail failure("one prefix is inside the other") }
+    if !can_replace(to, games, home) { fail failure("another game uses this prefix") }
+    if proton.core.processes.in_use(from.prefix) { fail failure("the game is running") }
+    if proton.core.processes.in_use(to.prefix) { fail failure("the game is running") }
+
+    // Then in this order.
+    let b_backup = ""
+    if is_prefix(to.prefix) {
+        try { b_backup = back_up(to.name, to.prefix, dir)? } catch {
+            e => {
+                if !b_backup.is_empty() { fail failure(b_backup) } else { fail e }
+            }
+        }
+    }
+    let a_archive = ""
+    try { a_archive = back_up(from.name, from.prefix, dir)? } catch {
+        e => {
+            if !b_backup.is_empty() { fail failure(b_backup) } else { fail e }
+        }
+    }
+    try {
+        restore_named(a_archive, to.prefix, proton.core.paths.basename(from.prefix))?
+    } catch {
+        e => {
+            try { std.sys.Fs.remove(a_archive)? } catch { _ => () }
+            if !b_backup.is_empty() { fail failure(b_backup) } else { fail e }
+        }
+    }
+    // delete A's archive, also if restore failed (handled above)
+    try { std.sys.Fs.remove(a_archive)? } catch { _ => () }
+    b_backup
 }

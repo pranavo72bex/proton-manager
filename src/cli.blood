@@ -2,7 +2,7 @@ namespace proton.cli
 
 const VERSION: str = "1.1.2"
 
-const HELP: str = "Usage: proton-manager [--launcher ID] COMMAND\n\nWithout a command, the window opens.\n\n  launchers              launchers on this computer\n  list                   installed versions\n  list TOOL              releases of a tool\n  tools                  tools this launcher can use\n  search TEXT            tools whose name or description has this text\n  outdated               installed tools with a newer version\n  install TOOL [VERSION] install a version, or the newest\n  uninstall FOLDER       remove an installed version\n  update [TOOL]          update every installed tool, or one\n  cache                  where the release lists are kept, and their size\n  cache clear            remove release lists and kept or unfinished downloads\n  help                   this text\n\n  --json                 with launchers, list, tools, search, outdated and\n                         cache: print JSON"
+const HELP: str = "Usage: proton-manager [--launcher ID] COMMAND\n\nWithout a command, the window opens.\n\n  launchers              launchers on this computer\n  list                   installed versions\n  list TOOL              releases of a tool\n  tools                  tools this launcher can use\n  search TEXT            tools whose name or description has this text\n  outdated               installed tools with a newer version\n  install TOOL [VERSION] install a version, or the newest\n  uninstall FOLDER       remove an installed version\n  update [TOOL]          update every installed tool, or one\n  cache                  where the release lists are kept, and their size\n  cache clear            remove release lists and kept or unfinished downloads\n  check                  system check, with --json as a list\n  report                 bug report to copy\n  sync                   load the release lists again\n  version                the program version\n  help                   this text\n\n  --json                 with launchers, list, tools, search, outdated,\n                         cache and check: print JSON"
 
 fn failure(why: str) -> proton.core.archive.Failure { proton.core.archive.Failure { why: why.clone() } }
 
@@ -51,6 +51,7 @@ struct Session {
     wanted: Option<str>
     /// The built-in sources with those of the user's catalog.
     providers: Vec<proton.core.releases.Provider>
+    programs: proton.core.paths.Programs
 }
 
 fn launcher(s: Session) -> proton.core.models.Launcher fails { proton.core.archive.Failure } {
@@ -68,8 +69,8 @@ fn tool(s: Session, id: str) -> proton.core.releases.Provider fails { proton.cor
     fail failure("no tool $id; see `proton-manager tools`")
 }
 
-/// The releases of one tool, from the list that its feed shares.
-fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Words) -> Vec<proton.core.feeds.Entry> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
+/// The releases of one tool, from the list that its feed shares. `fresh` reads it again.
+fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Words, fresh: bool, strict: bool = false) -> Vec<proton.core.feeds.Entry> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let feed = p.clone()
     for one in proton.core.feeds.feeds(proton.core.releases.providers()) {
         if !p.added && one.api.url == p.api.url {
@@ -77,7 +78,8 @@ fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Wor
             break
         }
     }
-    let (entries, problem) = proton.core.feeds.releases(feed, s.dirs.cache, s.net, false, words)?
+    let (entries, problem) = proton.core.feeds.releases(feed, s.dirs.cache, s.net, fresh, words)?
+    if strict && !problem.is_empty() { fail failure(problem) }
     if !problem.is_empty() { std.sys.Stdio.eprintln("${p.title}: showing the saved list: $problem") }
     let found: Vec<proton.core.feeds.Entry> = []
     for entry in entries { if entry.provider == p.id { found.push(entry.clone()) } }
@@ -164,7 +166,7 @@ fn installed(s: Session, json: bool) -> Vec<Row> needs { std.sys.Fs } fails { pr
 
 fn available(s: Session, id: str) -> Vec<Row> needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let rows: Vec<Row> = []
-    for release in releases(s, tool(s, id)?, proton.i18n.chosen(s.settings.language))? {
+    for release in releases(s, tool(s, id)?, proton.i18n.chosen(s.settings.language), false)? {
         let value = std.json.object()
         value.push("tool", text(id))
         value.push("version", text(release.name))
@@ -188,7 +190,7 @@ fn updates(s: Session, only: str) -> Vec<proton.core.install.Update> needs { htt
         if !only.is_empty() && p.id != only { continue }
         if !proton.core.install.supports(l, p.id, p.category) { continue }
         // One list that cannot be read must not stop the other updates.
-        try { for entry in releases(s, p, words)? { online.push(entry.clone()) } } catch {
+        try { for entry in releases(s, p, words, false)? { online.push(entry.clone()) } } catch {
             proton.core.archive.Failure { why } => std.sys.Stdio.eprintln("${p.title}: $why")
         }
     }
@@ -291,7 +293,7 @@ fn session(wanted: Option<str>) -> Session needs { http.Client, std.sys.Env, std
             proton.core.catalog.open(settings.catalog, dirs) ?? []
         }
     }
-    Session { dirs: dirs, providers: proton.core.catalog.providers(added), net: net, settings: settings.clone(), launchers: launchers, wanted: wanted.clone() }
+    Session { dirs: dirs, providers: proton.core.catalog.providers(added), net: net, settings: settings.clone(), launchers: launchers, wanted: wanted.clone(), programs: programs.clone() }
 }
 
 /// Runs one command; `args` are those after the program's name.
@@ -313,14 +315,14 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
     let command = if rest.is_empty() { "" } else { rest[0].clone() }
     let second = if rest.len() > 1 { rest[1].clone() } else { "" }
     let n = rest.len()
-    if json && !(command == "launchers" || command == "list" || command == "tools" || command == "search" || command == "outdated" || (command == "cache" && n == 1)) {
-        fail failure("--json works only with launchers, list, tools, search, outdated and cache")
+    if json && !(command == "launchers" || command == "list" || command == "tools" || command == "search" || command == "outdated" || (command == "cache" && n == 1) || (command == "check" && n == 1)) {
+        fail failure("--json works only with launchers, list, tools, search, outdated, cache and check")
     }
     if n == 0 || (n == 1 && (command == "help" || command == "--help" || command == "-h")) {
         out(HELP)
         return
     }
-    if n == 1 && (command == "--version" || command == "-V") {
+    if n == 1 && (command == "--version" || command == "-V" || command == "version") {
         out("proton-manager $VERSION")
         return
     }
@@ -347,6 +349,46 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
         print(available(s, second)?, json)
     } else if n == 1 && command == "outdated" {
         print(outdated(s)?, json)
+    } else if n == 1 && command == "check" {
+        let words = proton.i18n.chosen(s.settings.language)
+        let rows: Vec<Row> = []
+        for check in proton.jobs.read_system(s.launchers, s.programs).checks {
+            let value = std.json.object()
+            value.push("name", text(check.name))
+            value.push("ok", .Bool { value: check.ok })
+            value.push("found", text(check.found))
+            value.push("problem", text(check.problem))
+            value.push("fix", maybe(check.fix))
+            let name = proton.i18n.t(words, check.name)
+            let line = if check.ok {
+                "ok  $name ${check.found}"
+            } else {
+                let text_out = "!   $name ${check.found}\n    ${proton.i18n.t(words, check.problem)}"
+                match check.fix {
+                    .Some(command) => "$text_out\n    $command"
+                    .None => text_out
+                }
+            }
+            rows.push(Row { line: line, value: value.finish() })
+        }
+        print(rows, json)
+    } else if n == 1 && command == "report" {
+        let system = proton.jobs.read_system(s.launchers, s.programs)
+        out(proton.core.help.report(s.dirs.home, s.launchers, system.checks))
+    } else if n == 1 && command == "sync" {
+        let l = launcher(s)?
+        let words = proton.i18n.chosen(s.settings.language)
+        let failed = false
+        for p in s.providers {
+            if !proton.core.install.supports(l, p.id, p.category) { continue }
+            try { let _ = releases(s, p, words, true, true)? } catch {
+                proton.core.archive.Failure { why } => {
+                    std.sys.Stdio.eprintln("${p.title}: $why")
+                    failed = true
+                }
+            }
+        }
+        if failed { fail failure("some release lists could not be loaded") }
     } else if n == 1 && command == "cache" {
         let size = proton.core.install.size_of(s.dirs.cache)
         if json {
@@ -363,7 +405,7 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
     } else if (n == 2 || n == 3) && command == "install" {
         let p = tool(s, second)?
         let words = proton.i18n.chosen(s.settings.language)
-        let found = releases(s, p, words)?
+        let found = releases(s, p, words, false)?
         let pick: Option<proton.core.feeds.Entry> = .None
         if n == 2 {
             // Nightlies have no stable version.

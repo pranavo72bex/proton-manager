@@ -220,7 +220,7 @@ pub fn unescape(value: str) -> str {
     out.to_str() ?? ""
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum EditError {
     BadInput
     MissingSection

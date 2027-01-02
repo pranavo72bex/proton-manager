@@ -1,10 +1,7 @@
 namespace proton.state
 
-/// One hour of ticks.
-const AUTO_UPDATE_TICKS: u64 = 36000
-
 /// Which place the sidebar shows.
-@derive(Eq, Show)
+@derive(Eq)
 pub enum Place {
     Overview
     Installed
@@ -13,7 +10,7 @@ pub enum Place {
 }
 
 /// Top-level view.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum View {
     Tools
     Games
@@ -44,7 +41,7 @@ pub fn view_from_index(i: u64) -> View {
 }
 
 /// A panel with a list, over the window.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum List {
     None
     Languages
@@ -62,6 +59,7 @@ pub enum Setting {
     Niche(bool)
     Legacy(bool)
     AutoUpdate(bool)
+    UpdateEvery(str)
     CheckUpdates(bool)
     Badges(bool)
     CloseAfterStart(bool)
@@ -73,7 +71,7 @@ pub enum Setting {
 }
 
 /// Which games the list shows.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum GameFilter {
     All
     Custom
@@ -119,6 +117,7 @@ pub struct State {
     pub game_updates: Vec<Option<proton.core.install.Update>> = []
     pub ratings: Vec<proton.core.compat.Rating> = []
     pub anti_cheat: Vec<(u64, proton.core.compat.AntiCheat)> = []
+    pub anti_cheat_detail: Vec<(u64, proton.core.compat.AntiCheat, Option<proton.core.compat.AntiCheatDetail>)> = []
     /// True while badges are read, and after that failed, until the user turns them on again.
     pub badges_asked: bool = false
     /// The reports of other players for the game that was looked at last.
@@ -135,7 +134,17 @@ pub struct State {
     pub there: Set<str> = Set.new()
     pub prefixes: Set<str> = Set.new()
     pub folders: Vec<proton.jobs.FolderState> = []
+    /// Steam tools with the same name in different folders.
+    pub same_names: Vec<proton.core.scan.SameName> = []
     pub sizes: Vec<(str, u64)> = []
+    /// The prefixes of all games, one row per canonical path.
+    pub prefix_list: Vec<proton.core.prefixes.Prefix> = []
+    /// True once the prefixes have been listed.
+    pub searched_prefixes: bool = false
+    /// The free bytes of the Steam libraries and of the cache folder.
+    pub space: Vec<(str, Option<u64>)> = []
+    /// Prefixes to measure again once the running cleanup job is done.
+    pub remeasure: Vec<str> = []
     pub default_tool: Option<str> = .None
     /// What is downloaded; while `running`, the first one is in work.
     pub queue: Vec<Download> = []
@@ -175,6 +184,12 @@ pub struct State {
     pub tidying: bool = false
     /// Unused versions and leftover prefixes found by the last search.
     pub unused: Vec<proton.jobs.Unused> = []
+    /// The shader caches chosen for deletion.
+    pub chosen_shader_caches: Vec<str> = []
+    /// The shader caches found by the last search, with their sizes.
+    pub shader_caches: Vec<(str, u64)> = []
+    /// True once a search for shader caches has finished.
+    pub searched_caches: bool = false
     /// True once a search for unused files has finished.
     pub searched: bool = false
     /// The path whose delete button was clicked once. The second click acts.
@@ -299,9 +314,19 @@ fn question_of(msg: proton.msg.Msg) -> str {
         .RestoreBackup { game_index, path } => "restore $game_index $path"
         .DeleteBackup { path } => "backup $path"
         .RemoveLeftover { path } => "leftover $path"
+        .RemoveShaderCache { path } => "shader $path"
+        .RemoveChosenShaderCaches => "remove chosen shader caches"
         .Uninstall(row) => "version ${row.path}"
+        .RemoveAll(source) => "remove-all $source"
+        .CopyPrefix { from_app_id, target_app_id, .. } => "copy $from_app_id $target_app_id"
         _ => ""
     }
+}
+
+fn clear_shader_caches(mut s: State) {
+    s.shader_caches = []
+    s.chosen_shader_caches = []
+    s.searched_caches = false
 }
 
 /// Keeps the unused files that are still there.
@@ -363,6 +388,7 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { proton.core.loo
     s.diagnostics = world.diagnostics.clone()
     s.tools = world.tools.clone()
     s.folders = world.folders.clone()
+    s.same_names = world.same_names.clone()
     s.valve = world.valve.clone()
     s.there = world.there.clone()
     s.prefixes = world.prefixes.clone()
@@ -376,6 +402,7 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { proton.core.loo
         for one in s.diagnostics { if one.launcher_id == l.id { s.unread.push(one.problem.clone()) } }
     }
     if !before.is_empty() && !(now is .Some(l) && l.id == before) {
+        clear_shader_caches(mut s)
         s.editor = .None
         s.picker = .None
         s.selected = []
@@ -430,7 +457,11 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
         }
         .Badges { ratings, anti_cheat, unrated, why } => {
             s.ratings = ratings.clone()
-            if anti_cheat is .Some(list) { s.anti_cheat = list.clone() }
+            if anti_cheat is .Some(list) {
+                s.anti_cheat = []
+                for (id, status, _) in list { s.anti_cheat.push((id, status)) }
+                s.anti_cheat_detail = list.clone()
+            }
             if !why.is_empty() { fail_with(mut s, "badges_failed", why) }
             rate_next(mut s, unrated)
         }
@@ -452,6 +483,7 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
                 s.sizes.push((path.clone(), size))
             }
         }
+        .Space { found } => { s.space = found.clone() }
         .Unpacked { launcher, folders, problem } => {
             s.tidying = false
             if !folders.is_empty() {
@@ -473,9 +505,20 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
         }
         .Tidied { text, why } => {
             s.tidying = false
+            let again = s.remeasure.clone()
+            s.remeasure = []
             if why.is_empty() {
                 keep_unused(mut s)
+                // Drop shader caches that no longer exist, and choices that are no longer in the list.
+                s.shader_caches.retain(|one| proton.core.look.Disk.dir_exists(one.0))
+                let kept: Vec<str> = []
+                for (path, _) in s.shader_caches { kept.push(path.clone()) }
+                s.chosen_shader_caches.retain(|p| kept.contains(p))
                 say(mut s, text)
+                for path in again {
+                    s.sizes.retain(|one| one.0 != path)
+                    s.outbox.push(.Sizes { folders: [path.clone()] })
+                }
             } else {
                 fail_with(mut s, "cleanup_failed", why)
             }
@@ -488,6 +531,22 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
             if !of.is_empty() && !(target(s) is .Some(l) && l.id == of) { return }
             s.unused = items.clone()
             s.searched = true
+        }
+        .Prefixes { items } => {
+            s.tidying = false
+            s.prefix_list = items.clone()
+            s.searched_prefixes = true
+        }
+        .ShaderCaches { launcher_id, items, why } => {
+            s.tidying = false
+            if !(target(s) is .Some(l) && l.id == launcher_id) { return }
+            s.searched_caches = true
+            s.shader_caches = items.clone()
+            // Drop chosen paths that are no longer in the list
+            let valid: Vec<str> = []
+            for (path, _) in items { valid.push(path.clone()) }
+            s.chosen_shader_caches.retain(|p| valid.contains(p))
+            if !why.is_empty() { fail_with(mut s, "cleanup_failed", why) }
         }
         .OldSettings { old, new, found } => {
             s.old_settings = if found { .Some((old.clone(), new.clone())) } else { .None }
@@ -532,6 +591,22 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
                 keep_unused(mut s)
             } else { fail_with(mut s, "uninstall_failed", why) }
         }
+        .RemovedAll { removed, failed } => {
+            s.removing = ""
+            s.outbox.push(.Load)
+            if failed.is_empty() {
+                let text = "${proton.i18n.t(s.lang, "versions_removed")}: $removed"
+                s.notes.push(text.clone())
+                say(mut s, text)
+                keep_unused(mut s)
+            } else {
+                let names: Vec<str> = []
+                for (name, why) in failed { names.push("$name: $why") }
+                let reason = std.text.join(names, "; ")
+                if removed > 0 { reason = "${proton.i18n.t(s.lang, "versions_removed")}: $removed; $reason" }
+                fail_with(mut s, "uninstall_failed", reason)
+            }
+        }
         _ => receive_editor(mut s, report)
     }
 }
@@ -567,7 +642,12 @@ fn step_view(mut s: State, next: bool) {
     views.push(.Settings)
     let at: u64 = 0
     for i in 0..views.len() { if views[i] == s.view { at = i } }
-    s.view = views[(at + if next { 1 } else { views.len() - 1 }) % views.len()]
+    enter_view(mut s, views[(at + if next { 1 } else { views.len() - 1 }) % views.len()])
+}
+
+fn enter_view(mut s: State, view: View) {
+    s.view = view
+    if view == .System { s.outbox.push(.FreeSpace { launchers: s.launchers.clone() }) }
 }
 
 fn escape(mut s: State) needs { proton.core.look.Disk } {
@@ -599,6 +679,7 @@ fn set(mut s: State, one: Setting) needs { proton.core.look.Disk } {
             s.settings.auto_update = on
             if on && s.loading == 0 { update_all(mut s) }
         }
+        .UpdateEvery(every) => s.settings.update_every = proton.core.settings.every_choice(every)
         .CheckUpdates(on) => s.settings.check_updates_on_start = on
         .Badges(on) => {
             s.settings.badges = on
@@ -682,7 +763,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             }
 }
         .PickView(i) => {
-            s.view = view_from_index(i)
+            enter_view(mut s, view_from_index(i))
             s.picker = .None
             s.list = .None
         }
@@ -739,6 +820,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
         .Select(idx) => { toggle_selected(mut s, idx) }
         .Play(idx) => { play(mut s, idx) }
         .Open(what) => { s.outbox.push(.Open { what: what }) }
+        .OpenHelp => { s.outbox.push(.Open { what: proton.msg.README.clone() }) }
         .Copy { text, done } => {
             s.copied = text
             if !done.is_empty() { say(mut s, done) }
@@ -753,16 +835,24 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             let game = s.games[idx].clone()
             start_tidy(mut s, .BackUp { app_id: game.app_id, launcher_id: game.launcher_id.clone() })
         }
+        .CopyPrefix { from_app_id, from_launcher_id, target_app_id, target_launcher_id } => {
+            if s.tidying { return }
+            let key = "copy $from_app_id $target_app_id"
+            if !confirmed(mut s, key) { return }
+            start_tidy(mut s, .CopyPrefix { from: (from_app_id, from_launcher_id.clone()), to: (target_app_id, target_launcher_id.clone()) })
+        }
         .ResetPrefix { game_index: idx } => {
             if idx >= s.games.len() || s.tidying { return }
             let game = s.games[idx].clone()
             if !confirmed(mut s, game.prefix) { return }
+            if !game.prefix.is_empty() && !s.remeasure.contains(game.prefix) { s.remeasure.push(game.prefix.clone()) }
             start_tidy(mut s, .Reset { app_id: game.app_id, launcher_id: game.launcher_id.clone() })
         }
         .RestoreBackup { game_index: idx, path } => {
             if idx >= s.games.len() || s.tidying { return }
             let game = s.games[idx].clone()
             if !confirmed(mut s, path) { return }
+            if !game.prefix.is_empty() && !s.remeasure.contains(game.prefix) { s.remeasure.push(game.prefix.clone()) }
             start_tidy(mut s, .Restore { app_id: game.app_id, launcher_id: game.launcher_id.clone(), backup: path.clone() })
         }
         .DeleteBackup { path } => {
@@ -789,10 +879,57 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             s.search_of = launcher.id.clone()
             start_tidy(mut s, .FindUnused { launcher: launcher.clone() })
         }
+        .ListPrefixes => {
+            if s.tidying { return }
+            s.searched_prefixes = false
+            start_tidy(mut s, .ListPrefixes)
+        }
+        .ShowPrefixSizes => {
+            let folders: Vec<str> = []
+            for prefix in s.prefix_list { folders.push(prefix.path.clone()) }
+            s.outbox.push(.Sizes { folders: folders })
+        }
         .BackUpLeftover { path } => {
             if s.tidying { return }
             let launcher = target(s) ?? return
             start_tidy(mut s, .BackUpLeftover { root: launcher.root.clone(), path: path.clone() })
+        }
+        .FindShaderCaches => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            s.searched_caches = false
+            start_tidy(mut s, .FindShaderCaches { launcher: launcher.clone() })
+        }
+        .RemoveShaderCache { path } => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            if !confirmed(mut s, path) { return }
+            start_tidy(mut s, .RemoveShaderCache { launcher: launcher.clone(), path: path.clone() })
+        }
+        .BackUpShaderCache { path } => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            start_tidy(mut s, .BackUpShaderCache { launcher: launcher.clone(), path: path.clone() })
+        }
+        .ChooseShaderCache { path } => {
+            if s.chosen_shader_caches.contains(path) {
+                s.chosen_shader_caches.retain(|p| p != path)
+            } else {
+                s.chosen_shader_caches.push(path.clone())
+            }
+            s.confirming = ""
+        }
+        .ChooseAllShaderCaches => {
+            let all: Vec<str> = []
+            for (path, _) in s.shader_caches { all.push(path.clone()) }
+            s.chosen_shader_caches = all.clone()
+            s.confirming = ""
+        }
+        .RemoveChosenShaderCaches => {
+            if s.tidying { return }
+            let launcher = target(s) ?? return
+            if !confirmed(mut s, "remove chosen shader caches") { return }
+            start_tidy(mut s, .RemoveShaderCaches { launcher: launcher.clone(), paths: s.chosen_shader_caches.clone() })
         }
         .CopyOldSettings => {
             if s.old_settings is .Some((old, new)) {
@@ -823,6 +960,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
         .InstallNew { entry, replace } => { install(mut s, entry, replace) }
         .InstallValve { id, name } => { install_valve(mut s, id, name) }
         .Uninstall(row) => { uninstall(mut s, row) }
+        .RemoveAll(source) => { remove_all(mut s, source) }
         .CancelAt(idx) => {
             cancel(mut s, idx)
             if s.queue.is_empty() && s.list == .Downloads { s.list = .None }
@@ -919,7 +1057,7 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             if s.running && s.progress.received > 0 && !s.progress.retrying { s.progress.ticks += 1 }
             s.pending_ticks += 1
             s.update_ticks += 1
-            if s.update_ticks >= AUTO_UPDATE_TICKS {
+            if s.update_ticks >= proton.core.settings.update_every_ticks(s.settings.update_every) {
                 s.update_ticks = 0
                 if s.settings.auto_update && s.loading == 0 { ask_lists(mut s, false) }
             }

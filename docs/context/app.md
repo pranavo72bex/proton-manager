@@ -4,7 +4,7 @@
 |---|---|
 | Releases, install, uninstall | `core/feeds.blood`, `core/releases.blood`, `core/install.blood` |
 | Launchers and their folders | `core/scan.blood`, `core/folders.blood` |
-| Games of each launcher | `core/library.blood`, `core/library_edit.blood`, `core/shortcuts.blood`, `core/lutris_sqlite.blood` |
+| Games of each launcher | `core/library.blood`, `core/library_edit.blood`, `core/shortcuts.blood`, `core/lutris_sqlite.blood`, `core/sqlite_read.blood` |
 | Edits that wait until a launcher closes | `core/changes.blood` |
 | Downloads, sources the user adds | `core/download.blood`, `core/proxy.blood`, `core/catalog.blood` |
 | Launch options | `core/options.blood`, `core/overlay.blood` |

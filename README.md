@@ -52,7 +52,7 @@ installed, lets you search for a version, and downloads it into the right folder
   with one step. A download is checked against its SHA-256 checksum when the
   source publishes one, and continues where it stopped after a lost connection
   or a restart of the app.
-- **Small and fast.** One native program and its graphics library, about 16 MB.
+- **Small and fast.** One native program and its graphics library, about 13 MB.
   It needs no browser and no runtime.
 - **Private.** It reads release lists and downloads the archives you pick, from
   the projects' own pages or through Steam. Only the
@@ -143,7 +143,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Development builds** | Proton-Tkg, DXVK Nightly and VKD3D-Proton Nightly, built by GitHub Actions and downloaded through [nightly.link](https://nightly.link). |
 | **Rosemary** | Hidden under **Show niche tools**. Runs macOS games on Linux. |
 | **Preview builds** | A **Preview** toggle in the toolbar shows prereleases, such as Proton-CachyOS previews. |
-| **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, and a preview of the final command. |
+| **Launch options** | A searchable, explained list of options for one Steam or Lutris game or several, fields for your own text before and after the command, a list of DLL overrides to add, change and remove, and a preview of the final command. |
 | **Screen** | Gamescope or ScopeBuddy with resolution, upscaling, FPS limit, VRR and HDR, and MangoHud with preset, graph and FPS limit, for one Steam game or several. |
 | **Profiles** | Saves a game's Proton version and launch options under a name, to use for other games. Imports and exports them as JSON. |
 | **Community** | Shows which versions and launch options worked for other players of a Steam game, from the public ProtonDB reports. The reports are downloaded only when you ask, and counted on your computer. A button copies your setup for a report of your own. If the usual source stops, set another one in Settings. |
@@ -153,20 +153,20 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Missing versions** | When a game asks for a GE-Proton version that is not installed, a button installs exactly that one. |
 | **TinkerGame and SteamTinkerLaunch** | Installed, updated and removed for native Steam, except on SteamOS. Settings from SteamTinkerLaunch can be copied to TinkerGame. |
 | **Updates** | Installed tools show **Update** when a newer stable release exists. For Steam, the games move to the new version and the old folder is removed. Other launchers keep the old folder, since their games may still use it. The lock beside an installed version leaves it out of updates. |
-| **Automatic updates** | Off until you turn them on in Settings. While the app is open, it looks for new releases at the start and every hour, and updates the installed tools of the chosen launcher. |
+| **Automatic updates** | Off until you turn them on in Settings. While the app is open, it looks for new releases at the start and every hour, every 6 hours or every day, and updates the installed tools of the chosen launcher. |
 | **New version of the app** | At the start, the app asks GitHub for its newest release and shows a link when there is one. Turn off **Check for updates when the app starts** to stop this. |
 | **Niche and legacy tools** | Hidden in Settings until you turn on **Show niche tools** or **Show legacy tools**, as in ProtonPlus. |
-| **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. |
+| **Installed list** | Shows what is installed in every Steam library and in `compatibilitytools.d`, even versions that are no longer in a release list. A tool with several installed versions has a **Remove all versions** button; it leaves locked versions and versions that a game uses. |
 | **Steam Games** | Changes the Proton version of one game or several, and edits launch options, with one-click MangoHud, GameMode, Gamescope and more. Also opens a game in Steam, and its folder, prefix or ProtonDB page. |
-| **System check** | Finds what often breaks games: missing or 32-bit Vulkan drivers, a software renderer, NTSync, `vm.max_map_count`, controller permissions and libraries on NTFS. It shows the command for your distribution and never runs it. |
+| **System check** | Finds what often breaks games: missing or 32-bit Vulkan drivers, a software renderer, NTSync, `vm.max_map_count`, controller permissions and libraries on NTFS. It shows the command for your distribution and never runs it. The bug report also lists the kernel, processor, memory, graphics, desktop and display server. The System page shows the free space of each Steam library and of the cache folder, and an install that cannot fit stops before the download. It warns when two tools in `compatibilitytools.d` give themselves the same name, and shows their folders and the games that use them. |
 | **Recommended setup** | One button picks an installed GE-Proton or Proton-CachyOS and only the options your graphics cards need, which is usually none. Options for tools that are not installed are greyed out, and those for another graphics card are hidden. |
-| **Compatibility badges** | ProtonDB rating and anti-cheat status for each Steam game. Off until you turn them on in Settings, because the app IDs of your games are sent to ProtonDB. |
+| **Compatibility badges** | ProtonDB rating and anti-cheat status for each Steam game, with the anti-cheat names, date and source on the game's help page. Off until you turn them on in Settings, because the app IDs of your games are sent to ProtonDB. |
 | **Game status** | Each game shows **Ready**, **Update available**, **Missing dependency** or **Conflict**, with the reason on hover. |
 | **Game won't start?** | Turns on the Proton log, shows it, explains known errors in it, offers a fix where the app has one (with a backup first), and goes back to the last working version and options. **Copy** leaves out your name, addresses, Steam IDs and passwords. |
 | **Run a program** | Runs an installer or tool in a game's prefix. |
-| **Backup and cleanup** | Backs up, restores or resets a game's prefix, lists the backups, and lists unused Proton builds and leftover Steam prefixes with their sizes. |
+| **Backup and cleanup** | Backs up, restores or resets a game's prefix, shows the size of the prefix, lists the backups, lists unused Proton builds and leftover Steam prefixes with their sizes, and lists the shader caches of Steam games to delete one or several, back one up, mark unused and large ones, and show the space freed, with a warning about stutter. It also checks a game's prefix for a missing drive C, a missing `system.reg`, a broken `dosdevices/c:` link and write rights. |
 | **Nothing runs beside a game** | No background service and no tray icon. The controller is released once a game starts, and the window can close itself. |
-| **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. |
+| **Settings** | Theme (follow the desktop, light, dark, Adwaita, Breeze, SteamOS, OLED), language, tool visibility, startup update check, default Proton version, proxy, GitHub mirror, download limit, and cache clearing, saved in `~/.config/proton-manager/settings.json`. Its About part has a **Help** button, and F1 opens the README. |
 | **Your own tool sources** | Adds sources from a JSON file or an https address, set in Settings. See [Your own tool sources](#your-own-tool-sources). |
 | **Release cache** | Release lists are cached in `~/.cache/proton-manager` and used when the network fails. The last OptiScaler archive (about 70 MB) stays there too, so the next game does not download it again. **Clear release cache** in Settings removes both. |
 | **Search** | Finds versions by name or source, in every source at once. |
@@ -174,7 +174,7 @@ If a game does not start, click **Fix a problem** beside it. The app shows only 
 | **Light and dark** | Follows your desktop's colour setting, or a theme picked in Settings. |
 | **Languages** | Follows `LANG`. |
 | **Gamepad** | Controls the whole window. See [Gamepad](#gamepad). |
-| **Command line** | `proton-manager list`, `search`, `outdated`, `install`, `update`, `cache` and more, with `--json` for scripts. See `proton-manager help`. |
+| **Command line** | `proton-manager list`, `search`, `outdated`, `install`, `update`, `cache`, `check`, `report`, `sync`, `version` and more, with `--json` for scripts. See `proton-manager help`. |
 
 ## Screenshots
 
@@ -303,7 +303,7 @@ The ids are in [catalog.blood](src/core/catalog.blood).
 
 ## Build
 
-You need the Blood compiler 0.0.25, Clang 19 or newer, Steam, the wgpu library, and the development
+You need the Blood compiler 0.0.28, Clang 19 or newer, Steam, the wgpu library, and the development
 packages for xkbcommon, Wayland, XCB, FreeType, HarfBuzz and fontconfig.
 
 On Ubuntu or Debian:
@@ -312,7 +312,7 @@ On Ubuntu or Debian:
 sudo apt install clang-19 unzip libxkbcommon-dev libwayland-dev libxcb1-dev \
   libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
 sudo packaging/wgpu.sh /usr/local && sudo ldconfig
-./install.sh --version 0.0.25   # the Blood compiler, into ~/.blood
+./install.sh --version 0.0.28   # the Blood compiler, into ~/.blood
 ~/.blood/bin/blood pkg fetch     # the packages this program needs
 ```
 
@@ -365,16 +365,17 @@ translate the values.
     catalog, feeds, releases, valve, tinkergame, versions   sources and their versions
     download, proxy, archive, zip, sevenz, install          downloading and unpacking
     models, folders, paths, scan, library, shortcuts        launchers and their games
-    library_edit, changes, vdf, yaml, lutris_sqlite         changing the launchers' files
+    library_edit, changes, vdf, yaml, lutris_sqlite, sqlite_read  changing the launchers' files
     options, overlay, optiscaler, lsfg, runner              settings and tools of a game
     compat, community, status, help, system, processes      ratings, problems and system check
-    history, profiles, cleanup                              earlier setups, profiles, backups
+    history, profiles, cleanup, prefixes                     earlier setups, profiles, backups, prefixes
     store, settings, log                                    the app's own files
     look                                                    the only way for the window to read the disk
     gamepad, portal, graphics                               controllers, file dialogs, graphics drivers
   src/**/*_tests.blood   tests, beside the code they test
   src/bench.blood        speed tests, for `blood bench`
   offline.py             the whole program against stand-in launchers and a local server
+  loop.py                lets a model do the tasks of gaps.md one by one; tested by loop_test.py
 integrations/decky/      Decky plugin
 packaging/               packages, build machine setup and measurements
 ```

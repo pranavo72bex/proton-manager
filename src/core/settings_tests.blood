@@ -49,6 +49,22 @@ test "advanced and welcomed default to true when absent" {
     }
 }
 
+test "update check interval gives the right time" {
+    assert update_every_ticks("hour") == 36000
+    assert update_every_ticks("6hours") == 216000
+    assert update_every_ticks("day") == 864000
+    assert update_every_ticks("week") == 36000
+}
+
+test "an old settings file looks for updates every hour" {
+    provide { std.sys.MemFs } {
+        let old: Settings = std.json.decode<Settings>("{\"theme\":\"dark\"}")?
+        assert old.update_every == "hour"
+        let unknown: Settings = std.json.decode<Settings>("{\"update_every\":\"week\"}")?
+        assert unknown.update_every == "hour"
+    }
+}
+
 test "unknown fields round trip" {
     provide { std.sys.MemFs } {
         let s: proton.core.settings.Settings = std.json.decode<proton.core.settings.Settings>("{\"theme\":\"dark\",\"later\":{\"a\":[1]}}")?

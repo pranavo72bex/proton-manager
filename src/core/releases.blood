@@ -5,14 +5,14 @@ namespace proton.core.releases
 // =====================================================================
 
 /// The machine an archive is built for.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Arch {
     X86_64
     Aarch64
 }
 
 /// Where the release list comes from.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum ApiKind {
     GitHub
     Forgejo

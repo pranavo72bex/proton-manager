@@ -7,7 +7,7 @@ pub fn main() -> u8 {
         for arg in std.os.args() { rest.push(arg.clone()) }
     }
     let code: u8 = 0
-    provide { http.Client.Host } {
+    provide { http.Client.Host, tls.Unaudited } {
         let settings = proton.core.paths.join(proton.core.paths.dirs().config, "settings.json")
         let names = proton.core.proxy.names()
         let env = proton.core.proxy.outside()

@@ -86,6 +86,11 @@ pub fn show_pending(mut s: State) {
 /// True when an edit chooses a version that is being removed right now, or that could not be read.
 fn picks_doomed(s: State, edits: Vec<proton.core.changes.Edit>) -> bool needs { proton.core.look.Disk } {
     let doomed: Vec<str> = []
+    // A batch spans launchers and entries can disappear before the worker
+    // reports back. Do not save a new runner assignment during that window.
+    if s.removing.starts_with("remove-all:") {
+        return edits.any(|edit| edit.change is .Tool { tool: .Some(_), .. })
+    }
     if !s.removing.is_empty() { doomed.push(s.removing.clone()) }
     for edit in s.writing { if edit.change is .Remove { path } { doomed.push(path.clone()) } }
     for path in doomed {
@@ -192,6 +197,14 @@ pub fn tool_choices(s: State, launcher_id: str) -> Vec<str> {
     names
 }
 
+/// Asks for the size of a prefix, unless it is already known or asked for.
+fn ask_size(mut s: State, prefix: str) {
+    if prefix.is_empty() { return }
+    for (path, _) in s.sizes { if path == prefix { return } }
+    for job in s.outbox { if job is .Sizes { folders } { for path in folders { if path == prefix { return } } } }
+    s.outbox.push(.Sizes { folders: [prefix.clone()] })
+}
+
 pub fn open_editor(mut s: State, idx: u64) needs { proton.core.look.Disk } {
     if idx >= s.games.len() { return }
     let game = s.games[idx].clone()
@@ -209,6 +222,7 @@ pub fn open_editor(mut s: State, idx: u64) needs { proton.core.look.Disk } {
     s.editor = .Some(e)
     s.outbox.push(.FindPrograms { launcher_id: game.launcher_id.clone(), app_id: game.app_id, folder: game.folder.clone(), program: game.program.clone() })
     s.outbox.push(.ReadFrames { launcher_id: game.launcher_id.clone(), app_id: game.app_id })
+    if s.prefixes.contains(game.prefix) { ask_size(mut s, game.prefix) }
     if !s.settings.advanced { open_page(mut s, .Help) }
 }
 
@@ -464,6 +478,8 @@ pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { proton
         .Field { nth, text } => { proton.editor.write_field(mut e, nth, text) }
         .Setting { section, key, value } => { proton.editor.put_setting(mut e, section, key, value) }
         .Text { nth, text } => { if nth < e.texts.len() { e.texts[nth] = text } }
+        .DllName(text) => { e.dll_name = text }
+        .Override { name, order } => { proton.editor.put_override(mut e, launcher.kind == .Lutris, name, order) }
         .ProfileName(text) => { e.profile_name = text }
         .RenameProfile(name) => { e.renaming = .Some(name.clone()); e.profile_name = name }
         .SaveProfile => { name_profile(mut s, e, launcher); return }
@@ -543,6 +559,11 @@ pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { proton
             start_tidy(mut s, .FixPrefix { app_id: e.app_id, launcher_id: launcher.id.clone() })
             return
         }
+        .FixLink => {
+            if s.tidying || !e.can_replace { return }
+            start_tidy(mut s, .FixLink { app_id: e.app_id, launcher_id: launcher.id.clone() })
+            return
+        }
         .Program(path) => {
             e.program = .Some(path)
             s.editor = .Some(e)
@@ -581,12 +602,13 @@ fn shown(s: State, launcher_id: str, app_id: u64) -> bool {
 /// Takes what a job read for the panel, if the panel still shows that game.
 pub fn receive_editor(mut s: State, report: proton.jobs.Report) needs { proton.core.look.Disk } {
     match report {
-        .HelpRead { launcher_id, app_id, working, snapshots, can_replace } => {
+        .HelpRead { launcher_id, app_id, working, snapshots, can_replace, prefix_problems } => {
             if !shown(s, launcher_id, app_id) { return }
             let e = (s.editor.clone()) ?? return
             e.working = working.clone()
             e.snapshots = snapshots.clone()
             e.can_replace = can_replace
+            e.prefix_problems = prefix_problems.clone()
             s.editor = .Some(e)
         }
         .LogRead { launcher_id, app_id, log } => {

@@ -118,7 +118,7 @@ pub fn window(dirs: proton.core.paths.Dirs, data: str, config: str) -> u8 needs 
         let width = std.f32.max(if known.len() == 2 { known[0] } else { 1060.0 }, 720.0)
         let height = std.f32.max(if known.len() == 2 { known[1] } else { 680.0 }, 480.0)
         while r.next(mut state, { s: proton.state.State, mut sh: ui.app.Shell<ui.app.Main, proton.msg.Msg> =>
-            sh.window_with(ui.app.MAIN, "Proton Manager", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: width, h: height }, close: .Ask }, theme: proton.ui.window_theme(s) })
+            sh.window_with(ui.app.MAIN, "Proton Manager", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: width, h: height }, close: .Ask }, theme: proton.ui.window_theme(s) })
             sh.on_close(proton.msg.Msg.CloseWindow)
             sh.on_change({ now => proton.msg.Msg.Active(now.focused) })
             if s.presses { sh.at("pads", 0, proton.msg.Msg.Pads) }
@@ -393,7 +393,7 @@ fn net_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<p
     }
 }
 
-fn lists_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, env: std.sys.EnvMap) needs { http.Client, std.sys.Fs, std.sys.Clock } {
+fn lists_task(jobs: std.sync.Channel<proton.jobs.Job>, reports: std.sync.Channel<proton.jobs.Report>, dirs: proton.core.paths.Dirs, env: std.sys.EnvMap) needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     loop {
         let job = jobs.recv() ?? break
         match job {
