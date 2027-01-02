@@ -323,6 +323,8 @@
   "prefix_no_registry": "Le préfixe n'a pas de fichier system.reg.",
   "prefix_bad_link": "Le lien dosdevices/c: ne mène pas au lecteur C.",
   "prefix_no_rights": "L'application ne peut pas écrire dans le préfixe. Vérifiez son propriétaire et ses droits.",
+  "prefix_no_rights_note": "Vérifiez son propriétaire et ses droits.",
+  "repair_link": "Réparer",
   "prefix_label": "Préfixe (fichiers Windows de ce jeu)",
   "prefix_was_reset": "Préfixe réinitialisé. Le prochain lancement du jeu en créera un nouveau.",
   "preview": "Aperçu",

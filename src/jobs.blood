@@ -50,6 +50,8 @@ pub enum Job {
     CopyOldSettings { old: str, new: str }
     /// Backs the prefix up and makes a new one.
     FixPrefix { app_id: u64, launcher_id: str }
+    /// Repairs a broken dosdevices/c: link.
+    FixLink { app_id: u64, launcher_id: str }
     ReadHelp { launcher: proton.core.models.Launcher, app_id: u64 }
     ReadProfiles { launcher: proton.core.models.Launcher, app_id: u64 }
     ImportProfiles { launcher: proton.core.models.Launcher, app_id: u64, path: str }
@@ -592,7 +594,7 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
             out.push(.Unpacked { launcher: launcher.clone(), folders: folders, problem: problem })
         }
-        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } | .RemoveShaderCache { .. } | .RemoveShaderCaches { .. } | .BackUpShaderCache { .. } => {
+        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .FixLink { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } | .RemoveShaderCache { .. } | .RemoveShaderCaches { .. } | .BackUpShaderCache { .. } => {
             let text = ""
             let why = ""
             try { text = tidy(job, dirs, data, config, words, programs)? } catch {

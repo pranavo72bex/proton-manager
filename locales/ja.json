@@ -323,6 +323,8 @@
   "prefix_no_registry": "プレフィックスに system.reg ファイルがありません。",
   "prefix_bad_link": "リンク dosdevices/c: がCドライブを指していません。",
   "prefix_no_rights": "アプリはプレフィックスに書き込めません。所有者と権限を確認してください。",
+  "prefix_no_rights_note": "所有者と権限を確認してください。",
+  "repair_link": "修復",
   "prefix_label": "プレフィックス（このゲームの Windows ファイル）",
   "prefix_was_reset": "プレフィックスをリセットしました。次回の起動時に新しく作られます。",
   "preview": "プレビュー",

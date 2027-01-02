@@ -323,6 +323,8 @@
   "prefix_no_registry": "Al prefijo le falta el archivo system.reg.",
   "prefix_bad_link": "El enlace dosdevices/c: no lleva a la unidad C.",
   "prefix_no_rights": "La aplicación no puede escribir en el prefijo. Compruebe su propietario y sus permisos.",
+  "prefix_no_rights_note": "Compruebe su propietario y permisos.",
+  "repair_link": "Reparar",
   "prefix_label": "Prefijo (archivos de Windows de este juego)",
   "prefix_was_reset": "Prefijo restablecido. El juego creará uno nuevo al iniciarse.",
   "preview": "Vista previa",

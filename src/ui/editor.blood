@@ -531,8 +531,20 @@ fn help_page(s: proton.state.State, e: proton.editor.Editor, launcher: proton.co
                 pill(mut v, "reset-prefix", proton.i18n.t(s.lang, word), .Danger, there && e.can_replace, .ResetPrefix { game_index: idx })
             }, false, proton.i18n.t(s.lang, "what_prefix"))
             for nth in 0..prefix_problems.len() {
-                let text = proton.i18n.t(s.lang, prefix_problem_word(prefix_problems[nth]))
-                v.text_box("prefix-problem-${nth}", text, .Fill, .Hug, plain_text_style(mut v, warning_color()))
+                let problem = prefix_problems[nth].clone()
+                let text = proton.i18n.t(s.lang, prefix_problem_word(problem))
+                v.col("prefix-problem-${nth}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) {
+                    mut v => {
+                        v.text_box("prefix-problem-text", text, .Fill, .Hug, plain_text_style(mut v, warning_color()))
+                        if problem == .BadLink {
+                            let ready = there && e.can_replace && !s.tidying
+                            pill(mut v, "repair-link", proton.i18n.t(s.lang, "repair_link"), .Main, ready, on_editor(.FixLink))
+                        }
+                        if problem == .NoRights {
+                            v.text("prefix-no-rights-note", proton.i18n.t(s.lang, "prefix_no_rights_note"), small_text_style(mut v, muted_color()))
+                        }
+                    }
+                }
             }
         }
     }

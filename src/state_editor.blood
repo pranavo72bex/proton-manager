@@ -554,6 +554,11 @@ pub fn apply_editor(mut s: State, move msg: proton.msg.EditorMsg) needs { proton
             start_tidy(mut s, .FixPrefix { app_id: e.app_id, launcher_id: launcher.id.clone() })
             return
         }
+        .FixLink => {
+            if s.tidying || !e.can_replace { return }
+            start_tidy(mut s, .FixLink { app_id: e.app_id, launcher_id: launcher.id.clone() })
+            return
+        }
         .Program(path) => {
             e.program = .Some(path)
             s.editor = .Some(e)

@@ -298,6 +298,30 @@ pub fn remove_leftover(root: str, prefix: str) needs { std.sys.Fs } fails { prot
     reset(prefix)?
 }
 
+/// Repairs a broken `dosdevices/c:` link. Fails if the prefix is busy, has no drive_c, or if `c:` is a folder or file.
+pub fn fix_link(prefix: str) needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure, std.sys.IoError } {
+    idle(prefix)?
+    let root = prefix_root(prefix)
+    let drive = proton.core.paths.join(root, "drive_c")
+    if !proton.core.paths.dir_exists(drive) { fail failure("no drive_c") }
+    let link = proton.core.paths.join(root, "dosdevices/c:")
+    // Check if the link exists.
+    let stat = std.sys.Fs.lstat(link) ?? return
+    match stat.kind {
+        .Symlink => {
+            if proton.core.paths.canonicalize(link) == proton.core.paths.canonicalize(drive) { return }
+            std.sys.Fs.remove(link)?
+        }
+        .Dir => fail failure("dosdevices/c: is a folder")
+        .File => fail failure("dosdevices/c: is a file")
+        .Other => { }
+    }
+    // Make dosdevices if needed, then the link.
+    let dosdevices = proton.core.paths.join(root, "dosdevices")
+    if !proton.core.paths.dir_exists(dosdevices) { std.sys.Fs.make_dir_all(dosdevices)? }
+    std.sys.Fs.symlink("../drive_c", link)?
+}
+
 /// The name of a new backup file.
 fn packed_name(name: str) -> str needs { std.sys.Process } fails { proton.core.archive.Failure } {
     let date = std.sys.command("date")

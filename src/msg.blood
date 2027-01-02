@@ -133,6 +133,7 @@ pub enum EditorMsg {
     GoBack
     RunProgram
     FixPrefix
+    FixLink
     OpenSystem
     /// Copies the facts for a report on ProtonDB and opens its form.
     ProtonReport

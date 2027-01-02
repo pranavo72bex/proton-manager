@@ -1,0 +1,118 @@
+namespace proton.core.prefixes
+
+fn game(id: u64, name: str, launcher_id: str, prefix: str) -> proton.core.models.Game {
+    proton.core.models.Game { app_id: id, name: name.clone(), launcher_id: launcher_id.clone(), runner: .None, folder: "", prefix: prefix.clone(), launch_options: .None }
+}
+
+test "bits_of reads the architecture from system.reg" {
+    provide { std.sys.MemFs } {
+        // win64
+        std.sys.Fs.write("/reg1", std.bytes.of_str("#arch=win64\n[software]\n"))?
+        assert bits_of(std.bytes.to_str(std.sys.Fs.read("/reg1")?.view_of())?) == 64
+        // win32
+        std.sys.Fs.write("/reg2", std.bytes.of_str("#arch=win32\n[software]\n"))?
+        assert bits_of(std.bytes.to_str(std.sys.Fs.read("/reg2")?.view_of())?) == 32
+        // no arch line
+        std.sys.Fs.write("/reg3", std.bytes.of_str("[software]\n"))?
+        assert bits_of(std.bytes.to_str(std.sys.Fs.read("/reg3")?.view_of())?) == 0
+        // empty
+        std.sys.Fs.write("/reg4", std.bytes.of_str(""))?
+        assert bits_of(std.bytes.to_str(std.sys.Fs.read("/reg4")?.view_of())?) == 0
+        // another arch line
+        std.sys.Fs.write("/reg5", std.bytes.of_str("#arch=win95\n[software]\n"))?
+        assert bits_of(std.bytes.to_str(std.sys.Fs.read("/reg5")?.view_of())?) == 0
+    }
+}
+
+test "list gathers prefixes, two games with one prefix share a row" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-prefixes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        // First prefix with system.reg
+        std.sys.Fs.make_dir_all("$root/pfx1/pfx/drive_c")?
+        std.sys.Fs.write("$root/pfx1/pfx/system.reg", std.bytes.of_str("#arch=win64\n[software]\n"))?
+        std.sys.Fs.make_dir_all("$root/pfx1/pfx/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$root/pfx1/pfx/dosdevices/c:")?
+        // Second prefix (Steam-style, in pfx folder)
+        std.sys.Fs.make_dir_all("$root/pfx2/drive_c")?
+        std.sys.Fs.write("$root/pfx2/system.reg", std.bytes.of_str("#arch=win32\n[software]\n"))?
+        std.sys.Fs.make_dir_all("$root/pfx2/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$root/pfx2/dosdevices/c:")?
+        // Third prefix without system.reg
+        std.sys.Fs.make_dir_all("$root/pfx3/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$root/pfx3/pfx/dosdevices")?
+        
+        let g1 = game(1, "Game One", "steam", "$root/pfx1")
+        let g2 = game(2, "Game Two", "heroic", "$root/pfx1")
+        let g3 = game(3, "Game Three", "steam", "$root/pfx2")
+        let g4 = game(4, "Game Four", "steam", "$root/pfx3")
+        let g5 = game(5, "Game Five", "steam", "")
+        let g6 = game(6, "Game Six", "steam", "$root/nonexistent")
+        let games: Vec<proton.core.models.Game> = [g1, g2, g3, g4, g5, g6]
+        let list = list(games)?
+        // Two games with same prefix appear in one row
+        assert list.len() == 3
+        let pfx1_row = list[0]
+        assert pfx1_row.path == "$root/pfx1"
+        assert pfx1_row.bits == 64
+        assert pfx1_row.games.len() == 2
+        assert pfx1_row.games[0].0 == "Game One"
+        assert pfx1_row.games[0].1 == "steam"
+        assert pfx1_row.games[1].0 == "Game Two"
+        assert pfx1_row.games[1].1 == "heroic"
+        // Second prefix
+        let pfx2_row = list[1]
+        assert pfx2_row.path == "$root/pfx2"
+        assert pfx2_row.bits == 32
+        assert pfx2_row.games.len() == 1
+        assert pfx2_row.games[0].0 == "Game Three"
+        // Third prefix without system.reg has bits 0
+        let pfx3_row = list[2]
+        assert pfx3_row.path == "$root/pfx3"
+        assert pfx3_row.bits == 0
+        assert pfx3_row.games.len() == 1
+        assert !pfx3_row.busy
+    }
+}
+
+test "list sorts by first game name" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-prefixes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/a/pfx/drive_c")?
+        std.sys.Fs.write("$root/a/pfx/system.reg", std.bytes.of_str("#arch=win64\n[software]\n"))?
+        std.sys.Fs.make_dir_all("$root/a/pfx/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$root/a/pfx/dosdevices/c:")?
+        std.sys.Fs.make_dir_all("$root/b/pfx/drive_c")?
+        std.sys.Fs.write("$root/b/pfx/system.reg", std.bytes.of_str("#arch=win64\n[software]\n"))?
+        std.sys.Fs.make_dir_all("$root/b/pfx/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$root/b/pfx/dosdevices/c:")?
+        
+        let g2 = game(2, "Zeta", "steam", "$root/b")
+        let g1 = game(1, "Alpha", "steam", "$root/a")
+        let list = list([g2, g1])?
+        assert list.len() == 2
+        assert list[0].path == "$root/a"
+        assert list[1].path == "$root/b"
+    }
+}
+
+test "a game without a prefix is not listed" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-prefixes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/pfx/pfx/drive_c")?
+        std.sys.Fs.write("$root/pfx/pfx/system.reg", std.bytes.of_str("#arch=win64\n[software]\n"))?
+        std.sys.Fs.make_dir_all("$root/pfx/pfx/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$root/pfx/pfx/dosdevices/c:")?
+        
+        let g1 = game(1, "Game", "steam", "$root/pfx")
+        let g2 = game(2, "No Prefix", "steam", "")
+        let list = list([g1, g2])?
+        assert list.len() == 1
+        assert list[0].path == "$root/pfx"
+    }
+}

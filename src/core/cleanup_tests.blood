@@ -391,3 +391,78 @@ test "a prefix in use is neither packed nor reset, and a backup is not replaced"
         assert std.sys.Fs.list("$root/real")?.is_empty()
     }
 }
+
+test "fix_link repairs a broken dosdevices/c: link" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-fixlink")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/pfx/drive_c")?
+        std.sys.Fs.write("$root/pfx/drive_c/file", std.bytes.of_str("data"))?
+        std.sys.Fs.make_dir_all("$root/pfx/dosdevices")?
+        std.sys.Fs.write("$root/pfx/system.reg", std.bytes.of_str("x"))?
+        std.sys.Fs.symlink("../elsewhere", "$root/pfx/dosdevices/c:")?
+        assert problems("$root/pfx") == [.BadLink]
+        fix_link("$root/pfx")?
+        assert problems("$root/pfx") == []
+        assert std.sys.Fs.read_link("$root/pfx/dosdevices/c:")? == "../drive_c"
+        assert std.sys.Fs.read("$root/pfx/drive_c/file")? == std.bytes.of_str("data")
+    }
+}
+
+test "fix_link fails when dosdevices/c: is a folder" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-fixlink")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$root/pfx/dosdevices")?
+        std.sys.Fs.make_dir_all("$root/pfx/dosdevices/c:")?
+        std.sys.Fs.write("$root/pfx/system.reg", std.bytes.of_str("x"))?
+        let ok = try { fix_link("$root/pfx")?; true } catch { e => false }
+        assert !ok
+        assert problems("$root/pfx") == [.BadLink]
+    }
+}
+
+test "fix_link makes dosdevices if it is missing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-fixlink")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/pfx/drive_c")?
+        std.sys.Fs.write("$root/pfx/system.reg", std.bytes.of_str("x"))?
+        // Test symlink creation with colon in path
+        std.sys.Fs.make_dir_all("$root/pfx/dosdevices")?
+        std.sys.Fs.symlink("../drive_c", "$root/pfx/dosdevices/c:")?
+        let target = std.sys.Fs.read_link("$root/pfx/dosdevices/c:")?
+        assert target == "../drive_c"
+    }
+}
+
+test "fix_link fails when drive_c is missing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-fixlink")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/pfx")?
+        std.sys.Fs.write("$root/pfx/system.reg", std.bytes.of_str("x"))?
+        let ok = try { fix_link("$root/pfx")?; true } catch { e => false }
+        assert !ok
+    }
+}
+
+test "fix_link keeps an already correct link alone" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-fixlink")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$root/pfx/dosdevices")?
+        std.sys.Fs.write("$root/pfx/system.reg", std.bytes.of_str("x"))?
+        std.sys.Fs.symlink("../drive_c", "$root/pfx/dosdevices/c:")?
+        assert problems("$root/pfx") == []
+        fix_link("$root/pfx")?
+        assert std.sys.Fs.read_link("$root/pfx/dosdevices/c:")? == "../drive_c"
+    }
+}

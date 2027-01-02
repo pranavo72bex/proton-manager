@@ -323,6 +323,8 @@
   "prefix_no_registry": "The prefix has no system.reg file.",
   "prefix_bad_link": "The link dosdevices/c: does not lead to drive C.",
   "prefix_no_rights": "The app cannot write to the prefix. Check its owner and rights.",
+  "prefix_no_rights_note": "Check its owner and rights.",
+  "repair_link": "Repair",
   "prefix_label": "Prefix (Windows files of this game)",
   "prefix_was_reset": "Prefix reset. The next start of the game makes a new one.",
   "preview": "Preview",

@@ -113,7 +113,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 22 | Shader caches: clean several | 5 | done | |
 | 8 | Warn about tools with the same name | - | done | |
 | 20A | Prefix problems: find them | - | done | |
-| 20B | Prefix problems: repair the link | 20A | doing | |
+| 20B | Prefix problems: repair the link | 20A | done | |
 | 18 | List of all prefixes | - | open | |
 | 19 | Copy a prefix | - | open | |
 | 16A | Facts about the computer: read them | - | open | |
@@ -523,10 +523,10 @@ For a game, `game.prefix` holds the prefix: `drive_c`, `dosdevices` and `system.
 
 **Part B: repair the link**
 
-- [ ] `pub fn fix_link(prefix: str)`: call `idle(prefix)?` first. Fail if `drive_c` is not a folder. Remove `dosdevices/c:` only if it is a link; fail if it is a folder or a file. Make `dosdevices` if needed, then the link `c:` to `../drive_c`.
-- [ ] Job `FixLink { app_id, launcher_id }` in the `tidy(...)` group, and a button "Repair" beside `BadLink`.
-- [ ] For the other problems, show the existing button of `.FixPrefix` ("Back up and reset"). For `NoRights`, show only the text. Never change the owner or the rights of files.
-- [ ] Tests: after `fix_link`, `problems` is empty; a real folder named `c:` stays; files in `drive_c` stay.
+- [x] `pub fn fix_link(prefix: str)`: call `idle(prefix)?` first. Fail if `drive_c` is not a folder. Remove `dosdevices/c:` only if it is a link; fail if it is a folder or a file. Make `dosdevices` if needed, then the link `c:` to `../drive_c`.
+- [x] Job `FixLink { app_id, launcher_id }` in the `tidy(...)` group, and a button "Repair" beside `BadLink`.
+- [x] For the other problems, show the existing button of `.FixPrefix` ("Back up and reset"). For `NoRights`, show only the text. Never change the owner or the rights of files.
+- [x] Tests: after `fix_link`, `problems` is empty; a real folder named `c:` stays; files in `drive_c` stay.
 
 **Tests:** see each part.
 

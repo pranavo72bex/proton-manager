@@ -323,6 +323,8 @@
   "prefix_no_registry": "Im Prefix fehlt die Datei system.reg.",
   "prefix_bad_link": "Der Link dosdevices/c: führt nicht zu Laufwerk C.",
   "prefix_no_rights": "Die App kann nicht in das Prefix schreiben. Prüfen Sie Besitzer und Rechte.",
+  "prefix_no_rights_note": "Besitzer und Rechte prüfen.",
+  "repair_link": "Reparieren",
   "prefix_label": "Prefix (Windows-Dateien dieses Spiels)",
   "prefix_was_reset": "Prefix zurückgesetzt. Beim nächsten Start des Spiels entsteht ein neues.",
   "preview": "Vorschau",
