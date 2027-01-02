@@ -507,5 +507,6 @@
   "releases": "releases",
   "install_file": "Install from a file…",
   "paste_file": "Or copy the file in your file manager and press Ctrl+V here.",
-  "paste_none": "No copied file found. Press Ctrl+O to choose a file."
+  "paste_none": "No copied file found. Press Ctrl+O to choose a file.",
+  "prefix_copied": "Prefix copied."
 }

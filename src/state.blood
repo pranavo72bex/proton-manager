@@ -137,6 +137,10 @@ pub struct State {
     /// Steam tools with the same name in different folders.
     pub same_names: Vec<proton.core.scan.SameName> = []
     pub sizes: Vec<(str, u64)> = []
+    /// The prefixes of all games, one row per canonical path.
+    pub prefix_list: Vec<proton.core.prefixes.Prefix> = []
+    /// True once the prefixes have been listed.
+    pub searched_prefixes: bool = false
     /// The free bytes of the Steam libraries and of the cache folder.
     pub space: Vec<(str, Option<u64>)> = []
     /// Prefixes to measure again once the running cleanup job is done.
@@ -314,6 +318,7 @@ fn question_of(msg: proton.msg.Msg) -> str {
         .RemoveChosenShaderCaches => "remove chosen shader caches"
         .Uninstall(row) => "version ${row.path}"
         .RemoveAll(source) => "remove-all $source"
+        .CopyPrefix { from_app_id, target_app_id, .. } => "copy $from_app_id $target_app_id"
         _ => ""
     }
 }
@@ -519,6 +524,11 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
             if !of.is_empty() && !(target(s) is .Some(l) && l.id == of) { return }
             s.unused = items.clone()
             s.searched = true
+        }
+        .Prefixes { items } => {
+            s.tidying = false
+            s.prefix_list = items.clone()
+            s.searched_prefixes = true
         }
         .ShaderCaches { items, why } => {
             s.tidying = false
@@ -812,6 +822,12 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             let game = s.games[idx].clone()
             start_tidy(mut s, .BackUp { app_id: game.app_id, launcher_id: game.launcher_id.clone() })
         }
+        .CopyPrefix { from_app_id, from_launcher_id, target_app_id, target_launcher_id } => {
+            if s.tidying { return }
+            let key = "copy $from_app_id $target_app_id"
+            if !confirmed(mut s, key) { return }
+            start_tidy(mut s, .CopyPrefix { from: (from_app_id, from_launcher_id.clone()), to: (target_app_id, target_launcher_id.clone()) })
+        }
         .ResetPrefix { game_index: idx } => {
             if idx >= s.games.len() || s.tidying { return }
             let game = s.games[idx].clone()
@@ -849,6 +865,16 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             let launcher = target(s) ?? return
             s.search_of = launcher.id.clone()
             start_tidy(mut s, .FindUnused { launcher: launcher.clone() })
+        }
+        .ListPrefixes => {
+            if s.tidying { return }
+            s.searched_prefixes = false
+            start_tidy(mut s, .ListPrefixes)
+        }
+        .ShowPrefixSizes => {
+            let folders: Vec<str> = []
+            for prefix in s.prefix_list { folders.push(prefix.path.clone()) }
+            s.outbox.push(.Sizes { folders: folders })
         }
         .BackUpLeftover { path } => {
             if s.tidying { return }

@@ -442,3 +442,44 @@ pub fn delete_chosen_shader_caches(root: str, paths: Vec<str>, launcher: proton.
     }
     (freed, failed)
 }
+
+/// Copies one game's prefix to another. Returns the path of B's backup, or "" if B had no prefix.
+pub fn copy(from: proton.core.models.Game, to: proton.core.models.Game, games: Vec<proton.core.models.Game>, home: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { proton.core.archive.Failure } {
+    // Refuse before anything is written.
+    if !is_prefix(from.prefix) { fail failure("from has no prefix") }
+    let from_canonical = proton.core.paths.canonicalize(from.prefix)
+    let to_canonical = proton.core.paths.canonicalize(to.prefix)
+    if from_canonical == to_canonical { fail failure("the two prefixes are the same") }
+    if proton.core.paths.is_under(from_canonical, to_canonical) { fail failure("one prefix is inside the other") }
+    if proton.core.paths.is_under(to_canonical, from_canonical) { fail failure("one prefix is inside the other") }
+    if !can_replace(to, games, home) { fail failure("another game uses this prefix") }
+    if proton.core.processes.in_use(from.prefix) { fail failure("the game is running") }
+    if proton.core.processes.in_use(to.prefix) { fail failure("the game is running") }
+
+    // Then in this order.
+    let b_backup = ""
+    if is_prefix(to.prefix) {
+        try { b_backup = back_up(to.name, to.prefix, dir)? } catch {
+            e => {
+                if !b_backup.is_empty() { fail failure(b_backup) } else { fail e }
+            }
+        }
+    }
+    let a_archive = ""
+    try { a_archive = back_up(from.name, from.prefix, dir)? } catch {
+        e => {
+            if !b_backup.is_empty() { fail failure(b_backup) } else { fail e }
+        }
+    }
+    try {
+        restore(a_archive, to.prefix)?
+    } catch {
+        e => {
+            try { std.sys.Fs.remove(a_archive)? } catch { _ => () }
+            if !b_backup.is_empty() { fail failure(b_backup) } else { fail e }
+        }
+    }
+    // delete A's archive, also if restore failed (handled above)
+    try { std.sys.Fs.remove(a_archive)? } catch { _ => () }
+    b_backup
+}

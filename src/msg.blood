@@ -50,6 +50,9 @@ pub enum Msg {
     DeleteBackup { path: str }
     RemoveLeftover { path: str }
     FindUnused
+    ListPrefixes
+    ShowPrefixSizes
+    CopyPrefix { from_app_id: u64, from_launcher_id: str, target_app_id: u64, target_launcher_id: str }
     FindShaderCaches
     RemoveShaderCache { path: str }
     BackUpShaderCache { path: str }

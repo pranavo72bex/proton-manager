@@ -507,5 +507,6 @@
   "releases": "releases",
   "install_file": "Instalar desde un archivo…",
   "paste_file": "O copia el archivo en tu gestor de archivos y pulsa Ctrl+V aquí.",
-  "paste_none": "No hay ningún archivo copiado. Pulsa Ctrl+O para elegir un archivo."
+  "paste_none": "No hay ningún archivo copiado. Pulsa Ctrl+O para elegir un archivo.",
+  "prefix_copied": "Prefix copied."
 }

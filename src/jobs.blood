@@ -41,6 +41,7 @@ pub enum Job {
     DeleteBackup { path: str }
     RemoveLeftover { root: str, path: str }
     FindUnused { launcher: proton.core.models.Launcher }
+    ListPrefixes
     FindShaderCaches { launcher: proton.core.models.Launcher }
     BackUpLeftover { root: str, path: str }
     RemoveShaderCache { launcher: proton.core.models.Launcher, path: str }
@@ -52,6 +53,8 @@ pub enum Job {
     FixPrefix { app_id: u64, launcher_id: str }
     /// Repairs a broken dosdevices/c: link.
     FixLink { app_id: u64, launcher_id: str }
+    /// Copies one game's prefix to another.
+    CopyPrefix { from: (u64, str), to: (u64, str) }
     ReadHelp { launcher: proton.core.models.Launcher, app_id: u64 }
     ReadProfiles { launcher: proton.core.models.Launcher, app_id: u64 }
     ImportProfiles { launcher: proton.core.models.Launcher, app_id: u64, path: str }
@@ -140,6 +143,8 @@ pub enum Report {
     Tidied { text: str, why: str }
     /// The result of a search for unused files.
     Unused { items: Vec<Unused> }
+    /// The prefixes of all games, one row per canonical path.
+    Prefixes { items: Vec<proton.core.prefixes.Prefix> }
     /// The shader caches of a Steam launcher, with their sizes.
     ShaderCaches { items: Vec<(str, u64)>, why: str }
     /// The old and new settings folders of TinkerGame, when the old one exists.
@@ -409,6 +414,16 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: p
             let result = proton.core.cleanup.backup_one_shader_cache(proton.core.paths.basename(path), launcher.root, path, proton.core.cleanup.backup_dir(dirs, data))?
             "${proton.i18n.t(words, "backup_saved")}: $result"
         }
+        .CopyPrefix { from, to } => {
+            let from_game = find_game(world, from.0, from.1)?
+            let to_game = find_game(world, to.0, to.1)?
+            let path = proton.core.cleanup.copy(from_game, to_game, world.games, dirs.home, proton.core.cleanup.backup_dir(dirs, data))?
+            if path.is_empty() {
+                proton.i18n.t(words, "prefix_copied")
+            } else {
+                "${proton.i18n.t(words, "prefix_copied")}: $path"
+            }
+        }
         _ => fail refused("not a cleanup job")
     }
 }
@@ -594,7 +609,7 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
             out.push(.Unpacked { launcher: launcher.clone(), folders: folders, problem: problem })
         }
-        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .FixLink { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } | .RemoveShaderCache { .. } | .RemoveShaderCaches { .. } | .BackUpShaderCache { .. } => {
+        .BackUp { .. } | .Reset { .. } | .FixPrefix { .. } | .FixLink { .. } | .Restore { .. } | .DeleteBackup { .. } | .RemoveLeftover { .. } | .BackUpLeftover { .. } | .RemoveShaderCache { .. } | .RemoveShaderCaches { .. } | .BackUpShaderCache { .. } | .CopyPrefix { .. } => {
             let text = ""
             let why = ""
             try { text = tidy(job, dirs, data, config, words, programs)? } catch {
@@ -658,6 +673,12 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
             out.push(.Unused { items: items })
             if unread { out.push(.Failed { what: "unread_files", why: world.diagnostics[0].problem.clone() }) }
+            return out
+        }
+        .ListPrefixes => {
+            let world = load(dirs, [], data, config, programs)
+            let items = try { proton.core.prefixes.list(world.games)? } catch { std.sys.IoError { .. } => [] }
+            out.push(.Prefixes { items: items })
             return out
         }
         .FindShaderCaches { launcher } => {

@@ -53,7 +53,13 @@ test "list gathers prefixes, two games with one prefix share a row" {
         let list = list(games)?
         // Two games with same prefix appear in one row
         assert list.len() == 3
-        let pfx1_row = list[0]
+        // Sorted by first game name: "Game Four" < "Game One" < "Game Three"
+        let pfx3_row = list[0]
+        assert pfx3_row.path == "$root/pfx3"
+        assert pfx3_row.bits == 0
+        assert pfx3_row.games.len() == 1
+        assert !pfx3_row.busy
+        let pfx1_row = list[1]
         assert pfx1_row.path == "$root/pfx1"
         assert pfx1_row.bits == 64
         assert pfx1_row.games.len() == 2
@@ -62,17 +68,11 @@ test "list gathers prefixes, two games with one prefix share a row" {
         assert pfx1_row.games[1].0 == "Game Two"
         assert pfx1_row.games[1].1 == "heroic"
         // Second prefix
-        let pfx2_row = list[1]
+        let pfx2_row = list[2]
         assert pfx2_row.path == "$root/pfx2"
         assert pfx2_row.bits == 32
         assert pfx2_row.games.len() == 1
         assert pfx2_row.games[0].0 == "Game Three"
-        // Third prefix without system.reg has bits 0
-        let pfx3_row = list[2]
-        assert pfx3_row.path == "$root/pfx3"
-        assert pfx3_row.bits == 0
-        assert pfx3_row.games.len() == 1
-        assert !pfx3_row.busy
     }
 }
 

@@ -114,7 +114,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 8 | Warn about tools with the same name | - | done | |
 | 20A | Prefix problems: find them | - | done | |
 | 20B | Prefix problems: repair the link | 20A | done | |
-| 18 | List of all prefixes | - | open | |
+| 18 | List of all prefixes | - | done | |
 | 19 | Copy a prefix | - | open | |
 | 16A | Facts about the computer: read them | - | open | |
 | 16B | Facts about the computer: show them | 16A | open | |
@@ -489,14 +489,14 @@ Checked: `select_variant` returns the default build, so the two `x86_64_v3` vari
 
 **Read first:** `is_prefix` in `src/core/cleanup.blood`; `in_use` in `src/core/processes.blood`; the jobs `FindUnused` and `Sizes` in `src/jobs.blood`; `s.sizes` in `src/state.blood`
 
-- [ ] New file `src/core/prefixes.blood` with `pub struct Prefix { pub path: str, pub games: Vec<(str, str)>, pub bits: u64, pub busy: bool }`. `games` has the name and the launcher's id. `bits` is 64, 32 or 0 (unknown).
-- [ ] `pub fn bits_of(text: str) -> u64`: look at the lines of `system.reg` before the first line that starts with `[`. `#arch=win64` is 64, `#arch=win32` is 32, else 0.
-- [ ] `pub fn list(games) -> Vec<Prefix>`: take `game.prefix` of each game that is not empty and where `is_prefix` is true. Two games with the same `paths.canonicalize(prefix)` share one row. `busy` is `processes.in_use(path)`. Sort by the first name. A missing `system.reg` gives 0, not an error.
-- [ ] Read only the first 4 KB of `system.reg`: the file can have many megabytes.
-- [ ] Job `ListPrefixes` and its report, as in "Adding a button that does slow work". The job has `world.games`.
-- [ ] A part "Prefixes" on the System page with the button "Show prefixes". Each row: the names, the launchers, "64-bit" or "32-bit" if known, and "in use" if `busy`.
-- [ ] A button "Show sizes" sends the existing job `.Sizes { folders }`. The result is in `s.sizes`.
-- [ ] Each row has "Open folder" (`.Open(path)`) and one button for each game that opens its editor, which already has backup, restore and reset. The editor button is grey while `busy`.
+- [x] New file `src/core/prefixes.blood` with `pub struct Prefix { pub path: str, pub games: Vec<(str, str)>, pub bits: u64, pub busy: bool }`. `games` has the name and the launcher's id. `bits` is 64, 32 or 0 (unknown).
+- [x] `pub fn bits_of(text: str) -> u64`: look at the lines of `system.reg` before the first line that starts with `[`. `#arch=win64` is 64, `#arch=win32` is 32, else 0.
+- [x] `pub fn list(games) -> Vec<Prefix>`: take `game.prefix` of each game that is not empty and where `is_prefix` is true. Two games with the same `paths.canonicalize(prefix)` share one row. `busy` is `processes.in_use(path)`. Sort by the first name. A missing `system.reg` gives 0, not an error.
+- [x] Read only the first 4 KB of `system.reg`: the file can have many megabytes.
+- [x] Job `ListPrefixes` and its report, as in "Adding a button that does slow work". The job has `world.games`.
+- [x] A part "Prefixes" on the System page with the button "Show prefixes". Each row: the names, the launchers, "64-bit" or "32-bit" if known, and "in use" if `busy`.
+- [x] A button "Show sizes" sends the existing job `.Sizes { folders }`. The result is in `s.sizes`.
+- [x] Each row has "Open folder" (`.Open(path)`) and one button for each game that opens its editor, which already has backup, restore and reset. The editor button is grey while `busy`.
 
 **Tests:** two games with one prefix give one row with both names; win64, win32, no `#arch` line, and no `system.reg`; a game without a prefix is not listed.
 
@@ -887,9 +887,7 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **1. Prefix manager**
 
-- There: backup; restore; open the folder; delete unused prefixes; size of a game's prefix
-- Task 18: size of all prefixes
-- Task 18: browse; 32 or 64-bit; which game uses it; warning when in use
+- There: backup; restore; open the folder; delete unused prefixes; size of a game's prefix; size of all prefixes; browse; 32 or 64-bit; which game uses it; warning when in use
 - Task 19: clone
 - Task 6: installed Windows components
 - Task 20: repair

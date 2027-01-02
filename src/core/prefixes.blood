@@ -28,14 +28,12 @@ pub fn bits_of(text: str) -> u64 {
 
 /// Read up to 4 KB of `system.reg` and return its first lines.
 fn system_reg_head(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let max: u64 = 4096
     let fd = std.sys.Fs.open(path, .Read) ?? return ""
     defer std.sys.Fs.close_quiet(move fd)
     let max_read: u64 = 4096
     let buf = std.bytes.Bytes.new()
     let at: u64 = 0
     while at < max_read {
-        buf.clear()
         let remaining = max_read - at
         let n = std.sys.Fs.read_at(fd, at, remaining, mut buf)?
         if n == 0 { break }
@@ -51,19 +49,21 @@ pub fn list(games: Vec<proton.core.models.Game>) -> Vec<Prefix> needs { std.sys.
     for game in games {
         if game.prefix.is_empty() { continue }
         if !proton.core.cleanup.is_prefix(game.prefix) { continue }
-        if proton.core.paths.canonicalize(game.prefix.clone()) is .Ok(path) {
-            let entry = by_path.get(path) ?? .None
-            let names = if entry is .Some(v) { v.clone() } else { [] }
+        let path = proton.core.paths.canonicalize(game.prefix)
+        if !path.is_empty() {
+            let names = by_path.get_cloned(path) ?? []
             names.push((game.name.clone(), game.launcher_id.clone()))
-            by_path.set(path, names)
+            by_path.insert(path.clone(), names)
         }
     }
     let out: Vec<Prefix> = []
     for (path, names) in by_path.entries() {
+        let path = path.clone()
+        let names = names.clone()
         let bits = bits_of_system_reg(path)?
         let busy = proton.core.processes.in_use(path)
         out.push(Prefix {
-            path: path.clone()
+            path: path
             games: names
             bits: bits
             busy: busy

@@ -368,7 +368,7 @@ translate the values.
     library_edit, changes, vdf, yaml, lutris_sqlite, sqlite_read  changing the launchers' files
     options, overlay, optiscaler, lsfg, runner              settings and tools of a game
     compat, community, status, help, system, processes      ratings, problems and system check
-    history, profiles, cleanup                              earlier setups, profiles, backups
+    history, profiles, cleanup, prefixes                     earlier setups, profiles, backups, prefixes
     store, settings, log                                    the app's own files
     look                                                    the only way for the window to read the disk
     gamepad, portal, graphics                               controllers, file dialogs, graphics drivers

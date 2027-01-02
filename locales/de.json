@@ -507,5 +507,6 @@
   "releases": "releases",
   "install_file": "Aus einer Datei installieren …",
   "paste_file": "Oder kopiere die Datei im Dateimanager und drücke hier Strg+V.",
-  "paste_none": "Keine kopierte Datei gefunden. Drücke Strg+O, um eine Datei zu wählen."
+  "paste_none": "Keine kopierte Datei gefunden. Drücke Strg+O, um eine Datei zu wählen.",
+  "prefix_copied": "Prefix copied."
 }

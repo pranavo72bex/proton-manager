@@ -507,5 +507,6 @@
   "releases": "releases",
   "install_file": "ファイルからインストール…",
   "paste_file": "または、ファイルマネージャーでファイルをコピーし、ここで Ctrl+V を押してください。",
-  "paste_none": "コピーされたファイルがありません。Ctrl+O を押してファイルを選んでください。"
+  "paste_none": "コピーされたファイルがありません。Ctrl+O を押してファイルを選んでください。",
+  "prefix_copied": "Prefix copied."
 }

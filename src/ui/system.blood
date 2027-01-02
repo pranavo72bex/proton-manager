@@ -175,6 +175,36 @@ fn draw_system(s: proton.state.State, mut v: ui.View<proton.msg.Msg>) needs { Pa
                 }
             })
         }
+        part(mut v, "prefixes", "Prefixes", "", { mut v =>
+            let ready = !s.tidying
+            hint_row(mut v, "show-prefixes", "Show prefixes", "", { mut v => pill(mut v, "show", if s.tidying { "…" } else { "Show prefixes" }, .Plain, ready, .ListPrefixes) })
+            if s.searched_prefixes {
+                for prefix in s.prefix_list {
+                    let bits_text = if prefix.bits == 64 { "64-bit" } else if prefix.bits == 32 { "32-bit" } else { "" }
+                    let note = if prefix.busy { "in use" } else { "" }
+                    let names: Vec<str> = []
+                    for (name, _) in prefix.games { names.push(name.clone()) }
+                    let label = std.text.join(names, ", ")
+                    hint_row(mut v, prefix.path, label, "$bits_text $note", { mut v =>
+                        pill(mut v, "open", "Open folder", .Plain, true, .Open(prefix.path.clone()))
+                        for (game_name, launcher_id) in prefix.games {
+                            let game_idx: Option<u64> = .None
+                            for i in 0..s.games.len() {
+                                if s.games[i].name == game_name && s.games[i].launcher_id == launcher_id { game_idx = .Some(i) }
+                            }
+                            if game_idx is .Some(idx) {
+                                pill(mut v, "editor-$idx", "Edit", .Plain, !prefix.busy, .OpenEditor(idx))
+                            }
+                        }
+                    })
+                }
+                hint_row(mut v, "show-sizes", "Show sizes", "", { mut v =>
+                    let folders: Vec<str> = []
+                    for prefix in s.prefix_list { folders.push(prefix.path.clone()) }
+                    pill(mut v, "sizes", "Show sizes", .Plain, !s.tidying, .ShowPrefixSizes)
+                })
+            }
+        })
         part(mut v, "report", proton.i18n.t(s.lang, "report"), proton.i18n.t(s.lang, "report_hint"), { mut v =>
             hint_row(mut v, "report-row", proton.i18n.t(s.lang, "report_label"), "", { mut v =>
                 pill(mut v, "show", proton.i18n.t(s.lang, "show_report"), .Plain, !s.tidying, .MakeReport { copy: false })
