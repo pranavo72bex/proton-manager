@@ -115,7 +115,7 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 20A | Prefix problems: find them | - | done | |
 | 20B | Prefix problems: repair the link | 20A | done | |
 | 18 | List of all prefixes | - | done | |
-| 19 | Copy a prefix | - | open | |
+| 19 | Copy a prefix | - | done | |
 | 16A | Facts about the computer: read them | - | open | |
 | 16B | Facts about the computer: show them | 16A | open | |
 | 17 | Builds that the processor can run | 16A | open | |
@@ -506,12 +506,12 @@ Checked: `select_variant` returns the default build, so the two `x86_64_v3` vari
 
 **Read first:** `can_replace`, `back_up`, `restore`, `pack` and `is_prefix` in `src/core/cleanup.blood`; `.FixPrefix` and `.Restore` in `tidy(...)` in `src/jobs.blood`; `question_of` in `src/state.blood`
 
-- [ ] `pub fn copy(from: Game, to: Game, games: Vec<Game>, home: str, dir: str) -> str` in `cleanup.blood`. Build it from what is there: do not write a second copy function. It returns the path of B's backup, or `""` if B had no prefix.
-- [ ] Refuse before anything is written: `from` has no prefix (`is_prefix`); the two paths are the same after `paths.canonicalize`; one is inside the other (`paths.is_under`); `can_replace(to, games, home)` is false; `processes.in_use` is true for either.
-- [ ] Then in this order: `back_up` of B if `is_prefix(to.prefix)`; `back_up` of A; `restore(A's archive, to.prefix)`; delete A's archive, also if `restore` failed. If a step fails, stop, and put B's backup path in the message.
-- [ ] Job `CopyPrefix { from: (u64, str), to: (u64, str) }` (App ID and launcher id) in the `tidy(...)` group. Find the games with `find_game(world, ...)`.
-- [ ] In the prefix card of the editor: "Copy to another game", which opens a list of the Steam games (without this one). Choosing one asks: "This replaces the prefix of B with a copy of A's. B is backed up first." Add the message to `question_of` with both App IDs in the key.
-- [ ] Say that saves in A's prefix are copied too.
+- [x] `pub fn copy(from: Game, to: Game, games: Vec<Game>, home: str, dir: str) -> str` in `cleanup.blood`. Build it from what is there: do not write a second copy function. It returns the path of B's backup, or `""` if B had no prefix.
+- [x] Refuse before anything is written: `from` has no prefix (`is_prefix`); the two paths are the same after `paths.canonicalize`; one is inside the other (`paths.is_under`); `can_replace(to, games, home)` is false; `processes.in_use` is true for either.
+- [x] Then in this order: `back_up` of B if `is_prefix(to.prefix)`; `back_up` of A; `restore(A's archive, to.prefix)`; delete A's archive, also if `restore` failed. If a step fails, stop, and put B's backup path in the message.
+- [x] Job `CopyPrefix { from: (u64, str), to: (u64, str) }` (App ID and launcher id) in the `tidy(...)` group. Find the games with `find_game(world, ...)`.
+- [x] In the prefix card of the editor: "Copy to another game", which opens a list of the Steam games (without this one). Choosing one asks: "This replaces the prefix of B with a copy of A's. B is backed up first." Add the message to `question_of` with both App IDs in the key.
+- [x] Say that saves in A's prefix are copied too.
 
 **Tests:** with `MemFs`: A stays the same; B gets A's files; each refusal leaves both as they were; B's backup exists; A's temporary archive is gone. In `state_tests.blood`: a first click on game B and a second on game C copies nothing.
 
