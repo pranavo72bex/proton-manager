@@ -2,7 +2,7 @@
 reviews:
   auto_review:
     enabled: true
-    draft: false
+    draft: true
   path_instructions:
     - path: "**/*.blood"
       instructions: >-
