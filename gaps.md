@@ -112,8 +112,6 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 5 | Shader caches | - | done | |
 | 22 | Shader caches: clean several | 5 | done | |
 | 8 | Warn about tools with the same name | - | done | |
-| 20A | Prefix problems: find them | - | done | |
-| 20B | Prefix problems: repair the link | 20A | done | |
 | 18 | List of all prefixes | - | done | |
 | 19 | Copy a prefix | - | done | |
 | 16A | Facts about the computer: read them | - | open | |
@@ -128,8 +126,8 @@ The model does not have to keep the loop going. It may stop at any time: the scr
 | 6A | Protontricks: find and start it | - | open | |
 | 6B | Protontricks: components | 6A | open | |
 | 6C | Protontricks: from the log | 6B | open | |
-| 33A | Fix my game: the list | 6A, 20A, 25 | open | |
-| 33B | Fix my game: the button | 33A, 6C, 20B | open | |
+| 33A | Fix my game: the list | 6A, 25 | open | |
+| 33B | Fix my game: the button | 33A, 6C | open | |
 | 34A | Recommendations: choose, with a reason | - | open | |
 | 34B | Recommendations: the window | 34A | open | |
 | 31A | Decky: install updates, `main.py` | - | open | |
@@ -508,27 +506,12 @@ Checked: `select_variant` returns the default build, so the two `x86_64_v3` vari
 
 - [x] `pub fn copy(from: Game, to: Game, games: Vec<Game>, home: str, dir: str) -> str` in `cleanup.blood`. Build it from what is there: do not write a second copy function. It returns the path of B's backup, or `""` if B had no prefix.
 - [x] Refuse before anything is written: `from` has no prefix (`is_prefix`); the two paths are the same after `paths.canonicalize`; one is inside the other (`paths.is_under`); `can_replace(to, games, home)` is false; `processes.in_use` is true for either.
-- [x] Then in this order: `back_up` of B if `is_prefix(to.prefix)`; `back_up` of A; `restore(A's archive, to.prefix)`; delete A's archive, also if `restore` failed. If a step fails, stop, and put B's backup path in the message.
+- [x] Then in this order: `back_up` of B if `is_prefix(to.prefix)`; `back_up` of A; `restore(A's archive, to.prefix)` using the basename of A's prefix as the archived folder; delete A's archive, also if `restore` failed. If a step fails, stop, and put B's backup path in the message.
 - [x] Job `CopyPrefix { from: (u64, str), to: (u64, str) }` (App ID and launcher id) in the `tidy(...)` group. Find the games with `find_game(world, ...)`.
 - [x] In the prefix card of the editor: "Copy to another game", which opens a list of the Steam games (without this one). Choosing one asks: "This replaces the prefix of B with a copy of A's. B is backed up first." Add the message to `question_of` with both App IDs in the key.
 - [x] Say that saves in A's prefix are copied too.
 
 **Tests:** with `MemFs`: A stays the same; B gets A's files; each refusal leaves both as they were; B's backup exists; A's temporary archive is gone. In `state_tests.blood`: a first click on game B and a second on game C copies nothing.
-
-### Task 20: Find and repair prefix problems (medium, in parts)
-
-**Read first:** `.FixPrefix` in `src/jobs.blood`; `is_prefix`, `idle` and `reset` in `src/core/cleanup.blood`; the prefix card in `help_page` in `src/ui/editor.blood`; `store.takes_files` in `src/core/store.blood`
-
-For a game, `game.prefix` holds the prefix: `drive_c`, `dosdevices` and `system.reg` are in `game.prefix/pfx` for Steam (`compatdata/<App ID>`) and directly in `game.prefix` for Wine, as `is_prefix` and its tests show.
-
-**Part B: repair the link**
-
-- [x] `pub fn fix_link(prefix: str)`: call `idle(prefix)?` first. Fail if `drive_c` is not a folder. Remove `dosdevices/c:` only if it is a link; fail if it is a folder or a file. Make `dosdevices` if needed, then the link `c:` to `../drive_c`.
-- [x] Job `FixLink { app_id, launcher_id }` in the `tidy(...)` group, and a button "Repair" beside `BadLink`.
-- [x] For the other problems, show the existing button of `.FixPrefix` ("Back up and reset"). For `NoRights`, show only the text. Never change the owner or the rights of files.
-- [x] Tests: after `fix_link`, `problems` is empty; a real folder named `c:` stays; files in `drive_c` stay.
-
-**Tests:** see each part.
 
 ### Task 23: Check Gamescope options against the installed version (medium)
 
@@ -666,7 +649,7 @@ Two things to know. `fetch` deletes the part on disk when it is cancelled (`forg
 - [ ] While unpacking, a pause does nothing: that step is short. The button is grey then.
 - [ ] State: `paused: bool` (the queue stands still) and `pausing: bool` (the running one should stop). In `src/app.blood`, store `s.pausing` in `progress.paused` in the same two places as `s.stopping`. `start_next` returns at once if `s.paused`, and sets `pausing` to false.
 - [ ] Messages `PauseDownloads` and `ContinueDownloads`. Pause sets both fields; `pausing` only if something runs. Continue sets `paused` to false and calls `start_next`.
-- [ ] `follow`: if `why` is not empty, `s.pausing` is true and `s.stopping` is false, then set `running` and `pausing` to false, and return. Do not drop the download, show no error, and do not start the next one. If the download ended well in spite of the pause, go the normal way; `start_next` then waits.
+- [ ] `follow`: if `why` is not empty, `s.pausing` is true and `s.stopping` is false, then clear `running` and `pausing` without dropping the download or showing an error. If Continue already cleared `paused`, call `start_next` to resume the queued download. Return after that check. If the download ended well in spite of the pause, go the normal way; `start_next` then waits.
 - [ ] Cancel a paused download: it does not run, so `drop_at` takes it out. Its part stays on disk: send a job that calls `install`'s `forget_unused(part_path(...))`.
 - [ ] `download_row`: "Pause" or "Continue" on the first row, and "Paused" in place of the speed.
 - [ ] Tests: in `download_tests.blood`, a pause keeps the part and the next `fetch` asks for the rest (`Range`); a cancel removes it. In `state_tests.blood`, pause then continue keeps the order; cancel after pause removes only this one; a new download does not start while paused. Add pause to the model in `model_tests.blood`.
@@ -879,18 +862,16 @@ Every line of the two checklists is here once. "There" means that `README.md` or
 
 **1. Troubleshooting**
 
-- There: rules for common launch failures; Vulkan problems; fix with one click after a question; way back to the last working setup; prefix check for a missing drive C, a missing system.reg, a broken dosdevices/c: link and write rights
+- There: rules for common launch failures; Vulkan problems; fix with one click after a question; way back to the last working setup; prefix check for a missing drive C, a missing system.reg, a broken dosdevices/c: link and write rights; repair a broken link; back up and reset a prefix missing its registry
 - Task 6: missing dependencies
-- Task 20B: repair a broken link
 - Task 33: DXVK problems in the list; what a fix changes; record of what was done
 - Task 34: other Proton versions and variables to try
 
 **1. Prefix manager**
 
-- There: backup; restore; open the folder; delete unused prefixes; size of a game's prefix; size of all prefixes; browse; 32 or 64-bit; which game uses it; warning when in use
+- There: backup; restore; open the folder; delete unused prefixes; size of a game's prefix; size of all prefixes; browse; 32 or 64-bit; which game uses it; warning when in use; repair a broken link or back up and reset a prefix missing its registry
 - Task 19: clone
 - Task 6: installed Windows components
-- Task 20: repair
 
 **1. Performance profiles**
 

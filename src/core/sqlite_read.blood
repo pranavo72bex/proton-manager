@@ -81,6 +81,12 @@ pub fn games(path: str) -> Vec<Row> needs { std.sys.Fs } fails { proton.core.arc
     let games: Vec<Row> = []
     for one in payloads {
         let vals = parse_record(one.bytes.view_of())?
+        // Older records can omit columns added by ALTER TABLE. Refuse a
+        // result when we cannot reproduce the defaults used by the query.
+        for at in [schema.id, schema.name, schema.directory, schema.config, schema.installed, schema.runner] {
+            if at >= vals.len() && schema.columns[at].def is .Other { return damaged<Vec<Row>>()? }
+        }
+        if schema.installed >= vals.len() && schema.columns[schema.installed].def is .Text(_) { return damaged<Vec<Row>>()? }
         if row_is_game(schema, one.rowid, vals) is .Some(game) { games.push(game) }
     }
     games
@@ -483,6 +489,11 @@ fn is_constraint(item: str) -> bool {
     w == "constraint" || w == "primary" || w == "unique" || w == "check" || w == "foreign"
 }
 
+// Comments can contain delimiters or disguise constraints. Refuse them outside quoted text.
+fn starts_comment(sql: str, i: u64) -> bool {
+    i + 1 < sql.len() && ((sql.byte(i) == '-' && sql.byte(i + 1) == '-') || (sql.byte(i) == '/' && sql.byte(i + 1) == '*'))
+}
+
 /// The columns of a `CREATE TABLE` text. `None` when the text cannot be read.
 fn parse_table(sql: str) -> Option<Vec<Column>> {
     let len = sql.len()
@@ -497,6 +508,7 @@ fn parse_table(sql: str) -> Option<Vec<Column>> {
             continue
         }
         if b == '(' { open = i; break }
+        if starts_comment(sql, i) { return .None }
         i += 1
     }
     if open == len { return .None }
@@ -512,6 +524,7 @@ fn parse_table(sql: str) -> Option<Vec<Column>> {
             j = end
             continue
         }
+        if starts_comment(sql, j) { return .None }
         if b == '(' { depth += 1 }
         else if b == ')' {
             depth -= 1
@@ -524,7 +537,14 @@ fn parse_table(sql: str) -> Option<Vec<Column>> {
     if tail.contains("without") && tail.contains("rowid") { return .None }
     let columns: Vec<Column> = []
     for item in split_columns(sql[open + 1..close]) {
-        if item.is_empty() || is_constraint(item) { continue }
+        if item.is_empty() { continue }
+        if is_constraint(item) {
+            // A table-level primary key may alias the rowid, which this reader
+            // can currently resolve only for inline declarations.
+            let words = words_of(item)
+            if words[0] == "primary" || (words[0] == "constraint" && words.contains("primary") && words.contains("key")) { return .None }
+            continue
+        }
         let column = try { parse_column(item)? } catch { _ => return .None }
         columns.push(column)
     }

@@ -138,6 +138,8 @@
   "shader_cache": "Cache de shaders",
   "find_shader_caches": "Chercher les caches de shaders",
   "shader_cache_total": "Total du cache de shaders",
+  "shader_cache_freed": "Espace libéré dans le cache de shaders",
+  "prefix_link_fixed": "Lien du préfixe réparé",
   "no_shader_caches": "Aucun cache de shaders trouvé",
   "choose": "Choisir",
   "unchoose": "Désélectionner",

@@ -83,6 +83,7 @@ class Loop(unittest.TestCase):
         loop.ROOT, loop.GATE = Path(folder.name), [("check", "true")]
         os.chdir(folder.name)
         Path("gaps.md").write_text(GAPS)
+        Path("sample.blood").write_text('test "tracked test" {}\n')
         Path(".gitignore").write_text("/target\n")
         for command in (
             f"init -q -b {loop.BRANCH}", "config user.name t", "config user.email t@example.com",
@@ -112,6 +113,10 @@ class Loop(unittest.TestCase):
         self.assertIn("task 1", self.git("stash", "list"))
         self.assertIn("exit 1", loop.rows(Path("gaps.md").read_text())["1"]["note"])
         self.assertEqual(self.git("status", "--porcelain"), "")
+
+        self.git("stash", "pop")
+        self.assertEqual(loop.rows(Path("gaps.md").read_text())["1"]["status"], "blocked")
+        self.assertTrue(Path("1").exists())
 
     def test_giving_up_counts_the_second_time(self):
         self.assertEqual(self.start(GIVES_UP)["1"], "blocked")

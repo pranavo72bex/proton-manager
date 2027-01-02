@@ -86,6 +86,11 @@ pub fn show_pending(mut s: State) {
 /// True when an edit chooses a version that is being removed right now, or that could not be read.
 fn picks_doomed(s: State, edits: Vec<proton.core.changes.Edit>) -> bool needs { proton.core.look.Disk } {
     let doomed: Vec<str> = []
+    // A batch spans launchers and entries can disappear before the worker
+    // reports back. Do not save a new runner assignment during that window.
+    if s.removing.starts_with("remove-all:") {
+        return edits.any(|edit| edit.change is .Tool { tool: .Some(_), .. })
+    }
     if !s.removing.is_empty() { doomed.push(s.removing.clone()) }
     for edit in s.writing { if edit.change is .Remove { path } { doomed.push(path.clone()) } }
     for path in doomed {

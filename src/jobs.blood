@@ -117,7 +117,7 @@ pub struct FolderState { pub path: str, pub external: bool, pub broken: bool }
 pub enum Report {
     /// `unrated` holds the games whose rating is still to be asked for.
     Badges { ratings: Vec<proton.core.compat.Rating>, anti_cheat: Option<Vec<(u64, proton.core.compat.AntiCheat, Option<proton.core.compat.AntiCheatDetail>)>>, unrated: Vec<u64>, why: str }
-    ProgramsFound { launcher_id: str, app_id: u64, programs: Vec<str>, program: Option<str>, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
+    ProgramsFound { launcher_id: str, app_id: u64, programs: Vec<str>, scaler_dlls: Vec<str>, program: Option<str>, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
     ProgramRead { program: str, receipt: Option<proton.core.optiscaler.Receipt>, dll: str }
     ScalerLatest { release: Option<proton.core.optiscaler.Release>, why: str }
     /// The end of a change; an empty `why` means that it worked.
@@ -146,7 +146,7 @@ pub enum Report {
     /// The prefixes of all games, one row per canonical path.
     Prefixes { items: Vec<proton.core.prefixes.Prefix> }
     /// The shader caches of a Steam launcher, with their sizes.
-    ShaderCaches { items: Vec<(str, u64)>, why: str }
+    ShaderCaches { launcher_id: str, items: Vec<(str, u64)>, why: str }
     /// The old and new settings folders of TinkerGame, when the old one exists.
     OldSettings { old: str, new: str, found: bool }
     /// The end of a copy of the old settings. An empty `why` means that it worked.
@@ -284,7 +284,10 @@ pub fn badges(games: Vec<u64>, known: bool, dirs: proton.core.paths.Dirs) -> Rep
             marked.push((app_id, status.clone(), one))
         }
         .Badges { ratings: ratings, anti_cheat: .Some(marked), unrated: unrated, why: "" }
-    } catch { e => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "" } }
+    } catch {
+        proton.core.archive.Failure { why } => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: why }
+        std.NotFound { .. } => .Badges { ratings: ratings, anti_cheat: .None, unrated: unrated, why: "anti-cheat data was not found" }
+    }
 }
 
 pub fn rate(games: Vec<u64>, rest: Vec<u64>, dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs, std.sys.Clock } {
@@ -363,6 +366,12 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: p
             proton.core.cleanup.reset(game.prefix)?
             "${proton.i18n.t(words, "prefix_fixed")}: $path"
         }
+        .FixLink { app_id, launcher_id } => {
+            let game = find_game(world, app_id, launcher_id)?
+            if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
+            proton.core.cleanup.fix_link(game.prefix)?
+            proton.i18n.t(words, "prefix_link_fixed")
+        }
         .Restore { app_id, launcher_id, backup } => {
             let game = find_game(world, app_id, launcher_id)?
             if !proton.core.cleanup.can_replace(game, world.games, dirs.home) { fail refused("another game uses this prefix") }
@@ -398,16 +407,16 @@ fn tidy(job: Job, dirs: proton.core.paths.Dirs, data: str, config: str, words: p
         .RemoveShaderCache { launcher, path } => {
             let size = proton.core.install.size_of(path)
             proton.core.cleanup.remove_shader_cache(launcher.root, path, launcher)?
-            "${proton.i18n.t(words, "shader_cache_total")}: ${proton.state.size_text(size)} freed"
+            "${proton.i18n.t(words, "shader_cache_freed")}: ${proton.state.size_text(size)}"
         }
         .RemoveShaderCaches { launcher, paths } => {
             let (freed, failed) = proton.core.cleanup.delete_chosen_shader_caches(launcher.root, paths, launcher)?
             if failed.is_empty() {
-                "${proton.i18n.t(words, "shader_cache_total")}: ${proton.state.size_text(freed)} freed"
+                "${proton.i18n.t(words, "shader_cache_freed")}: ${proton.state.size_text(freed)}"
             } else {
                 let names: Vec<str> = []
                 for (path, why) in failed { names.push("$path: $why") }
-                "${proton.i18n.t(words, "shader_cache_total")}: ${proton.state.size_text(freed)} freed; ${std.text.join(names, "; ")}"
+                "${proton.i18n.t(words, "shader_cache_freed")}: ${proton.state.size_text(freed)}; ${std.text.join(names, "; ")}"
             }
         }
         .BackUpShaderCache { launcher, path } => {
@@ -524,10 +533,16 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             return out
         }
         .RemoveAll { launcher, paths } => {
+            let world = load(dirs, [launcher.clone()], data, config, programs)
             let removed: u64 = 0
             let failed: Vec<(str, str)> = []
             for (path, name) in paths {
-                try { proton.core.changes.uninstall(launcher, path, dirs)?; removed += 1 } catch { e => failed.push((name.clone(), e.why.clone())) }
+                try {
+                    let users = proton.core.changes.users(world.launchers, dirs.home, path)?
+                    if !users.is_empty() { fail refused(proton.i18n.t(words, "used_by")) }
+                    proton.core.changes.uninstall(launcher, path, dirs)?
+                    removed += 1
+                } catch { e => failed.push((name.clone(), e.why.clone())) }
             }
             out.push(.RemovedAll { removed: removed, failed: failed })
             return out
@@ -699,7 +714,7 @@ pub fn files(job: Job, dirs: proton.core.paths.Dirs, data: str = "", config: str
             }
             // The largest cache first.
             items.sort_by({ a, b => if a.1 == b.1 { .Equal } else if a.1 > b.1 { .Less } else { .Greater } })
-            out.push(.ShaderCaches { items: items, why: why })
+            out.push(.ShaderCaches { launcher_id: launcher.id.clone(), items: items, why: why })
             return out
         }
         // Jobs handled above and network jobs run on other tasks.
@@ -733,16 +748,19 @@ pub fn find_programs(launcher_id: str, app_id: u64, folder: str, program: Option
         if !programs.contains(own) && proton.core.optiscaler.is_program(own) { programs.push(own.clone()) }
     }
     let chosen: Option<str> = if programs.is_empty() { .None } else { .Some(programs[0].clone()) }
-    for one in programs.view_of() {
-        if proton.core.optiscaler.receipt(proton.core.paths.parent(one)) is .Some(_) { chosen = .Some(one.clone()); break }
-    }
     let receipt: Option<proton.core.optiscaler.Receipt> = .None
+    let scaler_dlls: Vec<str> = []
+    for one in programs.view_of() {
+        if proton.core.optiscaler.receipt(proton.core.paths.parent(one)) is .Some(found) {
+            if receipt is .None { chosen = .Some(one.clone()); receipt = .Some(found.clone()) }
+            if !scaler_dlls.contains(found.dll) { scaler_dlls.push(found.dll.clone()) }
+        }
+    }
     let dll = proton.core.optiscaler.PROXIES[0].clone()
     if chosen is .Some(one) {
-        receipt = proton.core.optiscaler.receipt(proton.core.paths.parent(one))
         dll = free_dll(proton.core.paths.parent(one))
     }
-    .ProgramsFound { launcher_id: launcher_id.clone(), app_id: app_id, programs: programs, program: chosen, receipt: receipt, dll: dll }
+    .ProgramsFound { launcher_id: launcher_id.clone(), app_id: app_id, programs: programs, scaler_dlls: scaler_dlls, program: chosen, receipt: receipt, dll: dll }
 }
 
 pub fn latest_scaler(dirs: proton.core.paths.Dirs) -> Report needs { http.Client, std.sys.Fs } {

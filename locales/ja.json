@@ -138,6 +138,8 @@
   "shader_cache": "シェーダーキャッシュ",
   "find_shader_caches": "シェーダーキャッシュを検索",
   "shader_cache_total": "シェーダーキャッシュ合計",
+  "shader_cache_freed": "解放されたシェーダーキャッシュ容量",
+  "prefix_link_fixed": "プレフィックスのリンクを修復しました",
   "no_shader_caches": "シェーダーキャッシュが見つかりません",
   "choose": "選択",
   "unchoose": "選択解除",

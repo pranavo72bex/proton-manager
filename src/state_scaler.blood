@@ -59,12 +59,12 @@ fn override_dll(mut s: State, launcher_id: str, app_id: u64, dll: str, on: bool)
 
 fn receive_scaler(mut s: State, report: proton.jobs.Report) needs { proton.core.look.Disk } {
     match report {
-        .ProgramsFound { launcher_id, app_id, programs, program, receipt, dll } => {
+        .ProgramsFound { launcher_id, app_id, programs, scaler_dlls, program, receipt, dll } => {
             let e = editor_of(s, launcher_id, app_id) ?? return
             e.programs = .Some(programs.clone())
             e.program = program.clone()
             e.receipt = receipt.clone()
-            if receipt is .Some(old) { proton.editor.note_scaler(mut e, old.dll, true) }
+            e.scaler_dlls = scaler_dlls.clone()
             e.dll = dll.clone()
             s.editor = .Some(e)
         }

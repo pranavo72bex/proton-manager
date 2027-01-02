@@ -93,3 +93,22 @@ test "pages follow the launcher" {
     assert pages(e, .Lutris, false).contains(.Wine)
     assert pages(open_bulk("steam-0", []), .Steam, false).len() == 2
 }
+
+test "grouped overrides with an OptiScaler DLL are protected" {
+    let e = open(game(1, .Some("WINEDLLOVERRIDES=dxgi,d3d11=n,b %command%")))
+    e.programs = .Some([])
+    note_scaler(mut e, "dxgi.dll", true)
+    let before = overrides(e, false)
+    assert before.len() == 1 && from_scaler(e, before[0])
+    put_override(mut e, false, "dxgi,d3d11", .None)
+    assert overrides(e, false) == before
+}
+
+test "Lutris override deletion uses the selected exact key" {
+    let one = game(1, .None)
+    one.settings = std.json.Value.parse("{\"wine\":{\"overrides\":{\"d3d9\":\"b\",\"D3D9.dll\":\"n,b\"}}}")?
+    let e = open(one)
+    e.programs = .Some([])
+    put_override(mut e, true, "d3d9", .None)
+    assert overrides(e, true) == [("D3D9.dll", "n,b")]
+}

@@ -146,7 +146,11 @@ pub fn overrides(e: Editor, lutris: bool) -> Vec<(str, str)> {
 
 /// True for an entry that OptiScaler added.
 pub fn from_scaler(e: Editor, one: (str, str)) -> bool {
-    one.1 == "n,b" && e.scaler_dlls.any(|dll| proton.core.options.same_dll(dll, one.0))
+    if one.1 != "n,b" { return false }
+    for name in std.text.split(one.0, ",") {
+        if e.scaler_dlls.any(|dll| proton.core.options.same_dll(dll, name.trim())) { return true }
+    }
+    false
 }
 
 /// Adds, changes or removes an override. Leaves those of OptiScaler, and all of them until its files were looked for.
@@ -154,8 +158,11 @@ pub fn put_override(mut e: Editor, lutris: bool, name: str, order: Option<str>) 
     if e.programs is .None { return }
     let key = name.clone()
     let known = false
-    for one in overrides(e, lutris) {
-        if !proton.core.options.same_dll(one.0, name) { continue }
+    let rows = overrides(e, lutris)
+    let exact = lutris && rows.any(|one| one.0 == name)
+    for one in rows {
+        if exact && one.0 != name { continue }
+        if !exact && !proton.core.options.same_dll(one.0, name) { continue }
         if from_scaler(e, one) { return }
         key = one.0.clone()
         known = true

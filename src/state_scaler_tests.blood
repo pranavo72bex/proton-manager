@@ -20,7 +20,7 @@ test "optiscaler is changed once at a time, in the folder of the chosen program"
         assert s.outbox[0] is .LatestScaler
         s.outbox = []
         let programs: Vec<str> = ["/g/bin/b.exe"]
-        apply(mut s, .Report(.ProgramsFound { launcher_id: e.launcher_id.clone(), app_id: e.app_id, programs: programs, program: .Some("/g/bin/b.exe"), receipt: .None, dll: "winmm" }))
+        apply(mut s, .Report(.ProgramsFound { launcher_id: e.launcher_id.clone(), app_id: e.app_id, programs: programs, scaler_dlls: [], program: .Some("/g/bin/b.exe"), receipt: .None, dll: "winmm" }))
         // Nothing is installed before the newest release is known.
         apply(mut s, .Editor(.ChangeScaler { remove: false }))
         assert s.scaling is .None && s.outbox.is_empty()
@@ -53,7 +53,7 @@ test "DLL overrides are edited in the panel, but not the one of OptiScaler" {
             apply(mut s, .Editor(.Override { name: "d3d9", order: .Some("b") }))
             assert proton.editor.overrides(s.editor.clone().get()?, lutris).is_empty()
             let none: Vec<str> = []
-            apply(mut s, .Report(.ProgramsFound { launcher_id: first.launcher_id.clone(), app_id: first.app_id, programs: none, program: .None, receipt: .None, dll: "dxgi" }))
+            apply(mut s, .Report(.ProgramsFound { launcher_id: first.launcher_id.clone(), app_id: first.app_id, programs: none, scaler_dlls: [], program: .None, receipt: .None, dll: "dxgi" }))
             apply(mut s, .Editor(.DllName("d3d9")))
             apply(mut s, .Editor(.Override { name: "d3d9", order: .Some("b") }))
             assert s.editor.clone().get()?.dll_name.is_empty()

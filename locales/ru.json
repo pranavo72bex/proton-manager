@@ -138,6 +138,8 @@
   "shader_cache": "Кэш шейдеров",
   "find_shader_caches": "Найти кэши шейдеров",
   "shader_cache_total": "Всего кэша шейдеров",
+  "shader_cache_freed": "Освобождено места в кэше шейдеров",
+  "prefix_link_fixed": "Ссылка префикса восстановлена",
   "no_shader_caches": "Кэш шейдеров не найден",
   "choose": "Выбрать",
   "unchoose": "Отменить выбор",

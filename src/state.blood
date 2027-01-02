@@ -323,6 +323,12 @@ fn question_of(msg: proton.msg.Msg) -> str {
     }
 }
 
+fn clear_shader_caches(mut s: State) {
+    s.shader_caches = []
+    s.chosen_shader_caches = []
+    s.searched_caches = false
+}
+
 /// Keeps the unused files that are still there.
 fn keep_unused(mut s: State) needs { proton.core.look.Disk } {
     s.unused.retain(|one| proton.core.look.Disk.dir_exists(one.path))
@@ -396,6 +402,7 @@ pub fn take(mut s: State, move world: proton.jobs.World) needs { proton.core.loo
         for one in s.diagnostics { if one.launcher_id == l.id { s.unread.push(one.problem.clone()) } }
     }
     if !before.is_empty() && !(now is .Some(l) && l.id == before) {
+        clear_shader_caches(mut s)
         s.editor = .None
         s.picker = .None
         s.selected = []
@@ -530,8 +537,9 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
             s.prefix_list = items.clone()
             s.searched_prefixes = true
         }
-        .ShaderCaches { items, why } => {
+        .ShaderCaches { launcher_id, items, why } => {
             s.tidying = false
+            if !(target(s) is .Some(l) && l.id == launcher_id) { return }
             s.searched_caches = true
             s.shader_caches = items.clone()
             // Drop chosen paths that are no longer in the list
@@ -585,6 +593,7 @@ fn receive(mut s: State, move report: proton.jobs.Report) needs { proton.core.lo
         }
         .RemovedAll { removed, failed } => {
             s.removing = ""
+            s.outbox.push(.Load)
             if failed.is_empty() {
                 let text = "${proton.i18n.t(s.lang, "versions_removed")}: $removed"
                 s.notes.push(text.clone())
@@ -633,7 +642,12 @@ fn step_view(mut s: State, next: bool) {
     views.push(.Settings)
     let at: u64 = 0
     for i in 0..views.len() { if views[i] == s.view { at = i } }
-    s.view = views[(at + if next { 1 } else { views.len() - 1 }) % views.len()]
+    enter_view(mut s, views[(at + if next { 1 } else { views.len() - 1 }) % views.len()])
+}
+
+fn enter_view(mut s: State, view: View) {
+    s.view = view
+    if view == .System { s.outbox.push(.FreeSpace { launchers: s.launchers.clone() }) }
 }
 
 fn escape(mut s: State) needs { proton.core.look.Disk } {
@@ -749,10 +763,9 @@ fn handle(mut s: State, move msg: proton.msg.Msg) needs { proton.core.look.Disk 
             }
 }
         .PickView(i) => {
-            s.view = view_from_index(i)
+            enter_view(mut s, view_from_index(i))
             s.picker = .None
             s.list = .None
-            if s.view == .System { s.outbox.push(.FreeSpace { launchers: s.launchers.clone() }) }
         }
         .Query(q) => { s.query = q }
         .ClosePicker => { s.picker = .None }

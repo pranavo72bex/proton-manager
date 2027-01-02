@@ -353,9 +353,10 @@ test "prefix problems are found in order" {
         std.sys.Fs.symlink("../drive_c", "$base/locked/pfx/dosdevices/c:")?
         chmod("555", "$base/locked/pfx")?
         let found = problems("$base/locked")
+        let cannot_write = (try proton.core.store.takes_files("$base/locked/pfx")) is .Err(_)
         chmod("755", "$base/locked/pfx")?
         // The administrator can write everything.
-        if (try proton.core.store.takes_files("$base/locked/pfx")) is .Err(_) { assert found == [.NoRights] }
+        if cannot_write { assert found == [.NoRights] }
     }
 }
 
@@ -432,11 +433,11 @@ test "fix_link makes dosdevices if it is missing" {
         let root = std.sys.Fs.resolve(dir.path())?
         std.sys.Fs.make_dir_all("$root/pfx/drive_c")?
         std.sys.Fs.write("$root/pfx/system.reg", std.bytes.of_str("x"))?
-        // Test symlink creation with colon in path
-        std.sys.Fs.make_dir_all("$root/pfx/dosdevices")?
-        std.sys.Fs.symlink("../drive_c", "$root/pfx/dosdevices/c:")?
-        let target = std.sys.Fs.read_link("$root/pfx/dosdevices/c:")?
-        assert target == "../drive_c"
+        fix_link(root)?
+        assert std.sys.Fs.read_link("$root/pfx/dosdevices/c:")? == "../drive_c"
+        std.sys.Fs.remove("$root/pfx/dosdevices/c:")?
+        fix_link(root)?
+        assert std.sys.Fs.read_link("$root/pfx/dosdevices/c:")? == "../drive_c"
     }
 }
 
@@ -464,5 +465,28 @@ test "fix_link keeps an already correct link alone" {
         assert problems("$root/pfx") == []
         fix_link("$root/pfx")?
         assert std.sys.Fs.read_link("$root/pfx/dosdevices/c:")? == "../drive_c"
+    }
+}
+
+test "copies a Steam prefix into a different app id and keeps the target backup" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-copy-prefix")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let src = "$root/compatdata/570"
+        let dst = "$root/compatdata/440"
+        std.sys.Fs.make_dir_all("$src/pfx/drive_c")?
+        std.sys.Fs.make_dir_all("$dst/pfx/drive_c")?
+        std.sys.Fs.write("$src/pfx/drive_c/save", std.bytes.of_str("source"))?
+        std.sys.Fs.write("$dst/pfx/drive_c/save", std.bytes.of_str("target"))?
+        let from = game(570, "$root/games/source", src)
+        let to = game(440, "$root/games/target", dst)
+        to.name = "Target"
+        let backup = copy(from.clone(), to.clone(), [from, to], "$root/home", "$root/backups")?
+        assert std.sys.Fs.list("$root/backups")?.len() == 1
+        assert std.sys.Fs.read_text("$src/pfx/drive_c/save")? == "source"
+        assert std.sys.Fs.read_text("$dst/pfx/drive_c/save")? == "source"
+        restore(backup, dst)?
+        assert std.sys.Fs.read_text("$dst/pfx/drive_c/save")? == "target"
     }
 }

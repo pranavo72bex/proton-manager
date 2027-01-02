@@ -387,6 +387,11 @@ pub fn uninstall(mut s: State, row: ToolRow) needs { proton.core.look.Disk } {
 pub fn remove_all(mut s: State, source: str) needs { proton.core.look.Disk } {
     let launcher = target(s) ?? return
     if !s.removing.is_empty() || s.tidying { return }
+    // Let existing runner edits finish before starting a removal.
+    if s.saving || s.pending.any(|edit| edit.change is .Tool { tool: .Some(_), .. }) {
+        fail_with(mut s, "uninstall_failed", "a runner change is waiting to be saved")
+        return
+    }
     let rows: Vec<ToolRow> = []
     for row in s.installed_rows {
         if row.source == source && row.installed && row.steam_id == 0 && !row.path.is_empty() { rows.push(row.clone()) }
@@ -545,6 +550,7 @@ pub fn choose_launcher(mut s: State, id: str) needs { proton.core.look.Disk } {
     s.confirming = ""
     s.unused = []
     s.searched = false
+    clear_shader_caches(mut s)
     s.default_tool = .None
     if s.view == .All || s.view == .System || s.view == .Settings { s.view = .Tools }
     sort_out(mut s)

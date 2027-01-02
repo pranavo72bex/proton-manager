@@ -235,3 +235,33 @@ test "a table without a needed column is refused" {
         assert found is .None
     }
 }
+
+test "refuses commented and table primary key schemas instead of misreading columns or ids" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let commented = "${dir.path()}/commented.db"
+        created(commented, 4096, "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT /* first, last */, directory TEXT, configpath TEXT, installed INTEGER, runner TEXT)")?
+        assert (try games(commented)) is .Err(_)
+        let constraint = "${dir.path()}/constraint.db"
+        created(constraint, 4096, "CREATE TABLE games (id INTEGER, name TEXT, directory TEXT, configpath TEXT, installed INTEGER, runner TEXT, PRIMARY KEY(id))")?
+        assert (try games(constraint)) is .Err(_)
+    }
+}
+
+test "refuses missing record fields with unsupported installed defaults" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("pm-sq")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (idx, value) in [(0u64, "(1)"), (1u64, "'1'")] {
+            let path = "${dir.path()}/pga-$idx.db"
+            created(path, 4096, "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, directory TEXT, configpath TEXT, runner TEXT)")?
+            let db = bsqlite.Database.open_rw(path)?
+            defer db.close()
+            let _ = db.exec("INSERT INTO games VALUES (41, 'Old', '/g', 'old', 'wine')")?
+            let _ = db.exec("ALTER TABLE games ADD COLUMN installed INTEGER DEFAULT $value")?
+            assert from_sqlite(path)?.len() == 1
+            assert (try games(path)) is .Err(_)
+        }
+    }
+}

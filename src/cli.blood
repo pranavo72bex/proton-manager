@@ -70,7 +70,7 @@ fn tool(s: Session, id: str) -> proton.core.releases.Provider fails { proton.cor
 }
 
 /// The releases of one tool, from the list that its feed shares. `fresh` reads it again.
-fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Words, fresh: bool) -> Vec<proton.core.feeds.Entry> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
+fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Words, fresh: bool, strict: bool = false) -> Vec<proton.core.feeds.Entry> needs { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { proton.core.archive.Failure } {
     let feed = p.clone()
     for one in proton.core.feeds.feeds(proton.core.releases.providers()) {
         if !p.added && one.api.url == p.api.url {
@@ -79,6 +79,7 @@ fn releases(s: Session, p: proton.core.releases.Provider, words: proton.i18n.Wor
         }
     }
     let (entries, problem) = proton.core.feeds.releases(feed, s.dirs.cache, s.net, fresh, words)?
+    if strict && !problem.is_empty() { fail failure(problem) }
     if !problem.is_empty() { std.sys.Stdio.eprintln("${p.title}: showing the saved list: $problem") }
     let found: Vec<proton.core.feeds.Entry> = []
     for entry in entries { if entry.provider == p.id { found.push(entry.clone()) } }
@@ -380,7 +381,7 @@ pub fn run(args: Vec<str>) needs { http.Client, std.sys.Env, std.sys.Fs, std.sys
         let failed = false
         for p in s.providers {
             if !proton.core.install.supports(l, p.id, p.category) { continue }
-            try { let _ = releases(s, p, words, true)? } catch {
+            try { let _ = releases(s, p, words, true, true)? } catch {
                 proton.core.archive.Failure { why } => {
                     std.sys.Stdio.eprintln("${p.title}: $why")
                     failed = true

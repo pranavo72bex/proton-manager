@@ -138,6 +138,8 @@
   "shader_cache": "Shader cache",
   "find_shader_caches": "Find shader caches",
   "shader_cache_total": "Shader cache total",
+  "shader_cache_freed": "Shader cache space freed",
+  "prefix_link_fixed": "Prefix link repaired",
   "no_shader_caches": "No shader cache found",
   "choose": "Choose",
   "unchoose": "Unchoose",

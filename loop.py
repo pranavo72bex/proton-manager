@@ -195,9 +195,15 @@ def tail(log, lines):
 
 
 def count_tests(revision=None):
-    command = ["git", "grep", "-hE", r'^\s*test "']
-    command += [revision] if revision else ["--untracked"]
+    command = ["git", "grep", "-hE"]
+    if revision is None:
+        command.append("--untracked")
+    command += ["-e", r'^\s*test "']
+    if revision is not None:
+        command.append(revision)
     found = subprocess.run([*command, "--", "*.blood"], text=True, capture_output=True)
+    if found.returncode not in (0, 1):
+        raise RuntimeError(f"Cannot count Blood tests: {found.stderr.strip()}")
     return len(found.stdout.splitlines())
 
 
@@ -241,6 +247,9 @@ def commit(message):
 def block(task, reason):
     """Keeps the work in a stash, so that the next task starts with clean files."""
     name = f"task {task}"
+    original = rows(sh(["git", "show", f"HEAD:{GAPS}"]))[task]
+    GAPS.write_text(set_row(GAPS.read_text("utf-8"), task, original["status"], original["note"]), "utf-8")
+    sh(["git", "reset", "--", str(GAPS)])
     sh(["git", "stash", "push", "-u", "-m", name])
     note = " ".join(f"{reason} (stash: {name})".split())
     GAPS.write_text(set_row(GAPS.read_text("utf-8"), task, "blocked", note), "utf-8")

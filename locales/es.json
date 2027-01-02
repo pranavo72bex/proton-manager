@@ -138,6 +138,8 @@
   "shader_cache": "Caché de sombreadores",
   "find_shader_caches": "Buscar cachés de sombreadores",
   "shader_cache_total": "Total de caché de sombreadores",
+  "shader_cache_freed": "Espacio liberado de la caché de sombreadores",
+  "prefix_link_fixed": "Enlace del prefijo reparado",
   "no_shader_caches": "No se encontró caché de sombreadores",
   "choose": "Elegir",
   "unchoose": "Deseleccionar",

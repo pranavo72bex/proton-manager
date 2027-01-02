@@ -243,6 +243,23 @@ test "remove all versions leaves locked and used ones" {
     }
 }
 
+test "bulk removal rejects assigning a version before the job finishes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
+        let s = sample()
+        s.installed_rows = [
+            ToolRow { source: "proton-ge", name: "One", path: "/t/One", installed: true },
+            ToolRow { source: "proton-ge", name: "Two", path: "/t/Two", installed: true },
+        ]
+        remove_all(mut s, "proton-ge")
+        remove_all(mut s, "proton-ge")
+        assert s.outbox.len() == 1 && s.outbox[0] is .RemoveAll { .. }
+        let launcher = s.launchers[0].clone()
+        change_all(mut s, [proton.core.changes.Edit { launcher: launcher, change: .Tool { app_id: 400, tool: .Some("Two") } }], "")
+        assert s.pending.is_empty()
+        assert s.error.contains("this version is being removed")
+    }
+}
+
 test "a failed remove of all versions names the failure and keeps the rest" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Process.Test, std.sys.Env.Test, proton.core.look.Disk.Live } {
         let s = sample()
@@ -783,7 +800,8 @@ test "a change of the shader cache choice forgets the first delete click" {
         // A new search drops choices that are not in the list.
         s.tidying = false
         s.chosen_shader_caches = [a.clone(), "/gone"]
-        apply(mut s, .Report(.ShaderCaches { items: [(a.clone(), 100)], why: "" }))
+        let launcher_id = s.launchers[0].id.clone()
+        apply(mut s, .Report(.ShaderCaches { launcher_id: launcher_id, items: [(a.clone(), 100)], why: "" }))
         assert s.chosen_shader_caches == [a]
         // Changing the choice also drops a first click.
         apply(mut s, .ChooseAllShaderCaches)
